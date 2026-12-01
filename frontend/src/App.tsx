@@ -1,6 +1,7 @@
 import {
   ArrowLeftOutlined,
   ExpandOutlined,
+  FileTextOutlined,
   HighlightOutlined,
   MenuOutlined,
 } from "@ant-design/icons";
@@ -12,6 +13,7 @@ import "./App.css";
 import { BoardPanel } from "./components/BoardPanel";
 import { ConversationPanel } from "./components/ConversationPanel";
 import { ChatView } from "./components/ChatView";
+import { FileViewer } from "./components/FileViewer";
 import { SettingsModal } from "./components/SettingsModal";
 import { useCapabilities } from "./hooks/useCapabilities";
 import { DarkModeContext, useDarkMode } from "./hooks/useDarkMode";
@@ -25,6 +27,7 @@ import {
 } from "./lib/backend";
 import { type Stroke, boardAnchorId, boardImage } from "./lib/board";
 import { type BoardStore, openBoardStore } from "./lib/boardStore";
+import { fileAnchorId } from "./lib/fileViewer";
 import { type ConversationSummary, newConversationId } from "./lib/history";
 import { openLinksExternally } from "./lib/links";
 import { type Preferences, getPreferences, updatePreferences } from "./lib/prefs";
@@ -99,6 +102,9 @@ function Workspace({
     strokes: [],
   }));
   const boardStrokes = boardState.id === session.id ? boardState.strokes : [];
+  /** 正在阅读的文件（PDF / Word / 图片）。 */
+  const [readerFile, setReaderFile] = useState<File>();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const boardStoreRef = useRef<Promise<BoardStore> | null>(null);
   const boardStore = useCallback(() => {
     boardStoreRef.current ??= openBoardStore();
@@ -230,6 +236,44 @@ function Workspace({
     });
   }
 
+  /** 文件里选中的文字开子会话：锚点用文件名 + 大小，重开同一份文件还能找回这些子会话。 */
+  function askFileText(text: string) {
+    if (!readerFile) return;
+    const anchor = fileAnchorId(readerFile.name, readerFile.size);
+    setReaderFile(undefined);
+    setChildExpanded(false);
+    setActiveChild({
+      id: newConversationId(),
+      messages: session.messages,
+      contextCount: session.messages.length,
+      quote: text,
+      parentId: session.id,
+      messageId: anchor,
+    });
+  }
+
+  /** 文件里框选的一块（扫描页、图片）开子会话：图片先进输入框。 */
+  function askFileImage(cropped: File) {
+    if (!readerFile) return;
+    const anchor = fileAnchorId(readerFile.name, readerFile.size);
+    setReaderFile(undefined);
+    setChildExpanded(false);
+    setActiveChild({
+      id: newConversationId(),
+      messages: session.messages,
+      contextCount: session.messages.length,
+      parentId: session.id,
+      messageId: anchor,
+      files: [cropped],
+    });
+  }
+
+  /** 打开文件时收起画板：两块浮层同时出现会挡住内容。 */
+  function openReader(picked: File) {
+    setBoardOpen(false);
+    setReaderFile(picked);
+  }
+
   /** 清空画板：笔迹删掉，用这块画板开的子会话也一起删。 */
   const clearBoard = useCallback(async () => {
     setBoardState({ id: session.id, strokes: [] });
@@ -251,6 +295,7 @@ function Workspace({
     setActiveChild(undefined);
     setChildExpanded(false);
     setBoardOpen(false);
+    setReaderFile(undefined);
   }
 
   async function openConversation(id: string) {
@@ -258,6 +303,7 @@ function Workspace({
     setActiveChild(undefined);
     setChildExpanded(false);
     setBoardOpen(false);
+    setReaderFile(undefined);
     if (id === session.id) return;
     const stored = await history.load(id);
     if (stored) setSession({ id: stored.id, messages: stored.messages });
@@ -303,6 +349,9 @@ function Workspace({
   const boardSessions = childSessions.filter(
     (item) => item.anchor?.messageId === boardAnchorId(session.id),
   );
+  // 文件里开的子会话同理，列在阅读器标题栏。
+  const readerAnchor = readerFile ? fileAnchorId(readerFile.name, readerFile.size) : "";
+  const fileSessions = childSessions.filter((item) => item.anchor?.messageId === readerAnchor);
 
   // 子会话在抽屉和主区域之间切换时会重新挂载，所以初始消息取手里最新的那份。
   const childView = activeChild ? (
@@ -358,10 +407,21 @@ function Workspace({
           <span className="topbar-title">{title}</span>
           <Button
             type="text"
+            icon={<FileTextOutlined />}
+            aria-label="打开文件"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            文件
+          </Button>
+          <Button
+            type="text"
             icon={<HighlightOutlined />}
             aria-label="画板"
             aria-pressed={boardOpen}
-            onClick={() => setBoardOpen((open) => !open)}
+            onClick={() => {
+              setReaderFile(undefined);
+              setBoardOpen((open) => !open);
+            }}
           >
             画板
           </Button>
@@ -400,6 +460,32 @@ function Workspace({
           onClose={() => setBoardOpen(false)}
         />
       )}
+
+      {readerFile && (
+        <FileViewer
+          key={`${readerFile.name}:${readerFile.size}`}
+          file={readerFile}
+          sessions={fileSessions}
+          onOpenChild={(id) => void openChild(id)}
+          onQuoteText={askFileText}
+          onQuoteImage={askFileImage}
+          onClose={() => setReaderFile(undefined)}
+        />
+      )}
+
+      {/* 桌面端和 iPad 上，<input type=file> 都会弹系统自己的文件选择框，不用额外插件。 */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        hidden
+        accept=".pdf,.docx,.doc,.png,.jpg,.jpeg,.webp,.gif,.bmp,.avif"
+        onChange={(event) => {
+          const picked = event.target.files?.[0];
+          // 清掉 value，同一个文件连着选两次也会触发 change。
+          event.target.value = "";
+          if (picked) openReader(picked);
+        }}
+      />
 
       {/* 放大时抽屉铺满整个窗口，看起来就是主会话页面；会话本身不重挂载，流式输出不会中断。 */}
       <Drawer

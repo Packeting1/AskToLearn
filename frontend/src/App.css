@@ -233,6 +233,194 @@ body {
   font-size: 12px;
 }
 
+/* 文件阅读器：盖在对话上的一块大浮层，看 PDF / Word / 图片。 */
+.file-reader {
+  position: absolute;
+  inset: 12px;
+  z-index: 30;
+  display: flex;
+  width: min(920px, calc(100vw - 24px));
+  flex-direction: column;
+  margin: 0 auto;
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 16px 48px rgb(0 0 0 / 22%);
+  animation: board-slide-in 160ms ease-out;
+}
+
+.reader-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.reader-icon {
+  color: var(--muted);
+}
+
+.reader-name {
+  overflow: hidden;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.reader-tools {
+  margin-left: auto;
+}
+
+.reader-sessions {
+  max-width: 320px;
+  overflow-x: auto;
+}
+
+.reader-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 16px;
+  overflow-y: auto;
+  background: var(--bg);
+}
+
+.reader-column {
+  display: flex;
+  width: 100%;
+  max-width: 860px;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0 auto;
+}
+
+.reader-hint {
+  margin: 24px auto;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.pdf-doc {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.pdf-page {
+  position: relative;
+  min-height: 240px;
+  margin: 0 auto;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 12%);
+}
+
+.pdf-canvas {
+  display: block;
+}
+
+/* pdf.js 的文字层：字是透明的，盖在画布上只负责选中和复制。 */
+.textLayer {
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: clip;
+  color: transparent;
+  line-height: 1;
+  text-align: initial;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+}
+
+.textLayer > span,
+.textLayer > br {
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+
+  position: absolute;
+  z-index: 1;
+  color: transparent;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  white-space: pre;
+  cursor: text;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+  transform-origin: 0 0;
+  user-select: text;
+}
+
+.textLayer span::selection {
+  color: transparent;
+  background: rgb(22 119 255 / 25%);
+}
+
+/* 框选：拉一个虚线框，松手就裁这块。 */
+.crop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: rgb(0 0 0 / 2%);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.crop-rect {
+  position: absolute;
+  background: rgb(22 119 255 / 12%);
+  border: 1.5px dashed #1677ff;
+  pointer-events: none;
+}
+
+.reader-image {
+  position: relative;
+  align-self: center;
+  max-width: 100%;
+}
+
+.reader-image img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+
+.reader-word {
+  padding: 32px 40px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 15px;
+  line-height: 1.8;
+}
+
+.reader-word img {
+  max-width: 100%;
+  height: auto;
+}
+
+.reader-word table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.reader-word td,
+.reader-word th {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+}
+
+/* 阅读器浮层比操作条高，操作条要跟着抬起来。 */
+.file-reader .selection-toolbar {
+  z-index: 40;
+}
+
 
 .chat {
   display: flex;

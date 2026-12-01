@@ -35,6 +35,8 @@ export function migrateStrokes(record: Pick<BoardRecord, "version" | "strokes">)
 }
 export interface BoardStore {
   load(conversationId: string): Promise<Stroke[]>;
+  /** 画板最后一次保存的时间（毫秒）；没存过是 undefined。 */
+  updatedAt(conversationId: string): Promise<number | undefined>;
   save(conversationId: string, strokes: Stroke[]): Promise<void>;
   clear(conversationId: string): Promise<void>;
   /** 清空全部画板（清空历史会话时用）。 */
@@ -80,6 +82,12 @@ export async function openBoardStore(
         database.transaction([STORE], "readonly").objectStore(STORE).get(conversationId),
       );
       return record ? migrateStrokes(record) : [];
+    },
+    async updatedAt(conversationId) {
+      const record = await promisifyRequest<BoardRecord | undefined>(
+        database.transaction([STORE], "readonly").objectStore(STORE).get(conversationId),
+      );
+      return record?.updatedAt;
     },
     async save(conversationId, strokes) {
       const transaction = database.transaction([STORE], "readwrite");

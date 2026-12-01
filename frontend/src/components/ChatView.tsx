@@ -7,11 +7,19 @@ import { useSelectionQuote } from "../hooks/useSelectionQuote";
 import { useSpeaker } from "../hooks/useSpeaker";
 import type { Capabilities } from "../lib/api";
 import type { Starter } from "../lib/learning";
-import { thinkingOptions, transport } from "../lib/chat";
+import { type ClientContext, createTransport, thinkingOptions } from "../lib/chat";
+import { type BoardSnapshot, viewBoardOutput } from "../lib/clientTools";
 import { describeError } from "../lib/errors";
 import type { ConversationSummary } from "../lib/history";
-import { textOf } from "../lib/messages";
+import {
+  pendingAskStudent,
+  resumeTrigger,
+  skipPending,
+  textOf,
+  toolCallIds,
+} from "../lib/messages";
 import type { SendShortcut, ThinkingLevel } from "../lib/prefs";
+import { AskStudentCard } from "./AskStudentCard";
 import { Composer } from "./Composer";
 import { MessageList } from "./MessageList";
 import { SelectionToolbar } from "./SelectionToolbar";
@@ -51,6 +59,10 @@ interface ChatViewProps {
   autoSend?: string;
   /** 空会话欢迎页上的起手按钮，点击等于发送对应文字。 */
   starters?: Starter[];
+  /** 模型调 view_board 时导出画板；没有画板（或画板是空的）就不传 / 返回 undefined。 */
+  onViewBoard?: () => Promise<BoardSnapshot | undefined>;
+  /** 每次请求带给后端的环境：画板、正在读的文件、本地时间。 */
+  getClientContext?: () => ClientContext | undefined;
   onPersist: (id: string, messages: UIMessage[]) => void;
 }
 
@@ -74,15 +86,55 @@ export function ChatView({
   initialFiles,
   autoSend,
   starters,
+  onViewBoard,
+  getClientContext,
   onPersist,
 }: ChatViewProps) {
+  // useChat 只在挂载时读一次回调，所以会变的东西都经 ref 取最新值。
+  const live = useRef({ onViewBoard, getClientContext, thinking, supported: capabilities.thinking });
+  useEffect(() => {
+    live.current = { onViewBoard, getClientContext, thinking, supported: capabilities.thinking };
+  });
+  const [readContext] = useState(() => () => live.current.getClientContext?.());
+  const [transport] = useState(() => createTransport(readContext));
+  /** 已经触发过续跑的工具调用：模型要是一个字都没回，同一个结果不能再触发一遍，免得请求不停地发。 */
+  const [resumed] = useState(() => new Set<string>());
+  /** 打开会话时就已经在的工具调用。 */
+  const [restoredTools] = useState(() => toolCallIds(initialMessages));
+
   // 每次换会话都重新挂载（key 是会话 id），所以 id 和初始消息只在挂载时读取一次；
   // id 同时是后端派发 OpenCode 会话的依据，继续旧会话时保持不变。
-  const { messages, sendMessage, status, stop, error, clearError } = useChat({
-    id: sessionId,
-    messages: initialMessages,
-    transport,
-  });
+  const { messages, sendMessage, setMessages, addToolOutput, status, stop, error, clearError } =
+    useChat({
+      id: sessionId,
+      messages: initialMessages,
+      transport,
+      sendAutomaticallyWhen: ({ messages: current }) => {
+        const trigger = resumeTrigger(current);
+        if (trigger === undefined || resumed.has(trigger)) return false;
+        resumed.add(trigger);
+        return true;
+      },
+      onToolCall: ({ toolCall }) => {
+        if (toolCall.toolName === "view_board") void submitBoard(toolCall.toolCallId);
+      },
+    });
+
+  function answerTool(tool: string, toolCallId: string, output: unknown) {
+    const { thinking: level, supported } = live.current;
+    // 续跑的那次请求也要带上这一条选的思考强度。
+    void addToolOutput({ tool, toolCallId, output, options: thinkingOptions(level, supported) });
+  }
+
+  async function submitBoard(toolCallId: string) {
+    let snapshot: BoardSnapshot | undefined;
+    try {
+      snapshot = await live.current.onViewBoard?.();
+    } catch {
+      // 导出失败按画板是空的交回去，别让这一轮卡住。
+    }
+    answerTool("view_board", toolCallId, viewBoardOutput(snapshot));
+  }
   const [speechError, setSpeechError] = useState<string>();
   const [quote, setQuote] = useState<string | undefined>(initialQuote);
   const {
@@ -228,6 +280,9 @@ export function ChatView({
     clearError();
     setSpeechError(undefined);
     interruptSpeech();
+    // 没答的题和询问算跳过。直接改消息、不走 addToolOutput，免得它触发自动续跑，只发学生这一条。
+    const settled = skipPending(messagesRef.current);
+    if (settled !== messagesRef.current) setMessages(settled);
     // 自动朗读时没有用户手势可用，所以趁点击发送（或点建议词）的这一刻解锁播放器，iPad 的 Safari 才不会拦。
     if (autoRead && capabilities.tts) prime();
     const options = thinkingOptions(thinking, capabilities.thinking);
@@ -261,6 +316,7 @@ export function ChatView({
   const branchTarget = pending?.messageId;
   // 子会话里前 contextCount 条是继承来的上下文，不在抽屉里显示。
   const visible = contextCount > 0 ? messages.slice(contextCount) : messages;
+  const asking = pendingAskStudent(visible);
 
   return (
     <div className="chat">
@@ -286,6 +342,8 @@ export function ChatView({
             onSpeak={readMessage}
             onStopSpeak={interruptSpeech}
             onOpenChild={onOpenChild}
+            onToolOutput={(tool, output) => answerTool(tool.name, tool.key, output)}
+            restoredToolIds={restoredTools}
             showWelcome={showWelcome}
             starters={starters}
             onStart={(text) => send(text)}
@@ -328,6 +386,13 @@ export function ChatView({
           />
         )}
         <div className="chat-column">
+          {asking && (
+            <AskStudentCard
+              key={asking.key}
+              tool={asking}
+              onAnswer={(output) => answerTool(asking.name, asking.key, output)}
+            />
+          )}
           <Composer
             busy={busy}
             capabilities={capabilities}

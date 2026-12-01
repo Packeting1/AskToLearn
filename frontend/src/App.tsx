@@ -32,8 +32,11 @@ import {
 } from "./lib/backend";
 import { type Stroke, boardAnchorId, boardImage } from "./lib/board";
 import { type BoardStore, openBoardStore } from "./lib/boardStore";
+import { clientContext } from "./lib/chat";
+import type { BoardSnapshot } from "./lib/clientTools";
 import { fileId } from "./lib/fileId";
 import { type ChildAnchor, type ConversationSummary, newConversationId } from "./lib/history";
+import { toBase64 } from "./lib/images";
 import { openLinksExternally } from "./lib/links";
 import { reviewPrompt, starters } from "./lib/learning";
 import { type Preferences, getPreferences, updatePreferences } from "./lib/prefs";
@@ -121,10 +124,11 @@ function Workspace({
   /** 画板（侧滑手写板）是否展开，笔迹按会话分开存。 */
   const [boardOpen, setBoardOpen] = useState(false);
   // 记着笔迹属于哪个会话：换会话后、新笔迹还没读回来之前，不能拿旧会话的笔迹去画、去存。
-  const [boardState, setBoardState] = useState<{ id: string; strokes: Stroke[] }>(() => ({
-    id: session.id,
-    strokes: [],
-  }));
+  const [boardState, setBoardState] = useState<{
+    id: string;
+    strokes: Stroke[];
+    updatedAt?: number;
+  }>(() => ({ id: session.id, strokes: [] }));
   const boardStrokes = boardState.id === session.id ? boardState.strokes : [];
   /** 正在阅读的文件（PDF / Word / 图片）。key 每打开一次加一：重新打开同一个文件也要当成新的一份。 */
   const [reader, setReader] = useState<{ file: File; key: number }>();
@@ -230,9 +234,9 @@ function Workspace({
     let active = true;
     const id = session.id;
     void boardStore()
-      .then((store) => store.load(id))
-      .then((strokes) => {
-        if (active) setBoardState({ id, strokes });
+      .then(async (store) => ({ strokes: await store.load(id), updatedAt: await store.updatedAt(id) }))
+      .then(({ strokes, updatedAt }) => {
+        if (active) setBoardState({ id, strokes, updatedAt });
       });
     return () => {
       active = false;
@@ -241,7 +245,7 @@ function Workspace({
 
   const updateBoard = useCallback(
     (strokes: Stroke[]) => {
-      setBoardState({ id: session.id, strokes });
+      setBoardState({ id: session.id, strokes, updatedAt: Date.now() });
       void boardStore().then((store) => store.save(session.id, strokes));
     },
     [boardStore, session.id],
@@ -337,6 +341,21 @@ function Workspace({
     setBoardOpen(false);
     setReader((current) => ({ file: picked, key: (current?.key ?? 0) + 1 }));
   }
+
+  /** 模型要看画板时导出整块画板；空画板返回 undefined。 */
+  const viewBoard = async (): Promise<BoardSnapshot | undefined> => {
+    const image = await boardImage(boardStrokes, { width: 840 });
+    return image && { data: await toBase64(image), mediaType: image.type };
+  };
+
+  /** 随请求带给后端的环境；画板只属于主会话，文件是正在打开的阅读器。 */
+  const contextFor = (withBoard: boolean) => () =>
+    clientContext({
+      board: withBoard
+        ? { strokes: boardStrokes.length, updatedAt: boardState.updatedAt ?? Date.now() }
+        : undefined,
+      file: readerFile ? { name: readerFile.name } : undefined,
+    });
 
   /** 画板开出来的子会话没有对应消息，气泡不会出现在回答里，改在画板底部列出来。 */
   const fromBoard = useCallback(
@@ -434,6 +453,7 @@ function Workspace({
       }
       showWelcome={false}
       initialFiles={activeChild.files}
+      getClientContext={contextFor(false)}
       onPersist={persistChildMessages}
     />
   ) : null;
@@ -511,6 +531,8 @@ function Workspace({
           onOpenChild={(id) => void openChild(id)}
           onQuoteChild={(quote, messageId) => draftChild(messageId, { quote })}
           onQuoteBoard={() => boardImage(boardStrokes, { width: 840 })}
+          onViewBoard={viewBoard}
+          getClientContext={contextFor(true)}
           onPersist={persist}
         />
       </main>

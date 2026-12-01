@@ -38,17 +38,17 @@ RUBRIC: dict[str, Any] = {
 }
 
 
-def _grade(score: float = 8.0, **overrides: Any) -> dict[str, Any]:
+def _grade(*verdicts: str, **overrides: Any) -> dict[str, Any]:
+    """造一份模型的批改输出：只给每个采分点的命中程度，分数由服务端算。"""
+    chosen = verdicts or ("hit", "hit", "partial")
     payload: dict[str, Any] = {
-        "score": score,
         "steps": [
-            {"title": "理解题意", "score": 4.0, "comment": "方向对"},
-            {"title": "取 ε 与 N", "score": 3.0, "comment": "构造没问题"},
-            {"title": "结论", "score": 1.0, "comment": "少了一句说明"},
+            {"number": index, "verdict": verdict, "comment": f"第 {index} 点：考生原话"}
+            for index, verdict in enumerate(chosen, start=1)
         ],
         "comments": [{"text": "这里少写了一句", "x": 0.1, "y": 0.2, "w": 0.3, "h": 0.1}],
         "errors": [{"type": "method", "evidence": "第三步没有说明为什么成立"}],
-        "summary": "思路清楚，最后一步没收住。",
+        "summary": "命中 2 个采分点，最该补「结论」这一条。",
     }
     payload.update(overrides)
     return payload
@@ -204,7 +204,7 @@ def _rows(path: Path, sql: str) -> list[tuple[Any, ...]]:
         return connection.execute(sql).fetchall()
 
 
-def test_a_text_answer_comes_back_graded_against_the_rubric(tmp_path: Path) -> None:
+def test_a_text_answer_comes_back_graded_point_by_point(tmp_path: Path) -> None:
     _seed(tmp_path)
     replies = _Replies()
     client = _client(tmp_path, replies)
@@ -214,15 +214,21 @@ def test_a_text_answer_comes_back_graded_against_the_rubric(tmp_path: Path) -> N
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["attempt_id"] == "a1"
-    assert body["score"] == 8.0
+    # 采分点 4 / 3 / 3，判的是 hit / hit / partial：4 + 3 + 3÷2（向上取到 0.5）= 8.5。
+    assert body["score"] == 8.5
     assert body["max_score"] == 10.0
     assert body["correct"] is True
     assert body["evidence"] == "direct"
     assert body["concept"] == "极限"
-    assert [step["score"] for step in body["steps"]] == [4.0, 3.0, 1.0]
+    assert [(step["title"], step["score"]) for step in body["steps"]] == [
+        ("理解题意", 4.0),
+        ("取 ε 与 N", 3.0),
+        ("结论", 1.5),
+    ]
+    assert body["steps"][0]["comment"] == "第 1 点：考生原话"
     assert body["comments"][0]["x"] == 0.1
     assert body["errors"][0]["type"] == "method"
-    assert body["summary"] == "思路清楚，最后一步没收住。"
+    assert body["summary"] == "命中 2 个采分点，最该补「结论」这一条。"
     assert body["answer"] == {"text": TEXT_ANSWER}
     assert body["rubric"]["total"] == 10.0
     assert [step["max"] for step in body["rubric"]["steps"]] == [4.0, 3.0, 3.0]
@@ -265,7 +271,7 @@ def test_the_rubric_is_generated_once_and_reused(tmp_path: Path) -> None:
 
 def test_a_bad_rubric_falls_back_to_equal_points(tmp_path: Path) -> None:
     _seed(tmp_path)
-    # 两个步骤不合法（要 3–6 个）：生成不出来就用参考答案的要点均分。
+    # 只有一个采分点不合法（至少要 2 条）：生成不出来就用参考答案的要点均分。
     client = _client(
         tmp_path, _Replies(rubric={"steps": [{"title": "a", "max": 5, "criteria": "x"}]})
     )
@@ -277,7 +283,12 @@ def test_a_bad_rubric_falls_back_to_equal_points(tmp_path: Path) -> None:
     assert rubric["source"] == "fallback"
     assert rubric["rubric"]["total"] == 10.0
     assert sum(step["max"] for step in rubric["rubric"]["steps"]) == pytest.approx(10.0)
-    assert [step["title"] for step in rubric["rubric"]["steps"]] == ["要点 1", "要点 2", "要点 3"]
+    assert [step["title"] for step in rubric["rubric"]["steps"]] == [
+        "采分点 1",
+        "采分点 2",
+        "采分点 3",
+    ]
+    assert "同义" in rubric["rubric"]["notes"]
 
 
 def test_the_rubric_follows_the_question_score(tmp_path: Path) -> None:
@@ -292,8 +303,7 @@ def test_the_rubric_follows_the_question_score(tmp_path: Path) -> None:
                     {"title": "b", "max": 30, "criteria": "y"},
                     {"title": "c", "max": 20, "criteria": "z"},
                 ]
-            },
-            graded=_grade(score=6.0),
+            }
         ),
     )
 
@@ -308,35 +318,65 @@ def test_the_rubric_follows_the_question_score(tmp_path: Path) -> None:
     assert [step["max"] for step in rubric["steps"]] == [6.0, 3.6, 2.4]
 
 
-@pytest.mark.parametrize(("score", "expected"), [(99.0, 10.0), (-3.0, 0.0)])
-def test_the_score_is_clamped_to_the_question_score(
-    tmp_path: Path, score: float, expected: float
-) -> None:
+@pytest.mark.parametrize(
+    ("max_score", "verdict", "expected"),
+    [
+        (4.0, "hit", 4.0),
+        (1.0, "hit", 1.0),
+        (3.0, "partial", 1.5),
+        (4.0, "partial", 2.0),
+        (1.0, "partial", 0.5),
+        (1.5, "partial", 1.0),
+        (0.4, "partial", 0.4),
+        (4.0, "miss", 0.0),
+    ],
+)
+def test_a_point_is_scored_by_its_verdict(max_score: float, verdict: str, expected: float) -> None:
+    assert grading.point_score(max_score, verdict) == expected  # type: ignore[arg-type]
+
+
+def test_a_paraphrase_that_hits_every_point_gets_full_marks(tmp_path: Path) -> None:
     _seed(tmp_path)
-    client = _client(tmp_path, _Replies(graded=_grade(score=score)))
+    client = _client(tmp_path, _Replies(graded=_grade("hit", "hit", "hit")))
 
     body = _grade_request(client).json()
 
-    assert body["score"] == expected
+    assert body["score"] == 10.0
+    assert [step["score"] for step in body["steps"]] == [4.0, 3.0, 3.0]
 
 
-def test_a_step_sum_over_the_total_is_rejected(tmp_path: Path) -> None:
+def test_copying_the_material_only_gets_half_credit_per_point(tmp_path: Path) -> None:
     _seed(tmp_path)
-    client = _client(
-        tmp_path,
-        _Replies(
-            graded=_grade(
-                score=5.0,
-                steps=[{"title": "一步", "score": 12.0, "comment": "全错了还多给"}],
-            )
-        ),
-    )
+    client = _client(tmp_path, _Replies(graded=_grade("partial", "partial", "partial")))
+
+    body = _grade_request(client).json()
+
+    # 4 / 3 / 3 三个采分点都只判 partial：2 + 1.5 + 1.5 = 5，正好一半。
+    assert [step["score"] for step in body["steps"]] == [2.0, 1.5, 1.5]
+    assert body["score"] == 5.0
+    assert body["max_score"] == 10.0
+
+
+def test_a_grade_that_skips_a_scoring_point_is_rejected(tmp_path: Path) -> None:
+    _seed(tmp_path)
+    client = _client(tmp_path, _Replies(graded=_grade("hit", "hit")))
 
     response = _grade_request(client)
 
     assert response.status_code == 503
-    assert "批改" in response.json()["detail"]
     assert _rows(tmp_path / "bank.db", "SELECT COUNT(*) FROM attempts") == [(0,)]
+
+
+def test_a_grade_with_a_repeated_point_is_rejected(tmp_path: Path) -> None:
+    _seed(tmp_path)
+    steps = [
+        {"number": 1, "verdict": "hit", "comment": "a"},
+        {"number": 1, "verdict": "miss", "comment": "b"},
+        {"number": 2, "verdict": "miss", "comment": "c"},
+    ]
+    client = _client(tmp_path, _Replies(graded=_grade(steps=steps)))
+
+    assert _grade_request(client).status_code == 503
 
 
 def test_a_comment_outside_the_picture_is_rejected(tmp_path: Path) -> None:
@@ -382,7 +422,7 @@ def test_only_text_questions_are_graded(tmp_path: Path) -> None:
 
 def test_the_answer_picture_is_stored_and_shown_to_the_model(tmp_path: Path) -> None:
     _seed(tmp_path)
-    replies = _Replies(graded=_grade(score=6.0))
+    replies = _Replies()
     client = _client(tmp_path, replies)
 
     response = client.post(
@@ -445,20 +485,22 @@ def test_a_viewed_answer_only_archives(tmp_path: Path) -> None:
     stats = client.get("/learning").json()["stats"]
     assert (stats["attempts"], stats["concepts"]) == (0, 0)
     assert client.get("/learning/mistakes").json()["mistakes"] == []
-    assert _rows(tmp_path / "bank.db", "SELECT score, viewed_answer FROM attempts") == [(8.0, 1)]
+    assert _rows(tmp_path / "bank.db", "SELECT score, viewed_answer FROM attempts") == [(8.5, 1)]
 
 
 def test_a_low_score_becomes_a_text_mistake(tmp_path: Path) -> None:
     _seed(tmp_path)
+    # 4 / 3 / 3 三个采分点判 partial / partial / miss：2 + 1.5 + 0 = 3.5，得分率 < 0.5。
     client = _client(
         tmp_path,
-        _Replies(graded=_grade(score=2.0)),
+        _Replies(graded=_grade("partial", "partial", "miss")),
         memory_enabled=True,
         memory_path=tmp_path / "memory.db",
     )
 
     body = _grade_request(client, elapsed_ms=1200).json()
 
+    assert body["score"] == 3.5
     assert body["correct"] is False
     assert _rows(tmp_path / "memory.db", "SELECT attempts, correct, streak FROM concepts") == [
         (1, 0, 0)
@@ -474,7 +516,7 @@ def test_a_low_score_becomes_a_text_mistake(tmp_path: Path) -> None:
             "[]",
             '{"text": "' + TEXT_ANSWER + '"}',
             '{"text": "我的证明"}',
-            "思路清楚，最后一步没收住。",
+            "命中 2 个采分点，最该补「结论」这一条。",
         )
     ]
 
@@ -484,11 +526,11 @@ def test_a_low_score_becomes_a_text_mistake(tmp_path: Path) -> None:
     assert mistakes[0]["choice"] == {"text": "我的证明"}
 
 
-def test_a_cheating_score_still_counts_as_mastery(tmp_path: Path) -> None:
+def test_a_full_house_still_counts_as_mastery(tmp_path: Path) -> None:
     _seed(tmp_path)
     client = _client(
         tmp_path,
-        _Replies(graded=_grade(score=9.0)),
+        _Replies(graded=_grade("hit", "hit", "hit")),
         memory_enabled=True,
         memory_path=tmp_path / "memory.db",
     )
@@ -564,6 +606,18 @@ def test_rating_follows_the_score_ratio() -> None:
     assert grading.outcome(4.9, 10.0) == (False, grading.fsrs.Rating.AGAIN)
 
 
+@pytest.mark.parametrize(
+    "phrase", ["采分点", "同义改写", "参考答案不是唯一答案", "照抄材料", "结合材料"]
+)
+def test_the_rubric_prompt_asks_for_scoring_points(phrase: str) -> None:
+    assert phrase in grading.RUBRIC_INSTRUCTIONS
+
+
+@pytest.mark.parametrize("phrase", ["采分点", "同义改写", "partial", "照抄材料", "字面相似度"])
+def test_the_grading_prompt_forbids_literal_matching(phrase: str) -> None:
+    assert phrase in grading.GRADING_INSTRUCTIONS
+
+
 def test_the_fallback_rubric_splits_the_reference_answer(tmp_path: Path) -> None:
     _seed(tmp_path)
     store = BankStore(tmp_path / "bank.db", tmp_path / "bank-assets")
@@ -575,6 +629,7 @@ def test_the_fallback_rubric_splits_the_reference_answer(tmp_path: Path) -> None
     assert rubric.total == 10.0
     assert sum(step.max for step in rubric.steps) == pytest.approx(10.0)
     assert len(rubric.steps) == 3
+    assert rubric.steps[0].title == "采分点 1"
     assert "先取 ε>0" in rubric.steps[0].criteria
 
 
@@ -593,7 +648,7 @@ def test_a_judged_choice_attempt_is_archived(tmp_path: Path) -> None:
 
 def test_rubrics_can_be_edited_and_regenerated(tmp_path: Path) -> None:
     _seed(tmp_path)
-    replies = _Replies()
+    replies = _Replies(graded=_grade("hit", "partial"))
     client = _client(tmp_path, replies)
 
     assert client.get("/bank/rubrics/math2-2016-15").status_code == 404

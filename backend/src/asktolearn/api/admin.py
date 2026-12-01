@@ -195,6 +195,7 @@ async def _probe_llm(services: Services) -> ProbeResult:
             result = await services.tutor_agent.run(
                 "请只回复“好”这一个字。",
                 model_settings=build_model_settings(settings, session),
+                output_type=str,
             )
     except TimeoutError:
         return ProbeResult(ok=False, message=f"模型在 {_LLM_TIMEOUT_SECONDS} 秒内没有回复")

@@ -9,7 +9,6 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic_ai import Agent
 from pydantic_ai.messages import (
     ModelMessage,
     ModelResponse,
@@ -24,6 +23,7 @@ from pydantic_ai.models.function import (
     FunctionModel,
 )
 
+from asktolearn.agents.context import TutorAgent
 from asktolearn.agents.tutor import (
     MAX_MEMORY_CHARS,
     MAX_MEMORY_NOTES,
@@ -353,7 +353,7 @@ def _recording_model(seen: list[tuple[str, list[str]]]) -> FunctionModel:
     return FunctionModel(reply)
 
 
-def _run_once(agent: Agent[None, str], seen: list[tuple[str, list[str]]]) -> tuple[str, list[str]]:
+def _run_once(agent: TutorAgent, seen: list[tuple[str, list[str]]]) -> tuple[str, list[str]]:
     agent.run_sync("你好")
     return seen[-1]
 
@@ -374,7 +374,7 @@ def test_memory_stays_out_of_the_agent_while_it_is_off(
 
     assert MEMORY_HEADING not in instructions
     assert "remember" not in instructions
-    assert tools == []
+    assert not {"remember", "forget", "set_profile"} & set(tools)
 
 
 def test_remembered_notes_reach_the_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -387,7 +387,7 @@ def test_remembered_notes_reach_the_model(tmp_path: Path, monkeypatch: pytest.Mo
     instructions, tools = _run_once(agent, seen)
 
     assert MEMORY_HEADING in instructions
-    assert "- 目标院校：本校计算机，数学一" in instructions
+    assert f"- [#{store.list_notes()[0].id}] 目标院校：本校计算机，数学一" in instructions
     assert "remember" in tools
 
 
@@ -448,7 +448,7 @@ def test_a_memory_write_failure_does_not_drop_the_chat(
 ) -> None:
     store = _store(tmp_path)
 
-    def broken(text: str) -> Note:
+    def broken(text: str, kind: str, replaces: int | None) -> Note:
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(store, "add_note", broken)

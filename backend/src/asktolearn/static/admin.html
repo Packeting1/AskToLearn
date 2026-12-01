@@ -205,6 +205,39 @@
         <span id="save-status" role="status"></span>
       </div>
     </form>
+
+    <section class="card" id="bank">
+      <h2>题库（历年真题）</h2>
+      <p class="hint">
+        题库由导入命令写进后端数据目录，这里只看导入结果和校对答案。题目列表和练习接口不会带出答案，
+        只有这里和作答接口能看。图片按后端访问令牌读取，点“图”会在下面展开缩略图。
+      </p>
+      <div class="row">
+        <button type="button" id="bank-refresh">刷新</button>
+        <span id="bank-status" class="hint" role="status"></span>
+      </div>
+      <div id="bank-summary"></div>
+      <details id="bank-warnings" hidden>
+        <summary>导入告警（前 10 条）</summary>
+        <ul id="bank-warning-list"></ul>
+      </details>
+      <h3>待校对</h3>
+      <p class="hint">只显示所选状态的题；改答案会自动标成「人工改过」，重新导入时不会被覆盖。</p>
+      <div class="row">
+        <select id="bank-verify">
+          <option value="missing_answer">缺答案</option>
+          <option value="single_source">只有一个来源</option>
+          <option value="ok">已核对</option>
+          <option value="manual">人工改过</option>
+        </select>
+        <button type="button" id="bank-load-review">读取</button>
+      </div>
+      <div id="bank-review"></div>
+      <details id="bank-raw" hidden>
+        <summary>导入报告原始 JSON</summary>
+        <pre id="bank-raw-json"></pre>
+      </details>
+    </section>
   </main>
 </body>
 </html>

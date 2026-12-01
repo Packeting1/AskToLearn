@@ -112,3 +112,19 @@ button:disabled { opacity: 0.5; cursor: progress; }
 }
 #save-status.fail { color: var(--fail); white-space: pre-wrap; }
 #save-status.ok { color: var(--ok); }
+
+/* 题库区：只读的导入报告 + 逐题校对。 */
+#bank h3 { font-size: 15px; margin: 20px 0 0; }
+#bank .row select { width: auto; flex: 1; min-width: 0; }
+#bank .row button { white-space: nowrap; }
+.bank-table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+.bank-table th, .bank-table td { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: right; }
+.bank-table th:first-child, .bank-table td:first-child { text-align: left; }
+.bank-item { border-top: 1px solid var(--line); padding: 10px 0; }
+.bank-item.retired { opacity: 0.5; }
+.bank-meta { font: 12px ui-monospace, Consolas, monospace; color: var(--muted); }
+.bank-stem { margin: 4px 0; white-space: pre-wrap; word-break: break-word; }
+.bank-images { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; flex-wrap: wrap; }
+.bank-images img { max-width: 240px; border: 1px solid var(--line); border-radius: 4px; }
+button.link { border: 0; padding: 0; background: none; color: var(--accent); text-decoration: underline; }
+pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; }

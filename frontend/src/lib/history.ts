@@ -1,6 +1,6 @@
 import type { UIMessage } from "ai";
 
-import { imagesOf, textOf, withoutReasoning } from "./messages";
+import { forStorage, imagesOf, textOf } from "./messages";
 
 export interface ConversationSummary {
   id: string;
@@ -313,7 +313,7 @@ export function openHistory(
       contents.put({
         id: conversation.id,
         // 思考过程不存：它只在这一次对话里有意义，历史会话重开时也不用再看一遍。
-        messages: withoutReasoning(own),
+        messages: forStorage(own),
       } satisfies ContentRecord);
       await done;
     },

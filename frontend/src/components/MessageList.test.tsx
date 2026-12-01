@@ -190,6 +190,63 @@ describe("MessageList", () => {
     expect(render([user("u1", "问")], { starters }).querySelector(".starters")).toBeNull();
   });
 
+  it("出题、询问、图示单独成块，不进思维链；没答完的询问消息里不显示，答完留一行小字", () => {
+    const quiz = {
+      question: "1+1？",
+      options: ["1", "2"],
+      answer: 1,
+      explanation: "加法",
+      concept: "加法",
+    };
+    const ask = { question: "考哪里？", options: ["北大"], allow_text: false };
+    const container = render([
+      user("u1", "问"),
+      assistant("a1", [
+        { type: "tool-ask_question", toolCallId: "q1", state: "input-available", input: quiz },
+        { type: "tool-show_visual", toolCallId: "v1", state: "output-available", input: {}, output: "ok" },
+        { type: "tool-ask_student", toolCallId: "s1", state: "input-available", input: ask },
+      ] as UIMessage["parts"]),
+      assistant("a2", [
+        { type: "tool-ask_student", toolCallId: "s2", state: "output-available", input: ask, output: { choice: 0 } },
+      ] as UIMessage["parts"]),
+      assistant("a3", [
+        { type: "tool-ask_student", toolCallId: "s3", state: "input-available", input: ask },
+      ] as UIMessage["parts"]),
+    ]);
+
+    const first = container.querySelector('[data-message-id="a1"]') as HTMLElement;
+    expect(first.querySelectorAll(".quiz-card")).toHaveLength(1);
+    expect(first.querySelector(".ask-note")).toBeNull();
+    expect(first.querySelectorAll(".answer-tools")).toHaveLength(1);
+    expect(container.querySelector('[data-message-id="a2"] .ask-note')?.textContent).toBe(
+      "AI 问了：考哪里？；你答：北大",
+    );
+    // 只有一个还没答的询问：整条消息什么都没有，不留空气泡。
+    expect(container.querySelector('[data-message-id="a3"]')).toBeNull();
+  });
+
+  it("看画板和记忆工具进思维链，展开只看到一句话，不打印图片数据", () => {
+    const image = { kind: "binary", media_type: "image/png", data: "iVBORw0KGgo" };
+    const container = render([
+      user("u1", "问"),
+      assistant("a1", [
+        { type: "tool-view_board", toolCallId: "b1", state: "output-available", input: {}, output: image },
+        { type: "tool-view_board", toolCallId: "b2", state: "output-available", input: {}, output: { empty: true } },
+        { type: "tool-remember", toolCallId: "r1", state: "output-available", input: { text: "总漏负号" }, output: "ok" },
+      ] as UIMessage["parts"]),
+    ]);
+
+    const titles = Array.from(container.querySelectorAll(".ant-thought-chain-node-title")).map((el) => el.textContent);
+    expect(titles).toEqual(["查看画板", "查看画板", "记下了"]);
+    expect(container.textContent).toContain("总漏负号");
+    for (const index of [0, 1]) {
+      act(() => container.querySelectorAll<HTMLElement>(".ant-thought-chain-node-title")[index]?.click());
+    }
+    expect(container.textContent).toContain("已查看");
+    expect(container.textContent).toContain("画板是空的");
+    expect(container.innerHTML).not.toContain("iVBORw0KGgo");
+  });
+
   it("点气泡打开对应的子会话", () => {
     const onOpenChild = vi.fn();
     const container = render(

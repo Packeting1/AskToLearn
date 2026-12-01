@@ -1,6 +1,8 @@
 import { getToolName, isToolUIPart } from "ai";
 import type { FileUIPart, UIMessage } from "ai";
 
+import { isBinaryOutput } from "./clientTools";
+
 /** 一条消息里的单个片段（文字、思考、工具、来源、图片……）。 */
 type Part = UIMessage["parts"][number];
 
@@ -39,7 +41,16 @@ export type AnswerBlock =
   | { kind: "text"; text: string; streaming: boolean }
   | { kind: "reasoning"; text: string; streaming: boolean }
   | { kind: "sources"; items: SourceLink[] }
-  | { kind: "tools"; items: ToolCall[] };
+  | { kind: "tools"; items: ToolCall[] }
+  /** 出题、询问、图示：不进思维链，各自单独成块。 */
+  | { kind: "card"; tool: ToolCall };
+
+/** 单独成块的工具。 */
+const CARD_TOOLS = new Set(["ask_question", "ask_student", "show_visual"]);
+/** 前端执行、把结果交回后端的工具：结果到齐后要让模型接着往下说。 */
+const CLIENT_TOOLS = new Set(["ask_question", "ask_student", "view_board"]);
+/** 要学生作答的工具。 */
+const ASKING_TOOLS = new Set(["ask_question", "ask_student"]);
 
 /** 站点图标：网站根目录下的 favicon.ico，加载失败时由界面自己换成通用图标。 */
 export function faviconOf(url: string): string | undefined {
@@ -117,18 +128,98 @@ export function answerBlocks(message: UIMessage): AnswerBlock[] {
     }
 
     const tool = toolOf(part);
-    if (tool) pushTool(blocks, tool);
+    if (!tool) continue;
+    if (CARD_TOOLS.has(tool.name)) blocks.push({ kind: "card", tool });
+    else pushTool(blocks, tool);
   }
   return blocks;
 }
 
-/** 存进 IndexedDB 的版本：思考过程不当历史保存，重开应用也不用再显示一遍。 */
-export function withoutReasoning(messages: UIMessage[]): UIMessage[] {
+const BOARD_PLACEHOLDER = "（画板图片已省略）";
+
+function withoutBoardImage(part: Part): Part {
+  if (!isToolUIPart(part) || getToolName(part) !== "view_board") return part;
+  if (part.state !== "output-available" || !isBinaryOutput(part.output)) return part;
+  return { ...part, output: BOARD_PLACEHOLDER };
+}
+
+/**
+ * 存进 IndexedDB 的版本：思考过程不当历史保存，重开应用也不用再显示一遍；
+ * 看画板拿到的图只在那一轮有用，换成文字占位，免得历史越存越大。
+ */
+export function forStorage(messages: UIMessage[]): UIMessage[] {
+  return messages.map((message) => {
+    const parts = message.parts
+      .filter((part) => part.type !== "reasoning")
+      .map(withoutBoardImage);
+    const unchanged =
+      parts.length === message.parts.length && parts.every((part, i) => part === message.parts[i]);
+    return unchanged ? message : { ...message, parts };
+  });
+}
+
+function stateIn(part: Part, names: Set<string>): string | undefined {
+  return isToolUIPart(part) && names.has(getToolName(part)) ? part.state : undefined;
+}
+
+/**
+ * 客户端工具刚交回结果时，要不要让模型接着说：最后一条是助手消息、它的最后一个片段是客户端工具且已有结果，
+ * 并且同一条里没有还在等学生的。服务端工具刚跑完、show_visual 都不触发。返回触发的那次调用 id。
+ */
+export function resumeTrigger(messages: UIMessage[]): string | undefined {
+  const last = messages[messages.length - 1];
+  if (last?.role !== "assistant") return undefined;
+  const tail = last.parts[last.parts.length - 1];
+  if (!tail || !isToolUIPart(tail) || !CLIENT_TOOLS.has(getToolName(tail))) return undefined;
+  if (tail.state !== "output-available") return undefined;
+  const waiting = last.parts.some((part) => {
+    const state = stateIn(part, CLIENT_TOOLS);
+    return state === "input-streaming" || state === "input-available";
+  });
+  return waiting ? undefined : tail.toolCallId;
+}
+
+/**
+ * 学生没答就发了新消息：把还在等答案的题和询问标成跳过。
+ * 直接改消息而不走 addToolOutput，这样不会触发自动续跑，只发学生这一条。
+ */
+export function skipPending(messages: UIMessage[]): UIMessage[] {
+  const awaiting = (part: Part) => stateIn(part, ASKING_TOOLS) === "input-available";
+  if (!messages.some((message) => message.parts.some(awaiting))) return messages;
   return messages.map((message) =>
-    message.parts.some((part) => part.type === "reasoning")
-      ? { ...message, parts: message.parts.filter((part) => part.type !== "reasoning") }
+    message.parts.some(awaiting)
+      ? {
+          ...message,
+          parts: message.parts.map((part) =>
+            awaiting(part)
+              ? ({ ...part, state: "output-available", output: { skipped: true } } as Part)
+              : part,
+          ),
+        }
       : message,
   );
+}
+
+/** 最后一条助手消息里还在等学生回答的询问。 */
+export function pendingAskStudent(messages: UIMessage[]): ToolCall | undefined {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    if (messages[index].role !== "assistant") continue;
+    for (const part of messages[index].parts) {
+      const tool = toolOf(part);
+      if (tool?.name === "ask_student" && tool.state === "input-available") return tool;
+    }
+    return undefined;
+  }
+  return undefined;
+}
+
+/** 消息里所有工具调用的 id。 */
+export function toolCallIds(messages: UIMessage[]): Set<string> {
+  const ids = new Set<string>();
+  for (const message of messages) {
+    for (const part of message.parts) if (isToolUIPart(part)) ids.add(part.toolCallId);
+  }
+  return ids;
 }
 
 export function imagesOf(message: UIMessage): FileUIPart[] {

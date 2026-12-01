@@ -1,7 +1,16 @@
 import type { UIMessage } from "ai";
 import { describe, expect, it } from "vitest";
 
-import { answerBlocks, faviconOf, textOf, withoutReasoning } from "./messages";
+import {
+  answerBlocks,
+  faviconOf,
+  forStorage,
+  pendingAskStudent,
+  resumeTrigger,
+  skipPending,
+  textOf,
+  toolCallIds,
+} from "./messages";
 
 function assistant(parts: UIMessage["parts"]): UIMessage {
   return { id: "a", role: "assistant", parts };
@@ -122,6 +131,149 @@ describe("answerBlocks", () => {
   });
 });
 
+type ToolState = "input-streaming" | "input-available" | "output-available" | "output-error";
+
+function tool(name: string, id: string, state: ToolState, extra: object = {}): UIMessage["parts"][number] {
+  return { type: `tool-${name}`, toolCallId: id, state, input: {}, ...extra } as UIMessage["parts"][number];
+}
+
+describe("answerBlocks 里的卡片与客户端工具", () => {
+  it("出题、询问、图示各自单独成块，不进思维链；前后的工具仍分开成链", () => {
+    const message = assistant([
+      search(),
+      tool("ask_question", "q1", "input-available"),
+      tool("web_fetch", "t2", "output-available"),
+      tool("ask_student", "s1", "input-available"),
+      tool("show_visual", "v1", "output-available"),
+    ]);
+
+    expect(answerBlocks(message).map((block) => block.kind)).toEqual([
+      "tools",
+      "card",
+      "tools",
+      "card",
+      "card",
+    ]);
+    const cards = answerBlocks(message).flatMap((block) => (block.kind === "card" ? [block.tool.name] : []));
+    expect(cards).toEqual(["ask_question", "ask_student", "show_visual"]);
+  });
+
+  it("看画板和记忆类工具仍然进思维链", () => {
+    const message = assistant([
+      tool("view_board", "b1", "output-available"),
+      tool("remember", "r1", "output-available", { input: { text: "总漏负号" } }),
+      tool("set_profile", "p1", "output-available", { input: { key: "goal", value: "北大" } }),
+    ]);
+
+    const [block] = answerBlocks(message);
+    expect(answerBlocks(message)).toHaveLength(1);
+    expect(block.kind === "tools" && block.items.map((item) => item.name)).toEqual([
+      "view_board",
+      "remember",
+      "set_profile",
+    ]);
+  });
+});
+
+describe("resumeTrigger", () => {
+  it("客户端工具刚有结果、同一条里没有还在等的：触发，返回这次调用的 id", () => {
+    for (const name of ["ask_question", "ask_student", "view_board"]) {
+      expect(resumeTrigger([assistant([tool(name, "c1", "output-available")])])).toBe("c1");
+    }
+  });
+
+  it("skipped 的题也触发，让模型接着讲", () => {
+    const message = assistant([
+      tool("ask_question", "q1", "output-available", { output: { skipped: true } }),
+    ]);
+    expect(resumeTrigger([message])).toBe("q1");
+  });
+
+  it("服务端工具刚跑完、show_visual、纯文字都不触发", () => {
+    expect(resumeTrigger([assistant([search()])])).toBeUndefined();
+    expect(resumeTrigger([assistant([tool("show_visual", "v1", "output-available")])])).toBeUndefined();
+    expect(resumeTrigger([assistant([{ type: "text", text: "好", state: "done" }])])).toBeUndefined();
+    expect(resumeTrigger([])).toBeUndefined();
+  });
+
+  it("最后一个片段不是客户端工具（结果之后模型又说了话）不触发", () => {
+    const message = assistant([
+      tool("ask_question", "q1", "output-available"),
+      { type: "text", text: "答对了", state: "done" },
+    ]);
+    expect(resumeTrigger([message])).toBeUndefined();
+  });
+
+  it("还有一道题没答、或者工具还在生成，不触发", () => {
+    expect(
+      resumeTrigger([
+        assistant([tool("ask_question", "q1", "input-available"), tool("view_board", "b1", "output-available")]),
+      ]),
+    ).toBeUndefined();
+    expect(resumeTrigger([assistant([tool("ask_question", "q1", "input-streaming")])])).toBeUndefined();
+    expect(resumeTrigger([assistant([tool("ask_question", "q1", "output-error")])])).toBeUndefined();
+  });
+
+  it("最后一条不是助手消息不触发", () => {
+    const question: UIMessage = { id: "u", role: "user", parts: [{ type: "text", text: "问" }] };
+    expect(resumeTrigger([assistant([tool("ask_question", "q1", "output-available")]), question])).toBeUndefined();
+  });
+});
+
+describe("skipPending", () => {
+  it("把没答的 ask_question / ask_student 标成跳过，已答的和别的片段不动", () => {
+    const answered = tool("ask_question", "q0", "output-available", { output: { choice: 1 } });
+    const text: UIMessage["parts"][number] = { type: "text", text: "先讲", state: "done" };
+    const messages = [
+      assistant([text, answered, tool("ask_question", "q1", "input-available", { input: { a: 1 } })]),
+      assistant([tool("ask_student", "s1", "input-available"), search()]),
+    ];
+
+    const [first, second] = skipPending(messages);
+    expect(first.parts[0]).toBe(text);
+    expect(first.parts[1]).toBe(answered);
+    expect(first.parts[2]).toMatchObject({
+      toolCallId: "q1",
+      state: "output-available",
+      input: { a: 1 },
+      output: { skipped: true },
+    });
+    expect(second.parts[0]).toMatchObject({ state: "output-available", output: { skipped: true } });
+    expect(second.parts[1]).toBe(messages[1].parts[1]);
+  });
+
+  it("没有要标的就原样返回同一个数组，别的客户端工具不碰", () => {
+    const messages = [assistant([tool("view_board", "b1", "input-available"), search()])];
+    expect(skipPending(messages)).toBe(messages);
+  });
+});
+
+describe("pendingAskStudent", () => {
+  it("取最后一条助手消息里还在等的询问", () => {
+    const messages = [assistant([tool("ask_student", "s1", "input-available", { input: { question: "考哪里" } })])];
+    expect(pendingAskStudent(messages)).toMatchObject({ key: "s1", name: "ask_student" });
+  });
+
+  it("答完了、还在生成、或者更早的消息里的都不算", () => {
+    expect(pendingAskStudent([assistant([tool("ask_student", "s1", "output-available")])])).toBeUndefined();
+    expect(pendingAskStudent([assistant([tool("ask_student", "s1", "input-streaming")])])).toBeUndefined();
+    expect(
+      pendingAskStudent([
+        assistant([tool("ask_student", "s1", "input-available")]),
+        { id: "u", role: "user", parts: [] },
+        assistant([{ type: "text", text: "好", state: "done" }]),
+      ]),
+    ).toBeUndefined();
+  });
+});
+
+describe("toolCallIds", () => {
+  it("收集所有消息里的工具调用 id", () => {
+    const ids = toolCallIds([assistant([tool("ask_question", "q1", "input-available"), search()])]);
+    expect([...ids].sort()).toEqual(["q1", "t1"]);
+  });
+});
+
 describe("faviconOf", () => {
   it("取站点的 favicon.ico，解析不出站点时没有", () => {
     expect(faviconOf("https://a.com/x/y?z=1")).toBe("https://a.com/favicon.ico");
@@ -130,7 +282,7 @@ describe("faviconOf", () => {
   });
 });
 
-describe("withoutReasoning", () => {
+describe("forStorage", () => {
   it("去掉思考片段，别的片段和消息本身都不动", () => {
     const question: UIMessage = { id: "q", role: "user", parts: [{ type: "text", text: "明天天气" }] };
     const answer = assistant([
@@ -139,10 +291,28 @@ describe("withoutReasoning", () => {
       { type: "text", text: "明天晴。", state: "done" },
     ]);
 
-    const [keptQuestion, keptAnswer] = withoutReasoning([question, answer]);
+    const [keptQuestion, keptAnswer] = forStorage([question, answer]);
     expect(keptQuestion).toBe(question);
     expect(keptAnswer.parts.map((part) => part.type)).toEqual(["tool-web_search", "text"]);
     expect(answer.parts).toHaveLength(3);
     expect(textOf(keptAnswer)).toBe("明天晴。");
+  });
+
+  it("看画板拿到的图换成文字占位，空画板和别的工具结果不动", () => {
+    const image = { kind: "binary", media_type: "image/png", data: "iVBORw0KGgo" };
+    const empty = tool("view_board", "b2", "output-available", { output: { empty: true } });
+    const answer = assistant([
+      tool("view_board", "b1", "output-available", { output: image }),
+      empty,
+      tool("view_board", "b3", "input-available"),
+      search(),
+    ]);
+
+    const [stored] = forStorage([answer]);
+    expect(stored.parts[0]).toMatchObject({ toolCallId: "b1", output: "（画板图片已省略）" });
+    expect(JSON.stringify(stored)).not.toContain("iVBORw0KGgo");
+    expect(stored.parts[1]).toBe(empty);
+    expect(stored.parts[3]).toBe(answer.parts[3]);
+    expect(JSON.stringify(answer)).toContain("iVBORw0KGgo");
   });
 });

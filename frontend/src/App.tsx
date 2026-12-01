@@ -152,6 +152,8 @@ function Workspace({
   const [learningTab, setLearningTab] = useState<LearningTab>("learning");
   const [notebookOpen, setNotebookOpen] = useState(false);
   const [bankOpen, setBankOpen] = useState(false);
+  /** 错题本「再批一次」：打开题库并预填这道题的作答。 */
+  const [bankTarget, setBankTarget] = useState<{ questionId: string; text: string }>();
   const { message } = AntApp.useApp();
   const [activeChild, setActiveChild] = useState<ActiveChild>();
   /** 子会话放大到主区域显示。 */
@@ -920,6 +922,9 @@ function Workspace({
             startNew(undefined, limitQuote(text));
           }}
           onBookmark={capabilities.learning ? (text) => void bookmark(text) : undefined}
+          target={bankTarget}
+          onTargetUsed={() => setBankTarget(undefined)}
+          vision={capabilities.vision}
         />
       )}
 
@@ -940,6 +945,11 @@ function Workspace({
           onOpenProfile={() => {
             setLearningOpen(false);
             setSheet({ view: "profile" });
+          }}
+          onRegrade={(questionId, text) => {
+            setLearningOpen(false);
+            setBankTarget({ questionId, text });
+            setBankOpen(true);
           }}
           onChanged={refreshLearning}
         />

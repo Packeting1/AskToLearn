@@ -30,6 +30,8 @@ interface LearningPanelProps {
   onAsk: (text: string) => void;
   /** 学情页签里那一行"AI 了解到的你"：去个人资料看、改。 */
   onOpenProfile: () => void;
+  /** 主观题错题的「再批一次」：打开题库里这道题的批改页。 */
+  onRegrade?: (questionId: string, text: string) => void;
   /** 面板里改了东西（删了知识点、计划），外面的摘要要跟着刷新。 */
   onChanged: () => void;
 }
@@ -132,6 +134,7 @@ export function LearningPanel({
   onReview,
   onAsk,
   onOpenProfile,
+  onRegrade,
   onChanged,
 }: LearningPanelProps) {
   const { message } = AntApp.useApp();
@@ -246,7 +249,14 @@ export function LearningPanel({
               {
                 key: "mistakes",
                 label: `错题本${data.mistakes.open_total > 0 ? ` (${data.mistakes.open_total})` : ""}`,
-                children: <MistakeReview mistakes={data.mistakes.mistakes} change={change} onAsk={onAsk} />,
+                children: (
+                  <MistakeReview
+                    mistakes={data.mistakes.mistakes}
+                    change={change}
+                    onAsk={onAsk}
+                    onRegrade={onRegrade}
+                  />
+                ),
               },
               {
                 key: "plan",

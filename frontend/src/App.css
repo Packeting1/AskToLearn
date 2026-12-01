@@ -248,6 +248,11 @@ body {
   color: var(--ant-color-primary);
 }
 
+/* 「整理」按钮由 ChatView 放进来，对顶栏的排版来说它就是直接的子元素。 */
+.topbar-slot {
+  display: contents;
+}
+
 .topbar-title {
   max-width: 46%;
   overflow: hidden;

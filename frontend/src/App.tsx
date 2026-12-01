@@ -147,6 +147,8 @@ function Workspace({
   const readerInfo = fileInfo?.key === readerKey ? fileInfo : undefined;
   /** 阅读器里当前主要可见的 PDF 页；key 对不上说明是上一份文件的页码。 */
   const [readerPage, setReaderPage] = useState<{ key: number | undefined; page: number }>();
+  /** 顶栏里「整理」按钮的落脚处，由当前主会话的 ChatView 往里放。 */
+  const [organizeSlot, setOrganizeSlot] = useState<HTMLElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const fileButtonRef = useRef<HTMLButtonElement>(null);
   const boardButtonRef = useRef<HTMLButtonElement>(null);
@@ -357,6 +359,7 @@ function Workspace({
       file: readerFile
         ? { name: readerFile.name, page: readerPage && readerPage.key === readerKey ? readerPage.page : undefined }
         : undefined,
+      detail: preferences.detail,
     });
 
   /** 画板开出来的子会话没有对应消息，气泡不会出现在回答里，改在画板底部列出来。 */
@@ -493,6 +496,8 @@ function Workspace({
       onThinking={(level) =>
         onPreferences(updatePreferences({ ...preferences, thinking: level }))
       }
+      detail={preferences.detail}
+      onDetail={(level) => onPreferences(updatePreferences({ ...preferences, detail: level }))}
       showWelcome={false}
       initialFiles={activeChild.files}
       onBookmark={
@@ -539,6 +544,7 @@ function Workspace({
             />
           )}
           <span className="topbar-title">{title}</span>
+          <span ref={setOrganizeSlot} className="topbar-slot" />
           <Button
             type="text"
             ref={fileButtonRef}
@@ -577,6 +583,9 @@ function Workspace({
           onThinking={(level) =>
             onPreferences(updatePreferences({ ...preferences, thinking: level }))
           }
+          detail={preferences.detail}
+          onDetail={(level) => onPreferences(updatePreferences({ ...preferences, detail: level }))}
+          organizeSlot={organizeSlot}
           autoSend={session.autoSend}
           initialQuote={session.quote}
           scrollToMessageId={session.scrollTo}

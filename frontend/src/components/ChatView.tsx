@@ -18,10 +18,12 @@ import {
   textOf,
   toolCallIds,
 } from "../lib/messages";
-import type { SendShortcut, ThinkingLevel } from "../lib/prefs";
+import { MINDMAP_PROMPT, OVERVIEW_PROMPT } from "../lib/overview";
+import type { DetailLevel, SendShortcut, ThinkingLevel } from "../lib/prefs";
 import { AskStudentCard } from "./AskStudentCard";
 import { Composer } from "./Composer";
 import { MessageList } from "./MessageList";
+import { type OrganizeAction, OrganizeMenu } from "./OrganizeMenu";
 import { SelectionToolbar } from "./SelectionToolbar";
 
 const STICK_THRESHOLD_PX = 120;
@@ -46,6 +48,10 @@ interface ChatViewProps {
   /** 提问时想要的思考强度，改动记在偏好里，下次启动还在。 */
   thinking: ThinkingLevel;
   onThinking: (level: ThinkingLevel) => void;
+  detail: DetailLevel;
+  onDetail: (level: DetailLevel) => void;
+  /** 顶栏里放「整理」按钮的位置；子会话不传。 */
+  organizeSlot?: HTMLElement | null;
   /** 这个会话上挂着的子引用会话（BTW）。 */
   childSessions?: ConversationSummary[];
   onOpenChild?: (id: string) => void;
@@ -83,6 +89,9 @@ export function ChatView({
   showThinking,
   thinking,
   onThinking,
+  detail,
+  onDetail,
+  organizeSlot,
   childSessions = [],
   onOpenChild = () => {},
   onQuoteChild,
@@ -190,12 +199,14 @@ export function ChatView({
   const spoken = useRef(new Set<string>());
   /** 用户手动停掉的回答，流式更新时不要自己又接着读。 */
   const skipped = useRef(new Set<string>());
+  /** 这一轮回答要读出来，不管自动朗读开没开（语音概览）；下一次发送就清掉。 */
+  const forceRead = useRef(false);
   /** 正在跟着生成节奏喂文字的那条回答。 */
   const feeding = useRef<{ id: string; chars: number } | null>(null);
 
   // 生成过程中就开始逐句朗读，不等整段写完；生成结束后把剩下的读完。
   useEffect(() => {
-    if (!autoRead || !capabilities.tts) return;
+    if (!(autoRead || forceRead.current) || !capabilities.tts) return;
     const last = messages[messages.length - 1];
     if (!last || last.role !== "assistant") return;
     if (restored.has(last.id) || skipped.current.has(last.id)) return;
@@ -283,15 +294,16 @@ export function ChatView({
     speak(id, markdown);
   }
 
-  function send(text: string, images: FileUIPart[] = []) {
+  function send(text: string, images: FileUIPart[] = [], { speak: force = false } = {}) {
     clearError();
+    forceRead.current = force;
     setSpeechError(undefined);
     interruptSpeech();
     // 没答的题和询问算跳过。直接改消息、不走 addToolOutput，免得它触发自动续跑，只发学生这一条。
     const settled = skipPending(messagesRef.current);
     if (settled !== messagesRef.current) setMessages(settled);
     // 自动朗读时没有用户手势可用，所以趁点击发送（或点建议词）的这一刻解锁播放器，iPad 的 Safari 才不会拦。
-    if (autoRead && capabilities.tts) prime();
+    if ((autoRead || force) && capabilities.tts) prime();
     const options = thinkingOptions(thinking, capabilities.thinking);
     if (images.length === 0) void sendMessage({ text }, options);
     else if (text) void sendMessage({ text, files: images }, options);
@@ -315,6 +327,11 @@ export function ChatView({
     return () => window.clearTimeout(timer);
   }, [autoSend]);
 
+  function organize(action: OrganizeAction) {
+    if (action === "mindmap") send(MINDMAP_PROMPT);
+    else send(OVERVIEW_PROMPT, [], { speak: true });
+  }
+
   function speakSelection(text: string) {
     if (speaking?.id === SELECTION_ID) stopSpeaking();
     else speak(SELECTION_ID, text);
@@ -325,8 +342,16 @@ export function ChatView({
   const visible = contextCount > 0 ? messages.slice(contextCount) : messages;
   const asking = pendingAskStudent(visible);
 
+  const hasAnswer = visible.some((message) => message.role === "assistant");
+
   return (
     <div className="chat">
+      <OrganizeMenu
+        slot={organizeSlot ?? null}
+        disabled={busy || !hasAnswer}
+        tts={capabilities.tts}
+        onPick={organize}
+      />
       <div
         className="chat-scroll"
         ref={scrollRef}
@@ -409,6 +434,8 @@ export function ChatView({
             sendShortcut={sendShortcut}
             thinking={thinking}
             onThinkingChange={onThinking}
+            detail={detail}
+            onDetailChange={onDetail}
             onQuoteChange={setQuote}
             onSend={send}
             onStop={() => void stop()}

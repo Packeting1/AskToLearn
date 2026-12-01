@@ -9,6 +9,7 @@ import {
   deleteConcept,
   deleteNote,
   dueLabel,
+  dueTotal,
   fetchLearning,
   fetchNotes,
   reviewPrompt,
@@ -67,18 +68,21 @@ describe("学习与记忆接口", () => {
   it("笔记的增、改、删、清空", async () => {
     const { request, calls } = respond("{}");
     await addNote("喜欢看图", "other", request);
-    await updateNote(7, "改过", request);
+    await updateNote(7, "改过", undefined, request);
+    await updateNote(7, "改过", "confusion", request);
     await deleteNote(7, request);
     await clearNotes(request);
 
     expect(calls.map((call) => `${call.init?.method} ${call.url}`)).toEqual([
       "POST /memory",
       "PATCH /memory/7",
+      "PATCH /memory/7",
       "DELETE /memory/7",
       "DELETE /memory",
     ]);
     expect(JSON.parse(String(calls[0].init?.body))).toEqual({ text: "喜欢看图", kind: "other" });
     expect(JSON.parse(String(calls[1].init?.body))).toEqual({ text: "改过" });
+    expect(JSON.parse(String(calls[2].init?.body))).toEqual({ text: "改过", kind: "confusion" });
   });
 
   it("失败时抛出后端给的原因", async () => {
@@ -116,6 +120,13 @@ describe("reviewPrompt", () => {
   });
 });
 
+describe("dueTotal", () => {
+  it("优先用后端给的总数，旧后端没有就退回列表长度", () => {
+    expect(dueTotal({ due: [], due_total: 57 })).toBe(57);
+    expect(dueTotal({ due: [{} as Concept, {} as Concept] })).toBe(2);
+  });
+});
+
 describe("starters", () => {
   const on = { ...NO_CAPABILITIES, learning: true, quiz: true };
   const labels = (...args: Parameters<typeof starters>) => starters(...args).map((s) => s.label);
@@ -126,6 +137,10 @@ describe("starters", () => {
       "考我一道题",
       "讲讲我没搞懂的",
     ]);
+  });
+
+  it("按钮上的数字用到期总数，不是列表里的名字个数", () => {
+    expect(labels(on, ["A", "B"], false, 57)).toEqual(["复习到期的 57 个知识点", "考我一道题"]);
   });
 
   it("没有到期点、没有卡点笔记、没开出题时对应按钮不出现", () => {

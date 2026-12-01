@@ -128,6 +128,13 @@ describe("LearningPanel", () => {
     expect(textOfBody()).toContain("盒子 2/6 · 已逾期");
   });
 
+  it("到期数和开始复习按钮用后端给的总数", async () => {
+    view = { ...view, due_total: 57 };
+    await mount();
+    expect($(".learning-stats")?.textContent).toContain("57到期复习");
+    expect($(".ant-drawer-extra button")?.textContent).toContain("(57)");
+  });
+
   it("没有作答记录时给出空状态，不显示统计", async () => {
     view = { ...view, due: [], weak: [], recent: [], stats: { attempts: 0, correct: 0, concepts: 0 }, exam_days_left: null };
     await mount();
@@ -196,6 +203,19 @@ describe("LearningPanel", () => {
     await act(async () => input.blur());
     await flush();
     expect(calls).toContainEqual({ method: "PATCH", url: "/memory/1", body: { text: "常漏负号和括号" } });
+
+    const kindSelect = byLabel("分类：常漏负号")?.closest(".ant-select");
+    act(() => void kindSelect?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
+    const option = [...document.querySelectorAll<HTMLElement>(".ant-select-item-option")].find(
+      (item) => item.textContent === "卡点",
+    );
+    act(() => option?.click());
+    await flush();
+    expect(calls).toContainEqual({
+      method: "PATCH",
+      url: "/memory/1",
+      body: { text: "常漏负号", kind: "confusion" },
+    });
 
     act(() => byLabel("删除笔记：不懂等价无穷小")?.click());
     await flush();

@@ -631,6 +631,9 @@ body {
 
 .bubble-answer {
   align-self: stretch;
+  /* 长对话里看不见的回答不排版；auto 会记住渲染过的真实高度，滚动条不会反复跳。 */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 240px;
 }
 
 .bubble-answer .ant-bubble-body {
@@ -706,6 +709,8 @@ body {
 
 /* 出题卡片：选项是整行的大按钮，点选后立刻标出对错。 */
 .quiz-card {
+  /* 气泡宽度由内容撑开，只有一张题卡时会缩成一条，给卡片一个下限。 */
+  min-width: min(440px, calc(100vw - 120px));
   margin: 10px 0;
   padding: 12px 14px;
   background: var(--quote);

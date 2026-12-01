@@ -1,0 +1,241 @@
+# AskToLearn
+
+帮助用户（以考研学生为主）随时提问、获得 AI 解答的学习软件。用户可以用文字、语音或图片（题目照片）提问，AI 流式回答，并可用语音朗读回答。
+
+## 当前状态
+
+- 路线：先做 **Windows 桌面端**，之后做 **iPad 端**。iPad 端在桌面端稳定前不开始，但设计上必须为它留好接口（见"iPad 约束"）。
+- 已完成：后端和前端脚手架；文字提问 → 流式回答（含 markstream-react 的 Markdown、代码块和 LaTeX 公式渲染）的完整链路；后端访问令牌；前端可配置后端地址；图片提问（选择 / 粘贴，客户端压缩）；语音输入（录音 → 后端 `/stt` → 填入输入框）；回答朗读（逐句 `/tts`）；`/capabilities` 让前端只显示后端已配置的功能；后端配置页 `/admin`（在浏览器里改配置、测试连通性，保存即热更新）。
+- 未完成：SQLite 存储、Harness 的 Memory 与 Compaction、sidecar 打包（目前桌面端需要手动先启动后端）、令牌的安全存储（目前存在前端 localStorage）。
+- 已决定：LLM 用 OpenCode Go（用户订阅）上的 DeepSeek V4.1 Flash，**思考不关闭**；厂商和模型只在后端配置；iPad 端只填后端地址；STT / TTS 用远程部署的 OpenAI 兼容服务（mlx-audio，地址在部署时用环境变量或配置页填，形如 `http://<语音服务器>:<端口>/v1`）：STT 是 `mlx-community/Qwen3-ASR-1.7B-8bit`，TTS 是 `mlx-community/fish-audio-drama-3-4bit`（用参考音频克隆音色）。
+- 默认模型是离线的 `test`：返回固定文本，用来调试界面。连接真实模型和语音服务在配置页 `/admin` 里填，或见 `backend/.env.example`。STT / TTS 已写入 `backend/data/config.json`，LLM 的 API Key 还没填。
+- **用户的语音服务器目前从开发机连不上**：TCP 能握手，但 HTTP 请求得到空响应（curl 退出码 52），换成真实 IP 也一样；开发机开着 Mihomo（TUN + fake-ip），域名会被解析成 `198.18.x.x`，要先排查服务器和代理规则。STT、TTS 都没有对真实服务器测过，参考音频路径是否存在也没验证。排查后在配置页点"测试"。
+- 如果文档和实际代码不一致，以代码为准，并同步更新本文件。
+
+## 技术栈
+
+| 层 | 选型 | 说明 |
+|---|---|---|
+| AI 层 | `pydantic-ai`（V2） + 选择性使用 `pydantic-ai-harness` | 见"AI 层约定" |
+| 后端 | Python >=3.11（本机 3.14.8）、FastAPI、`uv`、`httpx` | HTTP/SSE 服务，管理 AI、转发 STT/TTS、存储 |
+| 前端 | Tauri 2 + Vite + TypeScript + React，`pnpm` | 默认选型，可调整。用 AI SDK 的 `useChat` 对接后端 |
+| Markdown 渲染 | `markstream-react`（用户指定）+ `katex` + `stream-diffs` | 见"前端渲染约定" |
+| 桌面打包 | Tauri sidecar：后端用 PyInstaller 打成可执行文件，由 Tauri 启动 | iPad 上不可用，见下 |
+| 存储 | SQLite（对话、学习记录） | 待定，见"待定事项" |
+
+## 架构
+
+```
+前端 (Tauri WebView / iPad)
+   │  文字 + 图片(data URI) / 录音(16 kHz WAV)   ▲  流式文本 (Vercel AI Data Stream) / TTS 音频
+   ▼                                              │
+FastAPI 后端
+   ├─ /chat          → pydantic-ai Agent（流式输出，支持图片）→ 配置的 LLM
+   ├─ /stt           → 转发到 OpenAI 兼容的 /audio/transcriptions（如 mlx-audio + Qwen3-ASR）
+   ├─ /tts           → 转发到 OpenAI 兼容的 /audio/speech（如 mlx-audio + Qwen3-TTS）
+   ├─ /capabilities  → {vision, stt, tts}，前端据此显示或隐藏按钮
+   ├─ /admin         → 配置页（静态页面）+ /admin/api（读、保存、测试配置），保存后热更新，不重启
+   └─ 存储           → SQLite（计划）
+```
+
+- 数据流：语音 → `/stt` 得到文字 → 填入输入框，用户确认后走和文字输入同一条 `/chat` 路径。TTS 是回答之后的可选步骤，不影响回答本身。
+- 用"STT → LLM → TTS"分段方案。不使用 Pydantic AI 的 realtime（语音到语音）能力，除非明确要做连续实时语音对话。
+- 回答流式输出，前端把回答清洗、按句切分后逐句请求 `/tts`，播放当前句时预取下一句，降低首句延迟。
+- 客户端只认识后端：LLM、STT、TTS 的厂商、模型、密钥都只在后端配置（配置页或 `backend/.env`）。
+
+## 目录结构
+
+带"（计划）"的目录还不存在。
+
+```
+AskToLearn/
+├─ AGENTS.md
+├─ backend/
+│  ├─ pyproject.toml
+│  ├─ Dockerfile         # 后端镜像，见"Docker 部署"
+│  ├─ .dockerignore
+│  ├─ .env.example
+│  ├─ src/asktolearn/
+│  │  ├─ app.py          # FastAPI 应用工厂 create_app()
+│  │  ├─ config.py       # 配置（pydantic-settings，环境变量前缀 ASKTOLEARN_）
+│  │  ├─ runtime.py      # Services（可热更新的 agent/stt/tts 集合）、配置文件读写、设置叠加与校验
+│  │  ├─ __main__.py     # `uv run asktolearn` 入口
+│  │  ├─ static/         # 配置页的 admin.html / admin.css / admin.js（原生 JS，无构建步骤）
+│  │  ├─ api/            # 路由：chat（含图片校验）、speech（/stt /tts）、capabilities、health、admin（配置页），以及 auth（令牌）、deps
+│  │  ├─ agents/         # Pydantic AI Agent（tutor.py：指令与模型构建）
+│  │  ├─ services/       # speech.py：STT/TTS 的 Protocol 与 OpenAI 兼容实现
+│  │  └─ storage/        # （计划）SQLite 访问
+│  ├─ data/              # 运行时生成（已 gitignore）：config.json 是配置页保存的设置，含 API Key
+│  └─ tests/
+└─ frontend/
+   ├─ src/
+   │  ├─ App.tsx         # 聊天界面
+   │  ├─ components/     # Markdown（markstream-react 封装）、Composer（输入、图片、录音）、Settings
+   │  ├─ hooks/          # useCapabilities、useSpeaker
+   │  └─ lib/            # backend.ts（地址、令牌、请求封装）、chat.ts（useChat 的 transport）、api.ts（/stt /tts /capabilities）、
+   │                     # images.ts（压缩）、wav.ts 与 recorder.ts（录音 → 16 kHz WAV）、speech.ts 与 player.ts（朗读清洗、分句、播放）
+   └─ src-tauri/         # Rust 壳（sidecar 配置：计划）
+```
+
+## 开发环境
+
+- 本机已有：Python 3.14.8、uv 0.12、Node 26、pnpm 11、git、Rust 1.100（MSVC 工具链）、Microsoft C++ Build Tools、WebView2。
+- 新开的终端才能看到 Rust 的 PATH。已经打开的终端里找不到 `cargo` 时，重启终端，或先执行：
+  `$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')`
+- 构建 iPad 版需要 macOS + Xcode，Windows 上无法完成。
+- Shell 是 Windows PowerShell 5.1：不支持 `&&`、`||`，用 `;` 串联并检查 `$LASTEXITCODE`。路径含空格或特殊字符时加引号。
+
+## 命令
+
+```powershell
+# 后端（在 backend/ 下）
+uv sync
+uv run asktolearn                  # 启动服务，默认 http://127.0.0.1:8000；配置页在 /admin
+uv run pytest
+uv run ruff check .
+uv run ruff format .
+uv run pyright
+
+# 前端（在 frontend/ 下）
+pnpm install
+pnpm tauri dev                     # 桌面窗口；需要后端已在运行
+pnpm dev                           # 只启动网页版，在浏览器打开 http://localhost:1420
+pnpm typecheck
+pnpm lint
+pnpm test
+pnpm build
+```
+
+开发桌面端要开两个终端：一个跑后端，一个跑 `pnpm tauri dev`。首次 `pnpm tauri dev` 要编译 Rust 依赖，需要几分钟。
+
+## Docker 部署
+
+`backend/Dockerfile` 构建后端镜像，构建上下文是 `backend/`：
+
+```bash
+docker build -t asktolearn-backend backend
+docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
+  -v asktolearn-data:/data \
+  -e ASKTOLEARN_ACCESS_TOKEN=<随机长字符串> \
+  asktolearn-backend
+```
+
+- 多阶段构建：构建阶段用 `uv sync --locked --no-dev --no-editable` 把项目装进 `.venv`（配置页的静态文件在包里），运行阶段只复制 `.venv`。依赖层和代码层分开，改代码不重新下载依赖。基础镜像是 `python:<PYTHON_VERSION>-slim`（`ARG PYTHON_VERSION`，默认 3.14，和 `backend/.python-version` 保持一致）和 `ghcr.io/astral-sh/uv:0.12`；两个阶段的 Python 路径必须一致，`.venv` 才能原样复制。
+- 容器里 `ASKTOLEARN_HOST=0.0.0.0`，所以**必须设 `ASKTOLEARN_ACCESS_TOKEN`**，否则后端按设计拒绝启动（这是预期行为，不是 bug）。
+- 配置页保存的设置在 `/data/config.json`（`ASKTOLEARN_CONFIG_FILE`），里面有 API Key。要持久化就挂载卷：用命名卷最省事；挂载宿主机目录时要让 uid 10001 可写（`chown 10001:10001 <目录>`），否则保存会报"无法保存配置"。容器以非 root 用户（uid 10001）运行。
+- 其他设置（LLM、STT、TTS）可以用 `-e` 或 `--env-file .env` 传环境变量，也可以启动后在 `/admin` 里填。`.dockerignore` 排除了 `.env`、`data/`、`tests/` 和 `.venv`，密钥不会被打进镜像；不要去掉这几项。
+- `HEALTHCHECK` 请求 `/health`。镜像里没有 curl，用的是 Python。
+- 依赖里的编译包（uvloop、pydantic-core、httptools 等）在 `uv.lock` 里都有 CPython 3.14 的 manylinux 轮子，x86_64 和 aarch64 都有，所以 slim 镜像里不需要编译器。升级 Python 版本或依赖后，重新检查这一点。
+- 构建依赖 BuildKit 的缓存挂载（`RUN --mount=type=cache`），Docker 23 以上默认可用。构建时要访问 Docker Hub、ghcr.io 和 PyPI（`uv.lock` 里记录的下载地址）。
+- iPad 的麦克风需要 HTTPS：容器本身只提供 HTTP，要在前面放反向代理（如 Caddy、Nginx）并保留原始 `Host` 头；配置页的跨站检查会比较 `Origin` 和 `Host`。
+- **验证状态**：这台开发机上 Docker 引擎没有运行（只装了 CLI，Kiri 引擎也没启动），所以**没有真正 `docker build` 和 `docker run` 过**。已验证的是同样的安装流程：用 `uv sync --locked --no-dev --no-install-project` 再 `--no-editable` 装到全新的 venv、删掉源码后运行；静态文件在包里；没有令牌时拒绝启动；`/health`、`/admin`、令牌鉴权、保存后重启仍保留配置、健康检查命令都正常。这是在 Windows 上做的，Linux 专有的部分（基础镜像、用户权限、卷、HEALTHCHECK）还没有实测。有 Docker 引擎后，先 build 再 run，检查 `docker ps` 里状态变为 healthy。
+
+## AI 层约定（pydantic-ai）
+
+- **先查文档，不凭记忆写。** Pydantic AI V2 和 Harness 迭代很快，Harness 仍是 0.x，API 在小版本之间可能变化。写代码前对照官方文档：https://pydantic.dev/docs/ai/ （索引见 `llms.txt`）。
+- **固定版本。** `pydantic-ai` 用兼容范围，`pydantic-ai-harness` 固定到具体小版本（如 `~=0.77.0`）。升级时读发布说明，单独提交。
+- 后端用 `pydantic-ai-slim` 加所需 extras，不装全量 `pydantic-ai`，以控制 sidecar 体积。
+- **模型不写死。** 模型标识、base URL、API Key 全部来自配置。优先通过 OpenAI 兼容接口接入国内模型（DeepSeek、通义、Kimi 等），可配置回退模型。
+- 当前用的模型：OpenCode Go 上的 `deepseek-v4.1-flash`（`https://opencode.ai/inference/go/openai/v1`，支持图片，默认开启思考，思考强度只有 low / high / max，**没有关闭选项**）。配置页里有"OpenCode Go"预设；也可用 `https://opencode.ai/inference/openai/v1`（Zen，按量付费）。方法见 `backend/.env.example`。
+  - DeepSeek 系列要设 `ASKTOLEARN_LLM_PROVIDER=deepseek`：用 `DeepSeekProvider`，才有正确的思考字段（`reasoning_content`）和 `reasoning_effort`。默认的 `openai` 方言会静默忽略 `thinking` 设置，所以 `ASKTOLEARN_LLM_THINKING` 在其他方言下直接报配置错误。`deepseek` 方言没有 API Key 时（也没有环境变量 `DEEPSEEK_API_KEY`）构造 provider 就会失败，所以配置页里不能先保存方言再补密钥，要一起保存。
+  - OpenCode Go 面向编程助手，要求客户端带**自己的 User-Agent**（不能是通用 SDK 名），并要求每个对话带稳定的 `x-opencode-session`。对应配置 `ASKTOLEARN_LLM_USER_AGENT`（如 `AskToLearn/0.1`）和 `ASKTOLEARN_LLM_SESSION_HEADER`（`x-opencode-session`）：会话头的值由 `/chat` 请求里的对话 `id` 经 UUIDv5 得到，同一对话稳定，不把原始 id 发给网关。Go 还要求工作区隐私设置里 Regions 选 Global。免费的 `*-free` 模型只能在 OpenCode 里用，别的客户端收到 403。**没有对真实的 Go 网关验证过**：请求头、`reasoning_effort` 是否被接受、延迟，都要用配置页的"测试模型"和真实题目确认；Go 是否把本应用的流量当作允许的用途，也要用户自己确认。
+  - 请求头在 `build_model_settings(settings, session_id)` 里一次算全：运行时传入的 `model_settings` 会整体替换 Agent 上的同名项（浅合并），分开传会丢掉 User-Agent。
+  - 思考内容会作为 `reasoning` 片段流到前端，但界面不显示；多轮对话时 pydantic-ai 会把它按 `reasoning_content` 字段原样带回模型。助手消息在还没有文字时，前端只显示"思考中…"。
+- Agent 定义放在 `agents/`，一个文件一个职责。依赖（数据库、用户上下文）通过 `deps` 注入，不用全局变量。
+- 普通问答输出流式文本。只在需要机器可读结果时才用结构化输出（如知识点标签、错题记录）。
+- 对前端的流式协议用 `VercelAIAdapter`（`pydantic_ai.ui.vercel_ai`），在 FastAPI 路由中调用，前端用 `useChat`。
+  `backend/src/asktolearn/api/chat.py` 里的 `AI_SDK_VERSION` 必须和前端 `ai` 包的主版本一致（目前都是 7）。升级任意一边时同时改另一边，并用真实客户端验证。
+- **Harness 的使用范围：**
+  - 允许：`Memory`（跨会话记住薄弱点和进度）、Compaction（长对话压缩）、Guardrails（限制回答范围）、Planning（复杂题分步规划，按需）。
+  - 禁止：`Coder`、`Shell`、`FileSystem`、`LocalWorkspace` 等能读写文件或执行命令的能力。这是面向学生的应用，AI 不应能触及用户的机器。
+  - `Memory` 的命名空间由后端按用户解析，不由模型提供。
+- 教学行为（系统指令的目标）：
+  - 解答分步骤，指出涉及的知识点。
+  - 数学公式用 LaTeX，前端负责渲染。
+  - 不确定时明确说明，不编造结论、出处或题目答案。
+  - 默认中文回答。
+
+## 前端渲染约定
+
+- 回答的 Markdown 一律用 `markstream-react` 渲染，不要换回 `react-markdown` 一类方案。封装在 `components/Markdown.tsx`。
+- `final` 必须传：流式输出中为 `false`（未闭合的公式、代码块按"仍在输入"处理，不会闪出 `$` 或反斜杠原文），结束后为 `true`。取自 AI SDK 文本片段的 `part.state`。
+- `htmlPolicy="escape"`：模型输出里的 HTML 当文本显示，不当标签执行。不要放宽。
+- 需要显式引入 `markstream-react/index.css` 和 `katex/dist/katex.min.css`。代码块依赖 `stream-diffs`，公式依赖 `katex`，都是 peer 依赖，不能删。
+- `markstream-react` 原生支持 `$...$`、`$$...$$`、`\(...\)`、`\[...\]`。已知限制：`\[...\]` 夹在一行文字中间时不会当作公式（反斜杠被吃掉，显示为 `[ ... ]`），单独成行时正常。系统指令要求模型用 `$` 和 `$$`。
+- 公式是异步加载 KaTeX 渲染的，`renderToStaticMarkup` 的单元测试只能检查"识别为公式节点"。公式是否真的画出来，要在浏览器或 Tauri 窗口里看。
+- 深色模式通过 `prefers-color-scheme` 传给 `isDark`。
+- `App.css` 里覆盖了 markstream 根节点的 `content-visibility: auto` 和 `contain-intrinsic-size: 800px 600px`。不覆盖时，消息里首个文字出现的那一帧会被撑高到 600px 再收回。升级 `markstream-react` 后检查这条覆盖是否还需要。
+- 生产包较大（单个 chunk 超过 1 MB，含 Shiki 语言包，按需懒加载）。桌面端从本地加载，影响不大；以后做 iPad 或远程部署时再考虑拆包。
+
+## 配置页与运行时配置
+
+- 配置来源有两层：环境变量 / `backend/.env` 是基线；配置页保存时把**可编辑项整份**写入 `ASKTOLEARN_CONFIG_FILE`（默认启动目录下的 `data/config.json`，和 `.env` 一样相对启动目录），启动时叠加在基线上。保存过一次后，这些项以配置文件为准；想回到 `.env`，删掉该文件。
+- 可编辑项见 `runtime.py` 的 `VALUE_FIELDS` 和 `SECRET_FIELDS`：LLM（接口类型、模型、地址、密钥、思考强度、User-Agent、会话头、是否支持图片）、STT、TTS（含声音克隆的 `ref_audio` / `ref_text`）。监听地址、端口、访问令牌、跨域来源、体积上限**只能用环境变量**：运行中改它们可能把自己锁在外面或暴露服务。
+- 保存流程：先在候选设置上完整校验并构建 `Services`（失败返回 422，配置文件和运行中的服务都不变），再原子写文件（临时文件 + 替换，尽量 0600），最后整体替换 `app.state.services`。请求读取服务的地方都通过 `api/deps.py` 的 `get_services`，不要缓存 `app.state` 里的对象。进行中的请求继续用旧对象。
+- 密钥只写不读：`GET /admin/api/config` 只返回"是否已设置"。保存时密钥省略 = 保持，空字符串 = 清除，其他 = 替换。配置文件里是明文，所以 `backend/data/` 在 `.gitignore` 里。
+- "测试"按钮（`POST /admin/api/test/{llm,stt,tts}`）用页面上**还没保存**的值试一次，且只采用被测服务的那一组设置，不改变运行中的配置。LLM 测试会报告是否收到思考内容；STT 用一秒静音；TTS 返回音频在页面里试听，失败时带上服务端返回的原因（如"参考音频不存在"）。
+- 访问控制：`/admin/api` 需要访问令牌（若设置了），并且额外挡掉跨站请求（带 `Origin` 的必须与 `Host` 同源）和 DNS 重绑定（没有令牌时 `Host` 必须是回环地址）。`/admin` 页面本身是不含设置的静态文件，带严格 CSP（只加载同源脚本和样式，禁止被嵌入）。页面里用 `textContent` 展示一切返回内容，不要改成 `innerHTML`。
+- 没有设置令牌且只监听回环地址时，本机任何程序都能改配置。后端要给 iPad 访问、监听非回环地址时必须设令牌（启动时已强制）。
+
+## 语音与图片约定
+
+- STT 和 TTS 各定义一个 `Protocol`（`services/speech.py`），业务代码只依赖接口。现有实现是 OpenAI 兼容客户端：STT 发 `{base}/audio/transcriptions`，TTS 发 `{base}/audio/speech`。服务端由用户远程部署，目前是 Mac 上的 mlx-audio（`mlx_audio.server`）运行 Qwen3-ASR 和 Qwen3-TTS。
+- 后端不跑任何语音模型。`ASKTOLEARN_STT_*`、`ASKTOLEARN_TTS_*` 的 base_url 和 model 必须成对设置，未设置的功能在 `/capabilities` 里为 false，前端隐藏对应按钮。`voice`、`lang_code`、`speed`、`instruct`、`ref_audio`、`ref_text` 只在设置后才发给服务端，取值以服务端模型为准。
+- 声音克隆（fish-audio-drama-3）：`ASKTOLEARN_TTS_REF_AUDIO` 是**语音服务器本机上的路径**（形如 `/Users/<用户名>/.mlx-audio/voices/voice.wav`），mlx-audio 服务端用 `os.path.exists` 校验，不存在返回 400；`ASKTOLEARN_TTS_REF_TEXT` 必须是这段音频里说的原话，设了 `ref_text` 就必须有 `ref_audio`。该模型需要 mlx-audio >= 0.6.2，输出 44.1 kHz，磁盘约 22 GB、峰值内存约 26 GB，首次请求要加载模型（后端语音请求超时 120 秒）。带 `ref_audio` 的请求在 mlx-audio 里不走批处理。许可是 Fish Audio Community License，对商用和托管服务有限制，对外提供服务前要读。**对真实服务器的克隆请求没有验证过**（见上面的"连不上"）；若出现 500，可能与 mlx-audio 处理 `ref_audio` 的路径有关，要看服务端日志。
+- 注意 mlx-audio 的 STT 端点默认返回 ndjson，后端请求时固定带 `response_format=json`。
+- 前端把录音在浏览器里解码并重采样为 16 kHz 单声道 WAV，以原始请求体 POST 到 `/stt`（Content-Type 必须是 `audio/*`），所以后端不需要 `python-multipart`。转写结果填入输入框，不自动发送。
+- 朗读：前端用 `toSpeakable` 去掉 Markdown、代码和公式，`splitSentences` 分句，`SentencePlayer` 逐句请求 `/tts` 并预取下一句。后端每次 `/tts` 最多接受 1000 字，前端分句后每句约 100 字以内。
+- 浏览器和 WebView 通常要求用户手势才能播放音频。iPad（Safari 内核）上尤其严格：`SentencePlayer` 复用同一个 `<audio>` 元素，并在点击的同步流程里先播一段静音解锁。不要改成每句新建 `Audio`。
+- 各平台的麦克风权限（Windows WebView2、iOS）都要实际验证，不要假设可用。Windows 上 WebView2 默认弹权限提示（已确认麦克风权限状态为 `prompt`，但没有真实点过"允许"录一次音）；iPad 上 `getUserMedia` 需要安全上下文，Tauri iOS 还要在 Info.plist 里写麦克风用途说明。这两项都还没在真机上验证。
+- 图片提问：前端把图片缩到长边 1600 px 并转成 JPEG，以 `FileUIPart`（data URI）随消息发送，一次最多 4 张。后端只接受 `data:image/` 的 data URI，拒绝远程 URL（防 SSRF）；`ASKTOLEARN_LLM_VISION=false` 时拒绝所有带文件的请求。`/chat` 请求体上限 32 MiB。
+- 已知限制：图片随消息历史每轮都会重新发送，长对话里带图片的消息越多，请求越大；对话持久化和历史压缩（Compaction）做完后要重新评估。
+
+## iPad 约束（现在就要遵守）
+
+- iPad 上不能运行 Python，也不能启动 sidecar 进程。iPad 端只能连接**远程后端**（同一局域网里的桌面端，或云端部署）。iPad 端的设置里只有"后端地址"（和访问令牌），首次启动会自动弹出设置；不提供 LLM、STT、TTS 的任何配置入口。
+- 因此前端**不得假设后端在 localhost**：后端地址必须可配置，所有 API 调用走统一的 base URL。
+- 桌面端 sidecar 只监听 `127.0.0.1`，端口随机，启动时生成访问令牌并传给前端。
+- 后端一旦允许非本机访问，必须有鉴权和 HTTPS。不要为了方便把服务绑到 `0.0.0.0` 且不设鉴权。
+- 前端代码保持平台无关：用 Tauri API 的地方集中封装，避免业务组件直接依赖桌面专属能力。
+
+## 安全与隐私
+
+- API Key 只存在后端（环境变量、`backend/data/config.json` 或系统凭据库）。不进前端代码、不进日志、不提交到仓库；配置页接口不返回密钥。
+- `.env` 和 `backend/data/` 加入 `.gitignore`，仓库里只放 `.env.example`。
+- 用户的提问内容可能涉及个人学习信息：日志默认不记录提问和回答全文，调试需要时再临时开启。
+- 不要把用户内容发给配置之外的第三方服务。
+
+## 代码规范
+
+- Python：类型标注完整；`ruff` 负责 lint 和格式化；`pyright` 做类型检查；异步优先（FastAPI + `async`）。
+- TypeScript：`strict` 模式；ESLint；不使用 `any`，确需时写明原因。
+- 注释只写"为什么"：隐藏的约束、不明显的不变量、针对特定问题的绕行。不写"这段代码做什么"的复述。
+- 配置、模型名、提示词不要散落在业务代码里，集中管理。
+- 保持改动小而聚焦，不顺手重构无关代码。新增依赖前先确认必要性。
+
+## 测试
+
+- 后端用 `pytest`（异步用 `pytest-asyncio` 或 `anyio`）。
+- **测试默认不调用真实模型。** 使用 Pydantic AI 的测试模型（`TestModel`、`FunctionModel`）并禁止真实模型请求，具体 API 以官方文档为准。
+- STT、TTS 在测试里用假实现替换（`create_app(settings, stt=..., tts=...)`），OpenAI 兼容客户端用 `httpx.MockTransport` 单独测试。图片用 `FunctionModel` 验证以 `BinaryContent` 到达模型。
+- `tests/conftest.py` 清掉 `ASKTOLEARN_*` 环境变量并把工作目录切到临时目录，所以测试里默认的 `data/config.json` 互不影响，也不会读到开发机上真实的配置。测试 `/admin/api` 要用 `TestClient(app, "http://localhost")`（默认的 `testserver` 主机名会被"没有令牌时只允许回环主机"挡掉）；要模拟远程语音服务，替换 `app.state.http_client`。
+- 修改 Agent 行为（指令、capabilities）时，补一个覆盖该行为的测试。
+- 前端用 `vitest` 测逻辑，关键交互手动验证。UI 改动要实际运行后确认，不能只靠类型检查。
+- 验证流式渲染、图片、语音不需要真实服务：写一个临时的 OpenAI 兼容假服务放在仓库外，提供 `/v1/chat/completions`（SSE 分块；检查收到的 `image_url`）、`/v1/audio/transcriptions`（返回 `{"text": ...}`）、`/v1/audio/speech`（返回 WAV），用 `ASKTOLEARN_LLM_BASE_URL`、`ASKTOLEARN_STT_BASE_URL`、`ASKTOLEARN_TTS_BASE_URL` 指向它。
+- 浏览器里验证录音：用 `navigator.mediaDevices.getUserMedia` 的替身返回振荡器产生的 `MediaStream`；验证权限被拒时覆盖成抛 `NotAllowedError`。驱动页面的视口太小会让点击失败，先用 `Emulation.setDeviceMetricsOverride` 放大。
+- 验证配置页：在仓库外的临时目录启动后端（工作目录决定 `data/config.json` 的位置），用假服务当 LLM / STT / TTS。ego-browser 对这个页面的截图会超时（`Page.captureScreenshot`），改用无头 Edge：`msedge --headless=new --screenshot=<png> --window-size=900,2700 <url>`，交互则用 `page.evaluate` / `page.fill` 驱动并读 DOM。
+- 验证 Tauri 窗口：启动 exe 前设 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`，再用 CDP 驱动页面和截图。
+
+## 待定事项
+
+在做相关工作前，先和用户确认，不要自行决定：
+
+- 思考强度（`ASKTOLEARN_LLM_THINKING`）的默认值：越深数学越准，但首字越慢，需要用真实题目试过再定
+- 是否需要备用模型（V4.1 Flash 不可用时回退；Go 上的 V4 Pro 额度更少）
+- 是否引入决策模型 Clef-flash（`mlx-community/clef-flash-4bit`）：它不生成文本，只对给定选项打分，用 `clef_mlx.py serve` 提供 SystemOne API（`POST /v1/systemone`），不是 mlx-audio 的模型，需要在用户的 Mac 上另起一个服务。可用来判断科目 / 题型、是否需要深度思考、是否是批改请求，从而选提示词或思考强度。倾向第一版不加，等有真实使用数据证明需要路由再做；做的话作为可选项（配了地址才启用）。
+- TTS 的音色（现用 fish-audio-drama-3 克隆一段参考音频）：克隆音频是否有版权 / 授权问题由用户确认；语速、情绪标签是否使用；STT 是否固定语言
+- 前端 UI 组件库（Markdown 和公式渲染已定：markstream-react + KaTeX）
+- iPad 端后端的部署方式（局域网连桌面，还是云端）、是否上 HTTPS（影响 iPad 上的麦克风）
+- 数据库迁移工具、sidecar 打包后的体积与启动速度
+- 访问令牌的安全存储（现在是前端 localStorage，iPad 上需要换成系统钥匙串之类的方案）
+- 前端是否要对 Tauri 的 CSP 做限制（现在是 `null`，接入 sidecar 时一并收紧，只允许连接配置的后端）

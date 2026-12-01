@@ -1,0 +1,27 @@
+"""告诉前端后端启用了哪些功能，前端据此显示或隐藏对应按钮。"""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel
+
+from asktolearn.api.auth import require_access_token
+from asktolearn.api.deps import get_services
+from asktolearn.runtime import Services
+
+router = APIRouter(dependencies=[Depends(require_access_token)])
+
+
+class Capabilities(BaseModel):
+    vision: bool
+    stt: bool
+    tts: bool
+
+
+@router.get("/capabilities")
+async def capabilities(services: Annotated[Services, Depends(get_services)]) -> Capabilities:
+    return Capabilities(
+        vision=services.settings.llm_vision,
+        stt=services.stt is not None,
+        tts=services.tts is not None,
+    )

@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AskToLearn 后端配置</title>
+  <link rel="stylesheet" href="/admin/assets/admin.css">
+  <script src="/admin/assets/admin.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>AskToLearn 后端配置</h1>
+      <p class="hint">
+        保存后立即生效，无需重启。设置保存在 <code id="config-file">…</code>，
+        文件里有 API Key，不要提交到 Git。保存过一次后，下面这些项以本页为准，不再读 <code>.env</code>。
+      </p>
+    </header>
+
+    <section id="token-box" class="card" hidden>
+      <h2>访问令牌</h2>
+      <p class="hint">后端设置了访问令牌（ASKTOLEARN_ACCESS_TOKEN）。令牌只保存在这个标签页里。</p>
+      <div class="row">
+        <input id="token" type="password" autocomplete="off" placeholder="访问令牌">
+        <button type="button" id="token-use">使用</button>
+      </div>
+    </section>
+
+    <form id="form" autocomplete="off" novalidate>
+      <section class="card" id="llm">
+        <h2>大语言模型</h2>
+        <label class="field">
+          <span>预设</span>
+          <select id="preset">
+            <option value="">选择后会填入下面的非密钥项…</option>
+            <option value="opencode-go">OpenCode Go · DeepSeek V4.1 Flash</option>
+            <option value="opencode-zen">OpenCode Zen（按量付费）· DeepSeek V4.1 Flash</option>
+            <option value="offline">离线测试模型（不连接任何模型）</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>接口类型</span>
+          <select data-field="llm_provider">
+            <option value="openai">openai：通用 OpenAI 兼容接口</option>
+            <option value="deepseek">deepseek：DeepSeek 系列（读取思考内容，可设思考强度）</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>模型</span>
+          <input data-field="llm_model" placeholder="deepseek-v4.1-flash">
+          <small>填 test 表示离线测试模型。</small>
+        </label>
+        <label class="field">
+          <span>接口地址</span>
+          <input data-field="llm_base_url" placeholder="https://opencode.ai/inference/go/openai/v1">
+        </label>
+        <div class="field">
+          <label class="name" for="llm-api-key">API Key</label>
+          <input id="llm-api-key" data-secret="llm_api_key" type="password" autocomplete="new-password">
+          <label class="inline clear"><input type="checkbox" data-clear="llm_api_key">清除已保存的密钥</label>
+        </div>
+        <label class="field">
+          <span>思考强度</span>
+          <select data-field="llm_thinking">
+            <option value="">模型默认（V4.1 Flash 默认开启思考）</option>
+            <option value="low">low</option>
+            <option value="high">high</option>
+            <option value="max">max</option>
+            <option value="off">关闭思考（不推荐，部分网关不接受）</option>
+          </select>
+          <small>只在接口类型为 deepseek 时有效。越深越准，但出第一个字越慢。</small>
+        </label>
+        <label class="field inline">
+          <input type="checkbox" data-field="llm_vision">
+          <span>模型支持图片输入（关闭后带图片的提问会被拒绝）</span>
+        </label>
+        <details>
+          <summary>网关要求的请求头（OpenCode Go 需要）</summary>
+          <label class="field">
+            <span>User-Agent</span>
+            <input data-field="llm_user_agent" placeholder="AskToLearn/0.1">
+            <small>必须是自己的名字，不能是通用 HTTP 库的名字。</small>
+          </label>
+          <label class="field">
+            <span>会话头名称</span>
+            <input data-field="llm_session_header" placeholder="x-opencode-session">
+            <small>设置后，每个对话会带一个稳定的会话 ID。</small>
+          </label>
+        </details>
+        <div class="row">
+          <button type="button" data-test="llm">测试模型</button>
+        </div>
+        <div class="result" data-result="llm" hidden></div>
+      </section>
+
+      <section class="card" id="stt">
+        <h2>语音识别（STT）</h2>
+        <p class="hint">地址和模型都填才启用；都留空则客户端不显示麦克风按钮。</p>
+        <label class="field">
+          <span>接口地址</span>
+          <input data-field="stt_base_url" placeholder="http://主机:端口/v1">
+        </label>
+        <label class="field">
+          <span>模型</span>
+          <input data-field="stt_model" placeholder="mlx-community/Qwen3-ASR-1.7B-8bit">
+        </label>
+        <div class="field">
+          <label class="name" for="stt-api-key">API Key</label>
+          <input id="stt-api-key" data-secret="stt_api_key" type="password" autocomplete="new-password">
+          <label class="inline clear"><input type="checkbox" data-clear="stt_api_key">清除已保存的密钥</label>
+        </div>
+        <label class="field">
+          <span>语言（可选）</span>
+          <input data-field="stt_language" placeholder="留空由模型自动判断，如 Chinese">
+        </label>
+        <div class="row">
+          <button type="button" data-test="stt">测试语音识别</button>
+        </div>
+        <div class="result" data-result="stt" hidden></div>
+      </section>
+
+      <section class="card" id="tts">
+        <h2>语音合成（TTS）</h2>
+        <p class="hint">地址和模型都填才启用；都留空则客户端不显示“朗读”按钮。下面的可选项留空就不会发给服务端。</p>
+        <label class="field">
+          <span>接口地址</span>
+          <input data-field="tts_base_url" placeholder="http://主机:端口/v1">
+        </label>
+        <label class="field">
+          <span>模型</span>
+          <input data-field="tts_model" placeholder="mlx-community/fish-audio-drama-3-4bit">
+        </label>
+        <div class="field">
+          <label class="name" for="tts-api-key">API Key</label>
+          <input id="tts-api-key" data-secret="tts_api_key" type="password" autocomplete="new-password">
+          <label class="inline clear"><input type="checkbox" data-clear="tts_api_key">清除已保存的密钥</label>
+        </div>
+        <label class="field">
+          <span>声音克隆：参考音频路径</span>
+          <input data-field="tts_ref_audio" placeholder="/Users/xxx/.mlx-audio/voices/voice.wav">
+          <small>这是语音服务所在机器上的路径，不是本机路径；文件不存在时服务端会返回 400。</small>
+        </label>
+        <label class="field">
+          <span>声音克隆：参考文本</span>
+          <textarea data-field="tts_ref_text" rows="3" placeholder="参考音频里说的原话"></textarea>
+        </label>
+        <label class="field">
+          <span>音色（voice，可选）</span>
+          <input data-field="tts_voice" placeholder="如 Vivian；使用声音克隆时通常不填">
+        </label>
+        <label class="field">
+          <span>语言代码（lang_code，可选）</span>
+          <input data-field="tts_lang_code" placeholder="如 chinese">
+        </label>
+        <label class="field">
+          <span>语速（speed，可选）</span>
+          <input data-field="tts_speed" inputmode="decimal" placeholder="1.0">
+        </label>
+        <label class="field">
+          <span>风格描述（instruct，可选）</span>
+          <input data-field="tts_instruct">
+        </label>
+        <label class="field">
+          <span>返回格式</span>
+          <select data-field="tts_response_format">
+            <option value="wav">wav（推荐，无需解码）</option>
+            <option value="mp3">mp3</option>
+            <option value="flac">flac</option>
+            <option value="opus">opus</option>
+            <option value="aac">aac</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>测试文字</span>
+          <input id="tts-text" placeholder="你好，这是一次语音合成测试。">
+        </label>
+        <div class="row">
+          <button type="button" data-test="tts">测试并试听</button>
+        </div>
+        <div class="result" data-result="tts" hidden></div>
+      </section>
+
+      <div class="savebar">
+        <button type="submit" id="save">保存并生效</button>
+        <span id="save-status" role="status"></span>
+      </div>
+    </form>
+  </main>
+</body>
+</html>

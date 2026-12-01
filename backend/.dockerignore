@@ -1,0 +1,13 @@
+# 不要把密钥、本地配置和开发产物打进镜像。
+.env
+.env.*
+data/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.pyright/
+__pycache__/
+*.py[cod]
+tests/
+Dockerfile
+.dockerignore

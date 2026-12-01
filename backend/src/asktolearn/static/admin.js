@@ -214,6 +214,263 @@ document.getElementById("token-use").addEventListener("click", () => {
   sessionStorage.setItem(TOKEN_KEY, tokenInput.value.trim());
   tokenInput.value = "";
   load();
+  loadBank();
 });
 
+/* ── 题库 ── */
+
+const bankStatus = document.getElementById("bank-status");
+const bankSummary = document.getElementById("bank-summary");
+const bankReview = document.getElementById("bank-review");
+
+async function bankRequest(method, path, body) {
+  let response;
+  try {
+    response = await fetch("/bank" + path, {
+      method,
+      headers: authHeaders(),
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new Error("无法连接后端，请确认它还在运行");
+  }
+  const data = await response.json().catch(() => null);
+  if (response.status === 401) {
+    tokenBox.hidden = false;
+    throw new Error("需要有效的访问令牌");
+  }
+  if (!response.ok) throw new Error(describe(data, response.status));
+  return data;
+}
+
+function cell(text) {
+  const el = document.createElement("td");
+  el.textContent = text;
+  return el;
+}
+
+function renderBank(report) {
+  const totals = report.totals || {};
+  bankSummary.replaceChildren();
+  const head = document.createElement("p");
+  head.className = "hint";
+  head.textContent =
+    "共 " +
+    (totals.papers || 0) +
+    " 份试卷、" +
+    (totals.questions || 0) +
+    " 道题；缺答案 " +
+    (totals.missing_answer || 0) +
+    " 题，解析失败 " +
+    (totals.failed || 0) +
+    " 题，素材 " +
+    (totals.assets || 0) +
+    " 张。导入时间 " +
+    (report.generated_at || "未知") +
+    "。";
+  bankSummary.append(head);
+
+  const table = document.createElement("table");
+  table.className = "bank-table";
+  const headRow = document.createElement("tr");
+  for (const title of [
+    "科目",
+    "年份",
+    "题数",
+    "单选",
+    "多选",
+    "文本",
+    "缺答案",
+    "解析失败",
+    "素材",
+  ]) {
+    const th = document.createElement("th");
+    th.textContent = title;
+    headRow.append(th);
+  }
+  table.append(headRow);
+  for (const paper of report.papers || []) {
+    const row = document.createElement("tr");
+    row.append(
+      cell(paper.subject_name || paper.subject),
+      cell(String(paper.year)),
+      cell(String(paper.questions)),
+      cell(String(paper.single)),
+      cell(String(paper.multiple)),
+      cell(String(paper.text)),
+      cell(String(paper.missing_answer)),
+      cell(String(paper.failed)),
+      cell(String(paper.assets)),
+    );
+    table.append(row);
+  }
+  bankSummary.append(table);
+
+  const warnings = report.warnings || [];
+  document.getElementById("bank-warnings").hidden = warnings.length === 0;
+  const list = document.getElementById("bank-warning-list");
+  list.replaceChildren();
+  for (const warning of warnings.slice(0, 10)) {
+    const item = document.createElement("li");
+    item.textContent = [
+      warning.subject,
+      warning.year,
+      warning.where,
+      warning.message,
+    ]
+      .filter((part) => part !== null && part !== undefined && part !== "")
+      .join(" · ");
+    list.append(item);
+  }
+
+  document.getElementById("bank-raw").hidden = false;
+  document.getElementById("bank-raw-json").textContent = JSON.stringify(report, null, 2);
+}
+
+async function loadBank() {
+  bankStatus.className = "hint";
+  bankStatus.textContent = "读取中…";
+  try {
+    renderBank(await bankRequest("GET", "/report"));
+    bankStatus.textContent = "";
+  } catch (error) {
+    bankSummary.replaceChildren();
+    document.getElementById("bank-warnings").hidden = true;
+    document.getElementById("bank-raw").hidden = true;
+    bankStatus.className = "fail";
+    bankStatus.textContent = error.message;
+  }
+}
+
+function answerText(question) {
+  const answer = question.answer || {};
+  if (Array.isArray(answer.choices)) {
+    return answer.choices.map((index) => String.fromCharCode(65 + index)).join("");
+  }
+  return answer.text || "";
+}
+
+function metaText(question) {
+  return [question.id, question.kind, question.topic, question.verify].join(" · ");
+}
+
+function reviewRow(question) {
+  const box = document.createElement("div");
+  box.className = "bank-item";
+
+  const meta = document.createElement("div");
+  meta.className = "bank-meta";
+  meta.textContent = metaText(question);
+  box.append(meta);
+
+  const stem = document.createElement("div");
+  stem.className = "bank-stem";
+  const text = question.stem || "（题干在原图里）";
+  stem.textContent = text.length > 160 ? text.slice(0, 160) + "…" : text;
+  box.append(stem);
+
+  if ((question.images || []).length) {
+    const images = document.createElement("div");
+    images.className = "bank-images";
+    for (const name of question.images) {
+      const link = document.createElement("button");
+      link.type = "button";
+      link.className = "link";
+      link.textContent = "图";
+      link.title = name;
+      link.addEventListener("click", async () => {
+        const path = name.split("/").map(encodeURIComponent).join("/");
+        try {
+          const response = await fetch("/bank/assets/" + path, { headers: authHeaders() });
+          if (!response.ok) throw new Error("读不到这张图");
+          const blob = await response.blob();
+          const img = document.createElement("img");
+          img.src = URL.createObjectURL(blob);
+          img.alt = name;
+          link.replaceWith(img);
+        } catch (error) {
+          link.textContent = error.message;
+        }
+      });
+      images.append(link);
+    }
+    box.append(images);
+  }
+
+  const row = document.createElement("div");
+  row.className = "row";
+  const input = document.createElement("input");
+  input.value = answerText(question);
+  input.placeholder = "答案（选择题填字母，文本题填参考答案）";
+  const save = document.createElement("button");
+  save.type = "button";
+  save.textContent = "保存";
+  save.addEventListener("click", async () => {
+    save.disabled = true;
+    try {
+      const updated = await bankRequest(
+        "PATCH",
+        "/questions/" + encodeURIComponent(question.id),
+        { answer: input.value },
+      );
+      input.value = answerText(updated);
+      meta.textContent = metaText(updated);
+      bankStatus.className = "ok";
+      bankStatus.textContent = "已保存 " + updated.id;
+    } catch (error) {
+      bankStatus.className = "fail";
+      bankStatus.textContent = error.message;
+    } finally {
+      save.disabled = false;
+    }
+  });
+  const retire = document.createElement("button");
+  retire.type = "button";
+  retire.textContent = "作废";
+  retire.addEventListener("click", async () => {
+    retire.disabled = true;
+    try {
+      const updated = await bankRequest(
+        "PATCH",
+        "/questions/" + encodeURIComponent(question.id),
+        { retired: true },
+      );
+      box.classList.add("retired");
+      bankStatus.className = "ok";
+      bankStatus.textContent = "已作废 " + updated.id;
+    } catch (error) {
+      bankStatus.className = "fail";
+      bankStatus.textContent = error.message;
+    } finally {
+      retire.disabled = false;
+    }
+  });
+  row.append(input, save, retire);
+  box.append(row);
+  return box;
+}
+
+async function loadReview() {
+  const verify = document.getElementById("bank-verify").value;
+  bankReview.replaceChildren();
+  bankStatus.className = "hint";
+  bankStatus.textContent = "读取中…";
+  try {
+    const data = await bankRequest(
+      "GET",
+      "/review?limit=50&verify=" + encodeURIComponent(verify),
+    );
+    for (const question of data.questions || []) bankReview.append(reviewRow(question));
+    bankStatus.textContent = "共 " + (data.questions || []).length + " 题";
+  } catch (error) {
+    bankStatus.className = "fail";
+    bankStatus.textContent = error.message;
+  }
+}
+
+document.getElementById("bank-refresh").addEventListener("click", loadBank);
+document.getElementById("bank-load-review").addEventListener("click", loadReview);
+
+loadBank();
 load();
+

@@ -8,7 +8,8 @@
 - 已完成：后端和前端脚手架；文字提问 → 流式回答（含 markstream-react 的 Markdown、代码块和 LaTeX 公式渲染）的完整链路；后端访问令牌；前端可配置后端地址；图片提问（选择 / 粘贴，客户端压缩）；语音输入（录音 → 后端 `/stt` → 填入输入框）；回答朗读（边生成边分句合成，`/tts` 流式返回 WAV 分块）；联网搜索和网页抓取（配置页里开关，回答下面显示来源）；输入框里按条调整思考强度（`/chat` 请求体带 `thinking`，只有 deepseek 方言支持）；`/capabilities` 让前端只显示后端已配置的功能；后端配置页 `/admin`（在浏览器里改配置、测试连通性，保存即热更新）；长期记忆（默认关闭，模型用 `remember` 工具记、每轮把最近 20 条 / 1k 字注入提示词，`/memory` 可以查看和删）；长对话压缩（默认关闭，`/chat` 之前把较早的轮次摘要成一段「前情提要」，按对话滚动更新，失败就原样发送）；教学工具：出题卡、询问卡、看画板、沙箱里的可视化图形，以及作答记录、掌握度复习（FSRS）、学生画像和 `client_context`（见"教学工具与外部工具协议"）；阶段三：错题本、笔记本、学习计划、讲解细度、思维导图、语音概览、附带画板与画板旁观。
 - 已完成（界面）：用 antd 6 + `@ant-design/x` 2 重做前端——会话侧栏与历史会话（存本机 IndexedDB，新对话、我的学习、笔记本、设置和个人资料入口都在侧栏里）、设置页（iOS 风格分组列表）、思考过程可展开查看（设置里可关）、回答按模型输出的顺序分块（思考 / 工具链 / 来源 / 正文，来源带站点图标）、工具调用用 `ThoughtChain` 展示、选中文字的操作条（复制 / 朗读 / 引用 / 子引用）、子引用（BTW：先开草稿，提问后才在回答末尾以小气泡挂回去，可放大铺满窗口再返回主会话）、画板（侧边 / 全屏手写板，可竖向滚动；笔迹按会话存本机；输入框「画板」把整块发给模型，框选一块可以单独开子会话）、文件阅读器（顶栏「文件」打开 PDF / Word(.docx) / 图片，选中文字或框选一块开子会话）、代码块高亮、Mermaid 图表、浅色/深色（默认跟随系统）；朗读边生成边读，公式转成中文念，播放速度可调（变速不变调）。
 - 已完成（界面，阶段五）：设置重做成 iOS「设置」式的分组列表（宽窗口居中两栏、窄窗口列表 → 详情推入；侧栏底部最上面是个人资料行）；个人资料页（画像、学习分析、AI 的记忆、复查回看入口）。首次问卷、答题记录页、试卷历史留给 FE-R。
-- 计划中（范围和数据源结论见 `docs/TODO.md` 第六、七节）：政治 / 数学二 / 英语二 / 408 历年真题题库与模拟考试（题库原始数据和盘点报告放仓库外，**不进仓库**，只存后端数据目录）；首次问卷、答题记录页、试卷历史。
+- 已完成（题库 4a）：政治 / 数学二 / 英语二 / 408 的历年真题已经能导入独立题库（`python -m asktolearn.bank.cli import`），有试卷 / 题目 / 统计 / 作答判分 / 校对接口和配置页的题库区（见"历年真题题库"）。真题的 AI 工具（`search_questions`、`exam_stats`）、前端「真题」入口和模拟考试还没做，见下一条。
+- 计划中（范围和数据源结论见 `docs/TODO.md` 第六、七节）：真题的 AI 工具与前端练习页（4b）、主观题批改（4c）、模拟考试（4d）；首次问卷、答题记录页、试卷历史。题库原始数据和盘点报告放仓库外，**不进仓库**，只存后端数据目录。
 - 未完成：Harness 的 Guardrails 与 Planning、sidecar 打包（目前桌面端需要手动先启动后端）、令牌的安全存储（目前存在前端 localStorage）、记忆的开关（现在只有环境变量；查看、修改记忆在「个人资料 → AI 的记忆」里）。
 - 已决定：LLM 用 OpenCode Go（用户订阅）上的 DeepSeek V4.1 Flash，**思考不关闭**；厂商和模型只在后端配置；iPad 端只填后端地址；STT / TTS 用远程部署的 OpenAI 兼容服务（mlx-audio，地址在部署时用环境变量或配置页填，形如 `http://<语音服务器>:<端口>/v1`）：STT 是 `mlx-community/Qwen3-ASR-1.7B-8bit`，TTS 是 `mlx-community/fish-audio-drama-3-4bit`（用参考音频克隆音色）。
 - 默认模型是离线的 `test`：返回固定文本，用来调试界面。连接真实模型和语音服务在配置页 `/admin` 里填，或见 `backend/.env.example`。STT / TTS 已写入 `backend/data/config.json`，LLM 的 API Key 还没填。
@@ -25,7 +26,7 @@
 | 前端组件库 | `antd` 6 + `@ant-design/x` 2 | 用户选定；布局用 antd，消息/输入/会话/欢迎页用 x，见"前端界面约定" |
 | Markdown 渲染 | `markstream-react`（用户指定）+ `katex` + `stream-diffs`；代码块和图表用 `@ant-design/x` 的 `CodeHighlighter`（`react-syntax-highlighter`）和 `Mermaid` | 见"前端渲染约定" |
 | 桌面打包 | Tauri sidecar：后端用 PyInstaller 打成可执行文件，由 Tauri 启动 | iPad 上不可用，见下 |
-| 存储 | SQLite（对话、学习记录） | 待定，见"待定事项" |
+| 存储 | SQLite（学习记录、长期记忆、摘要、历年真题题库；对话历史在前端 IndexedDB） | 见"历年真题题库" |
 
 ## 架构
 
@@ -37,10 +38,11 @@ FastAPI 后端
    ├─ /chat          → pydantic-ai Agent（流式输出，支持图片；请求体可带 thinking 覆盖这一条的思考强度、client_context 告诉模型画板和正在读的文件；出题、询问学生、看画板由前端执行）→ 配置的 LLM
    ├─ /stt           → 转发到 OpenAI 兼容的 /audio/transcriptions（如 mlx-audio + Qwen3-ASR）
    ├─ /tts           → 转发到 OpenAI 兼容的 /audio/speech（如 mlx-audio + Qwen3-TTS），流式透传音频
-   ├─ /capabilities  → {vision, stt, tts, thinking, learning, quiz, visual, board_view, ask_student, board_glance}，前端据此显示或隐藏按钮
+   ├─ /capabilities  → {vision, stt, tts, thinking, learning, quiz, visual, board_view, ask_student, board_glance, bank}，前端据此显示或隐藏按钮
    ├─ /board/glance  → 画板旁观：收一张画板图，用同一个模型做一次无工具、无记忆的单轮判断，有明显错误才回一句，否则 `{note: null}`
+   ├─ /bank          → 历年真题：试卷、题目、统计、作答判分、校对、素材图片；库由导入命令建立，没导入时返回 404
    ├─ /admin         → 配置页（静态页面）+ /admin/api（读、保存、测试配置），保存后热更新，不重启
-   └─ 存储           → SQLite（计划）
+   └─ 存储           → SQLite：记忆与学习库、摘要库、题库（各自文件）
 ```
 
 - 数据流：语音 → `/stt` 得到文字 → 填入输入框，用户确认后走和文字输入同一条 `/chat` 路径。TTS 是回答之后的可选步骤，不影响回答本身。
@@ -66,11 +68,12 @@ AskToLearn/
 │  │  ├─ runtime.py      # Services（可热更新的 agent/stt/tts 集合）、配置文件读写、设置叠加与校验
 │  │  ├─ __main__.py     # `uv run asktolearn` 入口
 │  │  ├─ static/         # 配置页的 admin.html / admin.css / admin.js（原生 JS，无构建步骤）
-│  │  ├─ api/            # 路由：chat（含图片校验、按需压缩历史）、speech（/stt /tts）、memory（长期记忆的增删改查）、learning（掌握度与画像）、notebook（笔记本）、plan（学习计划）、capabilities、health、admin（配置页），以及 auth（令牌）、deps
+│  │  ├─ api/            # 路由：chat（含图片校验、按需压缩历史）、speech（/stt /tts）、memory（长期记忆的增删改查）、learning（掌握度与画像）、notebook（笔记本）、plan（学习计划）、bank（历年真题）、capabilities、health、admin（配置页），以及 auth（令牌）、deps
+│  │  ├─ bank/           # 历年真题：schema.py 建表、models.py 题型与答案处理、store.py 查询/统计/校对写入、cli.py 导入命令、importers/ 四个来源的适配器、jsliteral.py 数学题库的 JS 字面量解析、report.py 导入报告
 │  │  ├─ agents/         # Pydantic AI Agent（tutor.py：建 Agent、模型构建、记忆与学习情况的注入；prompts.py：按主题拆开的提示词和按能力开关的拼装；tools.py：四个教学工具与记忆、画像工具；context.py：Agent 的类型和请求带来的环境信息；web.py：联网搜索 / 抓取网页）
 │  │  ├─ services/       # speech.py：STT/TTS 的 Protocol 与 OpenAI 兼容实现；memory.py：SQLite 长期记忆；learning.py：知识点掌握度（FSRS 间隔复习）、错题本与学生画像，和记忆共用开关与库文件；fsrs.py：FSRS-5 纯函数；notebook.py：笔记本（收藏的回答片段）；plan.py：学习计划与计划注入；exercises.py：出题和询问学生的输入输出模型、服务端判对错、作答记录、把工具输出转成模型读得懂的话；compaction.py：长对话摘要压缩；summaries.py：压缩用的滚动摘要存储；database.py：SQLite store 共用的连接、建表与迁移
 │  │  └─ storage/        # （计划）SQLite 访问
-│  ├─ data/              # 运行时生成（已 gitignore）：config.json 是配置页保存的设置，含 API Key
+│  ├─ data/              # 运行时生成（已 gitignore）：config.json 是配置页保存的设置，含 API Key；bank.db / bank-assets / bank-report.json 是题库
 │  └─ tests/
 └─ frontend/
    ├─ src/
@@ -104,6 +107,9 @@ uv run pytest
 uv run ruff check .
 uv run ruff format .
 uv run pyright
+
+# 导入历年真题（题库源目录在仓库外，只读；库和素材写进 backend/data/，已 gitignore）
+uv run --no-sync python -m asktolearn.bank.cli import --root <qbank 目录> --since 2016
 
 # 前端（在 frontend/ 下）
 pnpm install
@@ -193,6 +199,22 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
   - 不确定时明确说明，不编造结论、出处或题目答案。
   - 默认中文回答。
 
+## 历年真题题库（阶段四 4a）
+
+- 独立 SQLite：`ASKTOLEARN_BANK_PATH`（默认 `data/bank.db`）、素材目录 `ASKTOLEARN_BANK_ASSETS`（默认 `data/bank-assets`）、导入报告 `ASKTOLEARN_BANK_REPORT`（默认 `data/bank-report.json`）。三项只能用环境变量，**不进配置页的可编辑项**；库、素材和报告都不进仓库。和记忆库分开打开，没导入时读接口返回 404（不是 500），`/capabilities.bank` 为 false、客户端不显示「真题」入口。
+- 代码在 `bank/`：`schema.py` 建表（`CREATE TABLE IF NOT EXISTS`）、`models.py` 的题型常量与答案处理（`answer_choices`、`parse_choice_letters`、`as_object` 这类取值函数）、`store.py` 查询/统计/校对写入、`cli.py` 导入命令、`importers/` 四个来源的适配器、`jsliteral.py` 数学题库的 JS 字面量解析、`report.py` 导入报告和终端表。表：`papers`、`sections`（材料放这里，多个小题共享一份只存一份）、`questions`（`options`/`answer`/`images`/`tags` 是 JSON；`topic` 是导出的知识点，统计和作答都按它；`verify` 见下；`retired=1` 的题保留但不进列表和统计）。
+- 导入：`uv run --no-sync python -m asktolearn.bank.cli import --root <qbank> --since 2016 [--subjects ...] [--out] [--assets] [--report]`。一份试卷一个事务，单题解析失败只记 warning 并跳过，不让整份失败；重复导入是 upsert，不产生重复题。`verify='manual'` 的题整行保留（连同 `retired`），人工改过的答案不会被源数据覆盖；其他题的 `retired` 也不重置。
+  - 政治（`Nishino0525Nanase__kaoyan-politics/dist/questions.json`）：每年 16 单选 + 17 多选 + 5 分析，分值 1/2/10；分析题的 `referenceAnswer` 进 `answer.text`，`explanation` 只当解析存；来源标 `verified=true` 的题记 `ok`，`false` 的记 `single_source`。
+  - 数学二（`3456038583-gif__kaoyan-math-site/data<年>.js`）：只取 `PAPERS['<年>-2']`。JS 用纯 Python 解析器（不 eval、不依赖 Node，支持 `R\`...\`` 原始字符串、单/双引号、数组、数字、注释），按 `Q(...)` 逐题切段，坏掉的一道只跳它自己。`<fig>` 转成 Markdown 图片并复制素材，`<br>` 转换行。分值按卷面结构折算（2016–2020：选择 8×4、填空 6×4、解答 15–19 各 10、20–23 各 11；2021 起：选填各 5、第 17 题 10、18–22 各 12），每年都是 150。
+  - 英语二（`LIziak112__structured-kaoyan-english/data/<年>-2/<年>-2.json`）：一个 group 就是一个大题，完形全文 / 阅读一篇篇章 / Part B 正文 / 翻译原文存成 `material`；Part B 的 A–G 选项复制进每道题，答案下标才是对的；小题没带分值时按它所在大题的分数平摊（2025 整卷没有小题分值）。完形、Part B、翻译的题干是空的，正文看材料里的 `{{n}}` 占位。
+  - 408：单选用 `chiyunxian__408`（`book/chapter/point` 的中文名从同仓库的 `data/questions.js` 取，进 tags），综合题题干用 `1deaaa__22408/历年408真题/<年>-408真题.md`（按 `### 第 N 题（X 分）` 分块，41–47），综合题答案取 `2157yy__408/public/question-details.json` 的 `answerText`（按 `id=<年>-NN`）；单选答案再和 2157yy 对一遍，一致才标 `ok`，不一致只告警、仍用 chiyunxian。2026 综合题是回忆版，标 `single_source`。
+- 素材：复制到 `<assets>/<subject>/<year>/<文件名>`，DB 只存相对路径（原仓库路径不写进 DB）；同一张图在一个 run 里只复制一次，同年同名但是另一张图才加题号前缀。`GET /bank/assets/{path}` 先拒绝绝对路径和 `..`，再把解析后的真实路径限制在素材目录里，并且要访问令牌——所以网页里不能直接 `<img src>`，配置页是带令牌 `fetch` 出 blob 再显示（页面的 CSP 因此把 `img-src` 放开到 `blob:`）。
+- 接口（都要访问令牌；读接口是同步 `def`，SQLite 不堵事件循环）：`GET /bank/papers?subject=`、`GET /bank/papers/{id}`（试卷 + 大题 + 题目）、`GET /bank/questions?subject=&year=&kind=&topic=&q=&limit=&offset=`（返 `{questions, total}`）、`GET /bank/stats?subject=&by=year|kind|tag|answer&since=&until=`、`GET /bank/review?verify=&limit=&offset=`、`PATCH /bank/questions/{id}`、`GET /bank/report`、`POST /bank/attempts`、`GET /bank/assets/{path}`。**列表和试卷详情不带 `answer`/`explanation`/`solution`**，只有作答、review 和 PATCH 返回。统计在 SQL 里聚合：`choice`/`text` 按答案形状（选择题 answer 是下标数组）分，`answers` 是答案字母组合的分布（文本题算「文本」），`coverage` 是每科有哪些年有卷（不受 since/until 影响）。
+- 作答：`{question_id, attempt_id, choice?: int|int[], text?, elapsed_ms?, mode?: "practice"|"exam"}` → `{correct, answer, explanation, solution, concept}`。选择题服务端判（多选必须完全一致；单选传了多个、下标越界、题干选项在原图里都是 422，没有参考答案的选择题也是 422）；文本题 `correct=null` 并返回参考答案。`attempt_id` 幂等靠 `concepts` / `quiz_results` 的主键（`tool_call_id = "bank:" + attempt_id`），重复调用返回同样结果、不重复记账。有学习存储时概念用题目的 `topic`（空则用科目名），答错进错题本——**只有单选带快照**，多选题只记掌握度（错题本里的快照是单选格式）；文本题没有对错，不记掌握度（等 4c 批改接入）。
+- 配置页 `/admin` 底部「题库」：导入报告摘要（每科每年计数、缺答案、解析失败、素材）、前 10 条告警、报告原始 JSON（折叠），以及按 `verify` 读待校对列表，可以改答案（自动置 `manual`）、作废（`retired`）。全部用 `textContent`，点「图」才带令牌取缩略图。
+- 真实导入结论（2026-12-02，qbank 在仓库外，库写在 `backend/data/`）：43 份卷、1662 题，素材 123 张，解析失败 0。政治 11×38=418；数学二 2016–2020 每年 23、2021–2026 每年 22，共 247；英语二 2016–2025 每年 48，共 480；408 11×47=517。缺答案 1 题（408 2017 第 43 题，2157yy 没有），`ok` 315、`single_source` 1346。
+- 已知不足：英语二 2026 主库缺失（只有 2010–2025），要补得另找来源；440 道 408 单选里有 3 道（2009-04、2010-03、2017-08）的选项在原图里，`options` 是空的，只能看、不能作答；数学二只有 2016、2017 的数二带 `<fig>` 配图；题干里的图片是 `/bank/assets/` 开头的 Markdown 地址，前端渲染时要补上后端基址；完形 / Part B / 翻译的小题没有题干，前端要把材料的 `{{n}}` 和小题拼起来显示。
+
 ## 前端渲染约定
 
 - 回答的 Markdown 一律用 `markstream-react` 渲染，不要换回 `react-markdown` 一类方案。封装在 `components/Markdown.tsx`。
@@ -277,6 +299,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 密钥只写不读：`GET /admin/api/config` 只返回"是否已设置"。保存时密钥省略 = 保持，空字符串 = 清除，其他 = 替换。配置文件里是明文，所以 `backend/data/` 在 `.gitignore` 里。
 - "测试"按钮（`POST /admin/api/test/{llm,stt,tts,web}`）用页面上**还没保存**的值试一次，且只采用被测服务的那一组设置，不改变运行中的配置。LLM 测试会报告是否收到思考内容；STT 用一秒静音；TTS 先合成一份完整音频在页面里试听，再走一遍朗读实际用的流式接口、确认返回的是 WAV；联网用配置的搜索引擎真搜一次；失败时都带上服务端返回的原因（如"参考音频不存在"）。
 - 访问控制：`/admin/api` 需要访问令牌（若设置了），并且额外挡掉跨站请求（带 `Origin` 的必须与 `Host` 同源）和 DNS 重绑定（没有令牌时 `Host` 必须是回环地址）。`/admin` 页面本身是不含设置的静态文件，带严格 CSP（只加载同源脚本和样式，禁止被嵌入）。页面里用 `textContent` 展示一切返回内容，不要改成 `innerHTML`。
+- 页面底部的「题库」块是只读的报告 + 逐题校对，调的是 `/bank/*`（同一令牌，不是 `/admin/api`）：题库路径和导入都只能用命令和环境变量，不在这里改，改答案会自动标 `verify=manual`（重新导入不覆盖）。
 - 没有设置令牌且只监听回环地址时，本机任何程序都能改配置。后端要给 iPad 访问、监听非回环地址时必须设令牌（启动时已强制）。
 
 ## 语音与图片约定
@@ -328,6 +351,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 验证流式渲染、图片、语音不需要真实服务：写一个临时的 OpenAI 兼容假服务放在仓库外，提供 `/v1/chat/completions`（SSE 分块；检查收到的 `image_url`）、`/v1/audio/transcriptions`（返回 `{"text": ...}`）、`/v1/audio/speech`（返回 WAV；请求带 `"stream": true` 时分几块依次返回多个各自完整的 WAV），用 `ASKTOLEARN_LLM_BASE_URL`、`ASKTOLEARN_STT_BASE_URL`、`ASKTOLEARN_TTS_BASE_URL` 指向它。
 - 浏览器里验证录音：用 `navigator.mediaDevices.getUserMedia` 的替身返回振荡器产生的 `MediaStream`；验证权限被拒时覆盖成抛 `NotAllowedError`。驱动页面的视口太小会让点击失败，先用 `Emulation.setDeviceMetricsOverride` 放大。
 - 验证配置页：在仓库外的临时目录启动后端（工作目录决定 `data/config.json` 的位置），用假服务当 LLM / STT / TTS。ego-browser 对这个页面的截图会超时（`Page.captureScreenshot`），改用无头 Edge：`msedge --headless=new --screenshot=<png> --window-size=900,2700 <url>`，交互则用 `page.evaluate` / `page.fill` 驱动并读 DOM。
+- 题库：`tests/test_bank_js.py` 测 JS 字面量解析；`tests/test_bank_importers.py` 在临时目录里造出同结构的四科 fixture（含 2023 那种没 `type` 的阅读组、2025 那种整卷没分值的卷子），测题数、题型、答案形状、缺答案、素材复制、坏题只跳它自己、幂等、`manual` 不被覆盖和报告；`tests/test_bank_api.py` 测列表不带答案、判分、`attempt_id` 幂等记账、统计各维度、校对、素材穿越和没导入时的 404。真实导入不是测试，数字见"历年真题题库"。
 - 验证 Tauri 窗口：启动 exe 前设 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`，再用 CDP 驱动页面和截图。
 
 ## 待定事项

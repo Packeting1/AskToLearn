@@ -55,10 +55,14 @@ async def chat(request: Request, services: Annotated[Services, Depends(get_servi
     settings = services.settings
     _check_content_length(request, settings)
     run_input = _check_request(await request.body(), settings)
-    return await VercelAIAdapter.dispatch_request(
+    response = await VercelAIAdapter.dispatch_request(
         request,
         agent=services.tutor_agent,
         sdk_version=AI_SDK_VERSION,
         allowed_file_url_schemes=frozenset(),
         model_settings=build_model_settings(settings, _session_id(run_input.id)),
     )
+    # nginx 默认缓冲上游响应，不加这个头，流式回答会攒到缓冲区满或结束才一起到达。
+    response.headers["X-Accel-Buffering"] = "no"
+    response.headers["Cache-Control"] = "no-cache"
+    return response

@@ -42,6 +42,14 @@ def test_chat_streams_text_deltas() -> None:
     assert "离线测试模型" in text
 
 
+def test_chat_response_disables_proxy_buffering() -> None:
+    client = TestClient(create_app(Settings(llm_model=OFFLINE_MODEL)))
+    response = client.post("/chat", json=_chat_body("hi"))
+
+    assert response.headers["x-accel-buffering"] == "no"
+    assert response.headers["cache-control"] == "no-cache"
+
+
 def test_chat_requires_token_when_configured() -> None:
     settings = Settings(llm_model=OFFLINE_MODEL, access_token="secret")  # type: ignore[arg-type]
     client = TestClient(create_app(settings))

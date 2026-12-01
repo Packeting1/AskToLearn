@@ -128,6 +128,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 依赖里的编译包（uvloop、pydantic-core、httptools 等）在 `uv.lock` 里都有 CPython 3.14 的 manylinux 轮子，x86_64 和 aarch64 都有，所以 slim 镜像里不需要编译器。升级 Python 版本或依赖后，重新检查这一点。
 - Dockerfile 不用 BuildKit 专有语法（没有 `RUN --mount`、`# syntax=`、heredoc），没装 buildx 的经典构建器也能构建。之前用过 `RUN --mount=type=cache`，在没有 BuildKit 的服务器上报错，已去掉；以后加新语法前先想想这一点。构建时要访问 Docker Hub、ghcr.io 和 PyPI（`uv.lock` 里记录的下载地址）。
 - iPad 的麦克风需要 HTTPS：容器本身只提供 HTTP，要在前面放反向代理（如 Caddy、Nginx）并保留原始 `Host` 头；配置页的跨站检查会比较 `Origin` 和 `Host`。
+- `/chat` 的响应带 `X-Accel-Buffering: no` 和 `Cache-Control: no-cache`，nginx（包括 Plesk）因此不会缓冲流式回答；没有这个头时，回答会攒到缓冲区满或结束才一起到达。这只在本地用 TestClient 验证了响应头，**没有对着真实的 nginx 反代测过流式到达时间**。反代里如果开了 `proxy_buffering on` 之外的缓冲层（比如 CDN），要另外关掉。
 - **验证状态**：这台开发机上 Docker 引擎没有运行（只装了 CLI，没有 buildx，Kiri 引擎也起不来），所以我**没有真正 `docker build` 和 `docker run` 过**；用户在另一台服务器上构建，去掉 `--mount` 后的结果还没有确认。已验证的是同样的安装流程：用 `uv sync --locked --no-dev --no-install-project` 再 `--no-editable` 装到全新的 venv、删掉源码后运行；静态文件在包里；没有令牌时拒绝启动；`/health`、`/admin`、令牌鉴权、保存后重启仍保留配置、健康检查命令都正常。这是在 Windows 上做的，Linux 专有的部分（基础镜像、用户权限、卷、HEALTHCHECK）还没有实测。有 Docker 引擎后，先 build 再 run，检查 `docker ps` 里状态变为 healthy。
 
 ## AI 层约定（pydantic-ai）

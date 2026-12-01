@@ -751,6 +751,8 @@ function Workspace({
           canWatch={capabilities.boardGlance}
           watchBoard={preferences.watchBoard}
           onWatchBoard={onWatchBoard}
+          glanceQuietMs={preferences.glanceQuietSeconds * 1000}
+          glanceMinGapMs={preferences.glanceMinGapSeconds * 1000}
           busy={answering}
           getQuestion={getQuestion}
           onAskNote={onAskNote}

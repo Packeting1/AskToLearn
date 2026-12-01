@@ -371,6 +371,14 @@ body {
   min-width: 0;
 }
 
+/* 「现在看看」的结果条：没发现问题或看不了，几秒后自己消失。 */
+.board-look-result {
+  padding: 6px 12px;
+  border-top: 0.5px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .board-canvas-wrap {
   position: relative;
   flex: 1;

@@ -42,9 +42,17 @@ describe("preferences", () => {
       attachBoard: true,
       watchBoard: true,
       boardMode: "full",
+      glanceQuietSeconds: 30,
+      glanceMinGapSeconds: 120,
     });
     expect(loadPreferences(storage)).toEqual(saved);
-    expect(saved).toMatchObject({ attachBoard: true, watchBoard: true, boardMode: "full" });
+    expect(saved).toMatchObject({
+      attachBoard: true,
+      watchBoard: true,
+      boardMode: "full",
+      glanceQuietSeconds: 30,
+      glanceMinGapSeconds: 120,
+    });
     expect(saved.speechRate).toBe(1.25);
     expect(loadPreferences(storage).thinking).toBe("max");
     expect(loadPreferences(storage).detail).toBe("deep");
@@ -88,6 +96,28 @@ describe("preferences", () => {
     expect(
       savePreferences(memoryStorage(), { ...DEFAULT_PREFERENCES, boardMode: "x" as never }).boardMode,
     ).toBe("side");
+  });
+
+  it("旁观的安静时间和最小间隔有默认值和范围", () => {
+    expect(DEFAULT_PREFERENCES.glanceQuietSeconds).toBe(15);
+    expect(DEFAULT_PREFERENCES.glanceMinGapSeconds).toBe(60);
+    expect(loadPreferences(memoryStorage('{"glanceQuietSeconds":1}')).glanceQuietSeconds).toBe(5);
+    expect(loadPreferences(memoryStorage('{"glanceQuietSeconds":999}')).glanceQuietSeconds).toBe(
+      120,
+    );
+    expect(loadPreferences(memoryStorage('{"glanceQuietSeconds":"soon"}')).glanceQuietSeconds).toBe(
+      15,
+    );
+    expect(loadPreferences(memoryStorage('{"glanceMinGapSeconds":1}')).glanceMinGapSeconds).toBe(
+      30,
+    );
+    expect(loadPreferences(memoryStorage('{"glanceMinGapSeconds":9999}')).glanceMinGapSeconds).toBe(
+      600,
+    );
+    expect(
+      savePreferences(memoryStorage(), { ...DEFAULT_PREFERENCES, glanceMinGapSeconds: 0 })
+        .glanceMinGapSeconds,
+    ).toBe(30);
   });
 
   it("旧版本只存了自动朗读时，其余项补默认值", () => {

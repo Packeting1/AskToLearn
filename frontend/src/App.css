@@ -235,8 +235,30 @@ body {
   border-radius: 4px;
 }
 
-.answer .ant-sources {
-  margin-top: 8px;
+.answer-sources {
+  margin: 8px 0;
+}
+
+/* 来源前面用站点自己的图标，撑到和字一样高。 */
+.source-icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  object-fit: contain;
+}
+
+.answer-tools {
+  margin: 8px 0;
+}
+
+.tool-detail {
+  margin: 0;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .answer-actions {

@@ -117,6 +117,25 @@ describe("openHistory", () => {
     expect((await store.load("c1"))?.messages).toHaveLength(2);
   });
 
+  it("思考过程不写进存储", async () => {
+    const store = freshStore();
+    const answer: UIMessage = {
+      id: "a1",
+      role: "assistant",
+      parts: [
+        { type: "reasoning", text: "先查资料", state: "done" },
+        { type: "source-url", sourceId: "s1", url: "https://a.com/", title: "甲" },
+        { type: "text", text: "答案", state: "done" },
+      ],
+    };
+    await store.save(conversation("c1", 1, [message("m1", "问题"), answer]));
+
+    const stored = await store.load("c1");
+    expect(stored?.messages[1].parts.map((part) => part.type)).toEqual(["source-url", "text"]);
+    // 存的是副本，内存里这条消息还在用，不能顺手改掉它的片段。
+    expect(answer.parts).toHaveLength(3);
+  });
+
   it("保存不会删掉旧会话（不自动清理）", async () => {
     const store = freshStore();
     for (let time = 1; time <= 60; time++) {

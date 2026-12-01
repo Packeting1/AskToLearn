@@ -184,7 +184,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - UI 组件库已定：`antd` 6 + `@ant-design/x` 2（用户选的）。布局和表单用 antd；AI 相关组件用 x：`Conversations`（会话列表）、`Bubble`（消息）、`Sender`（输入框）、`Prompts` 与 `Welcome`（欢迎页）。
 - 深色模式跟随 `prefers-color-scheme`：antd 用 `theme.darkAlgorithm`（`hooks/useDarkMode`），自定义颜色走 `App.css` 的 CSS 变量，`<html data-theme>` 由 `App` 同步。不要新增直接写死颜色的样式。
 - 会话状态在 `components/ChatView.tsx`：每个会话挂一个实例（`key` 是会话 id），`useChat` 的 `id` 就是会话 id。后端用它经 UUIDv5 派生 OpenCode 会话头，所以**换会话必须换 id，继续旧会话必须沿用同一个 id**。
-- 历史会话存在**本机** IndexedDB，后端不存（每台设备各自一份）：`lib/history.ts`。分两个 store，`conversations` 只存标题、时间、大小（列表不用读出图片），`contents` 存消息；图片是压缩后的 JPEG data URI。上限 50 条 / 约 1200 万字符，超出时删最旧的，至少保留一条。生成结束后 `ChatView` 把消息交回 `App` 写入；删除会话时用 `deleted` 集合挡住卸载时的补写，否则删掉又会写回来。
+- 历史会话存在**本机** IndexedDB，后端不存（每台设备各自一份）：`lib/history.ts`。分两个 store，`conversations` 只存标题和更新时间（列表不用读出图片），`contents` 存消息；图片是压缩后的 JPEG data URI。**不做自动清理**：会话只在用户显式删除时消失，删就整条删（消息不能单独删，也没给消息留删除入口）。列表分批加载（`store.list({ offset, limit })`，侧栏每页 20 条，滚到底再取下一页）；一页没撑满侧栏时 `ConversationPanel` 自动补一页，否则没有滚动条就没法上拉。生成结束后 `ChatView` 把消息交回 `App` 写入；删除会话时用 `deleted` 集合挡住卸载时的补写，否则删掉又会写回来。
 - 自动朗读是偏好项（`lib/prefs.ts`，localStorage 键 `asktolearn.preferences`，默认关）：流结束、`status === "ready"` 且后端 TTS 可用时朗读最后一条助手消息；打开历史会话时不重读旧回答（`restored` 集合）。自动播放没有用户手势，所以 `Composer` 在点击发送的同步流程里调用 `speaker.prime()` 解锁 `<audio>`。
 - 引用提问：在消息区选中文字后，右下角浮出"引用提问"（`hooks/useSelectionQuote.ts` + `lib/selection.ts`）。摘录时把 KaTeX 的排版结果换回 TeX 原文（读 `annotation[encoding="application/x-tex"]`，行内 `$...$`、独立 `$$...$$`），段落之间空一行、列表写成 `- `、表格用制表符。引用以 `> ...` 引用块 + 空行 + 问题拼成一条提问（`lib/quote.ts`），用户消息气泡再把两者拆开显示。
 - `Sender` 只按文字是否为空决定发送按钮能否点，所以只贴了图片时 `value` 先塞一个空格（`IMAGE_ONLY_VALUE`），提交时 trim。以后升级 x 要先看这条还需要不需要。

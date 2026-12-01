@@ -90,6 +90,21 @@ body {
   margin-top: 32px;
 }
 
+.load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 4px 0 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.load-more .ant-btn {
+  font-size: 12px;
+  color: var(--muted);
+}
+
 .sidebar-footer {
   padding-top: 8px;
   border-top: 1px solid var(--border);

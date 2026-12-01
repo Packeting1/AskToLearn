@@ -24,6 +24,7 @@ from asktolearn.api import (
     speech,
     survey,
 )
+from asktolearn.bank import grading
 from asktolearn.bank.store import BankMissing
 from asktolearn.config import Settings, get_settings
 from asktolearn.runtime import build_services, load_settings
@@ -58,6 +59,8 @@ def create_app(
     app.state.http_client = client
     app.state.glance_limiter = board.MinInterval(board.GLANCE_MIN_INTERVAL)
     app.state.analysis_limiter = board.MinInterval(analysis.ANALYSIS_MIN_INTERVAL)
+    # 按题目限流：连着批两道题是正常的，同一道题刚批完又批一遍多半是连点。
+    app.state.grade_limiter = grading.QuestionLimiter(grading.GRADE_MIN_INTERVAL)
     # 配置页保存设置时整体替换，请求处理中的旧对象不受影响。
     app.state.services = build_services(settings, client, stt=stt, tts=tts)
 

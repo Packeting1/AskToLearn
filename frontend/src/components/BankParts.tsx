@@ -130,7 +130,7 @@ export function AnswerReview({ result }: { result: Attempt }) {
           <BankMarkdown text={result.solution} />
         </div>
       )}
-      {result.correct === null && <p className="bank-note">AI 批改会在后续版本提供。</p>}
+      {result.correct === null && <p className="bank-note">文本题没有自动判分，可以用下面的 AI 批改按采分点估分。</p>}
       {result.concept && <Tag className="bank-concept">{result.concept}</Tag>}
     </div>
   );

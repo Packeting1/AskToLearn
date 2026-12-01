@@ -21,7 +21,7 @@ from asktolearn.agents.tutor import build_tutor_agent
 from asktolearn.config import Settings
 from asktolearn.services.speech import SpeechToText, TextToSpeech, build_stt, build_tts
 
-SECRET_FIELDS = ("llm_api_key", "stt_api_key", "tts_api_key")
+SECRET_FIELDS = ("llm_api_key", "stt_api_key", "tts_api_key", "web_search_api_key")
 
 # 配置页可以编辑的设置。监听地址、访问令牌、跨域来源、体积上限只能在启动前通过环境变量设置：
 # 允许在运行中修改它们，一次误操作就可能把自己锁在外面或把服务暴露出去。
@@ -42,9 +42,10 @@ VALUE_FIELDS = (
     "tts_lang_code",
     "tts_speed",
     "tts_instruct",
-    "tts_response_format",
     "tts_ref_audio",
     "tts_ref_text",
+    "web_search",
+    "web_fetch",
 )
 EDITABLE_FIELDS = (*VALUE_FIELDS, *SECRET_FIELDS)
 

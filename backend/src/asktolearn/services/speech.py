@@ -4,6 +4,8 @@
 只要提供 OpenAI 兼容接口，就可以通过配置接入，换用其他服务时新增一个实现即可。
 """
 
+import logging
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Protocol, cast
 
@@ -11,6 +13,8 @@ import httpx
 from pydantic import SecretStr
 
 from asktolearn.config import Settings
+
+logger = logging.getLogger(__name__)
 
 
 class SpeechServiceError(Exception):
@@ -37,7 +41,16 @@ class SpeechToText(Protocol):
 
 
 class TextToSpeech(Protocol):
-    async def synthesize(self, text: str) -> SynthesizedAudio: ...
+    async def synthesize(self, text: str) -> SynthesizedAudio:
+        """一次返回完整的音频文件，配置页试听用。"""
+        ...
+
+    async def stream(self, text: str) -> AsyncIterator[bytes]:
+        """边合成边返回音频。连不上或服务端报错时在返回迭代器之前抛 SpeechServiceError。
+
+        字节流是若干个依次拼接的完整 WAV 文件（mlx-audio 流式输出每一块都自带文件头）。
+        """
+        ...
 
 
 _AUDIO_EXTENSIONS = {
@@ -49,14 +62,6 @@ _AUDIO_EXTENSIONS = {
     "audio/webm": "webm",
     "audio/ogg": "ogg",
     "audio/flac": "flac",
-}
-
-_TTS_MEDIA_TYPES = {
-    "wav": "audio/wav",
-    "mp3": "audio/mpeg",
-    "flac": "audio/flac",
-    "opus": "audio/ogg",
-    "aac": "audio/aac",
 }
 
 
@@ -142,13 +147,12 @@ class OpenAICompatibleTTS:
         instruct: str | None = None,
         ref_audio: str | None = None,
         ref_text: str | None = None,
-        response_format: str = "wav",
     ) -> None:
         self._client = client
         self._url = f"{base_url.rstrip('/')}/audio/speech"
         self._api_key = api_key
-        self._response_format = response_format
-        self._body: dict[str, object] = {"model": model, "response_format": response_format}
+        # 固定 WAV：无需解码，前端也能直接按文件头切分流式返回的各个音频块。
+        self._body: dict[str, object] = {"model": model, "response_format": "wav"}
         optional = {
             "voice": voice,
             "lang_code": lang_code,
@@ -159,24 +163,50 @@ class OpenAICompatibleTTS:
         }
         self._body.update({key: value for key, value in optional.items() if value is not None})
 
+    def _request(self, text: str, *, stream: bool) -> httpx.Request:
+        body = {**self._body, "input": text}
+        if stream:
+            body["stream"] = True
+        return self._client.build_request(
+            "POST", self._url, headers=_headers(self._api_key), json=body
+        )
+
     async def synthesize(self, text: str) -> SynthesizedAudio:
         try:
-            response = await self._client.post(
-                self._url,
-                headers=_headers(self._api_key),
-                json={**self._body, "input": text},
-            )
+            response = await self._client.send(self._request(text, stream=False))
             _check(response, "语音合成")
         except httpx.HTTPError as error:
             raise SpeechServiceError("无法连接语音合成服务") from error
         if not response.content:
             raise SpeechServiceError("语音合成服务没有返回音频")
         header = response.headers.get("content-type", "").split(";")[0].strip()
-        media_type = header if header.startswith("audio/") else None
         return SynthesizedAudio(
-            data=response.content,
-            media_type=media_type or _TTS_MEDIA_TYPES.get(self._response_format, "audio/wav"),
+            data=response.content, media_type=header if header.startswith("audio/") else "audio/wav"
         )
+
+    async def stream(self, text: str) -> AsyncIterator[bytes]:
+        try:
+            response = await self._client.send(self._request(text, stream=True), stream=True)
+            if response.is_error:
+                try:
+                    await response.aread()
+                finally:
+                    await response.aclose()
+        except httpx.HTTPError as error:
+            raise SpeechServiceError("无法连接语音合成服务") from error
+        _check(response, "语音合成")
+        return _relay(response)
+
+
+async def _relay(response: httpx.Response) -> AsyncIterator[bytes]:
+    """把上游音频原样转发；响应头已经发出后，上游中断只能提前结束。"""
+    try:
+        async for chunk in response.aiter_bytes():
+            yield chunk
+    except httpx.HTTPError:
+        logger.warning("语音合成服务在返回音频的途中中断了连接")
+    finally:
+        await response.aclose()
 
 
 def build_stt(settings: Settings, client: httpx.AsyncClient) -> SpeechToText | None:
@@ -205,5 +235,4 @@ def build_tts(settings: Settings, client: httpx.AsyncClient) -> TextToSpeech | N
         instruct=settings.tts_instruct,
         ref_audio=settings.tts_ref_audio,
         ref_text=settings.tts_ref_text,
-        response_format=settings.tts_response_format,
     )

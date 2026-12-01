@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai.messages import ModelResponse, ThinkingPart
 
 from asktolearn.agents.tutor import build_model_settings
+from asktolearn.agents.web import probe_search
 from asktolearn.api.auth import require_access_token
 from asktolearn.api.deps import get_app_settings, get_services
 from asktolearn.config import OFFLINE_MODEL, Settings, is_loopback
@@ -36,6 +37,7 @@ from asktolearn.services.speech import SpeechServiceError
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 _LLM_TIMEOUT_SECONDS = 90
+_SEARCH_TIMEOUT_SECONDS = 30
 _DEFAULT_TTS_TEXT = "你好，这是一次语音合成测试。"
 
 # 页面只加载同源的脚本和样式，也不允许被其他网页嵌入。
@@ -233,11 +235,16 @@ async def _probe_stt(services: Services) -> ProbeResult:
 async def _probe_tts(services: Services, text: str | None) -> ProbeResult:
     if services.tts is None:
         return ProbeResult(ok=False, message="没有配置语音合成：地址和模型都是空的")
+    text = text or _DEFAULT_TTS_TEXT
     started = time.perf_counter()
     try:
-        audio = await services.tts.synthesize(text or _DEFAULT_TTS_TEXT)
+        # 先取一份完整音频给页面试听，再走一遍朗读实际用的流式接口。
+        audio = await services.tts.synthesize(text)
+        streamed = b"".join([chunk async for chunk in await services.tts.stream(text)])
     except SpeechServiceError as error:
         return ProbeResult(ok=False, message=str(error), detail=error.detail)
+    if not streamed.startswith(b"RIFF"):
+        return ProbeResult(ok=False, message="语音合成服务的流式输出不是 WAV 音频，朗读会失败")
     return ProbeResult(
         ok=True,
         message=f"语音合成服务可用，返回 {len(audio.data) / 1024:.0f} KB 音频",
@@ -247,9 +254,30 @@ async def _probe_tts(services: Services, text: str | None) -> ProbeResult:
     )
 
 
+async def _probe_web(services: Services) -> ProbeResult:
+    started = time.perf_counter()
+    try:
+        async with asyncio.timeout(_SEARCH_TIMEOUT_SECONDS):
+            links = await probe_search(services.settings, "考研 数学 大纲")
+    except TimeoutError:
+        return ProbeResult(ok=False, message=f"搜索在 {_SEARCH_TIMEOUT_SECONDS} 秒内没有返回")
+    except Exception as error:  # 各搜索引擎的 SDK 异常类型不同，这里只负责把原因展示出来
+        return ProbeResult(ok=False, message="搜索失败", detail=f"{type(error).__name__}: {error}")
+    if links is None:
+        return ProbeResult(ok=False, message="没有开启联网搜索：搜索引擎选的是“关闭”")
+    if not links:
+        return ProbeResult(ok=False, message="搜索成功但没有返回结果")
+    first = links[0][1] or links[0][0]
+    return ProbeResult(
+        ok=True,
+        message=f"联网搜索可用，返回 {len(links)} 条结果，第一条：{first[:60]}",
+        latency_ms=_elapsed_ms(started),
+    )
+
+
 @router.post("/test/{target}")
 async def test_config(
-    target: Literal["llm", "stt", "tts"],
+    target: Literal["llm", "stt", "tts", "web"],
     payload: ProbePayload,
     request: Request,
     services: Annotated[Services, Depends(get_services)],
@@ -259,14 +287,15 @@ async def test_config(
     只采用被测服务的那一组设置，别的服务写了一半不应该让这次测试失败。
     """
     prefix = f"{target}_"
-    draft = ProbePayload(
+    draft = ConfigPayload(
         values={k: v for k, v in payload.values.items() if k.startswith(prefix)},
         secrets={k: v for k, v in payload.secrets.items() if k.startswith(prefix)},
-        text=payload.text,
     )
     candidate = _build(_candidate(services.settings, draft), request)
     if target == "llm":
         return await _probe_llm(candidate)
     if target == "stt":
         return await _probe_stt(candidate)
+    if target == "web":
+        return await _probe_web(candidate)
     return await _probe_tts(candidate, payload.text)

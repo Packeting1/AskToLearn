@@ -1,4 +1,5 @@
 import json
+from collections.abc import AsyncIterator
 
 import httpx
 import pytest
@@ -42,9 +43,21 @@ class FakeTTS:
         self.texts.append(text)
         return SynthesizedAudio(data=b"RIFFfake", media_type="audio/wav")
 
+    async def stream(self, text: str) -> AsyncIterator[bytes]:
+        self.texts.append(text)
+
+        async def chunks() -> AsyncIterator[bytes]:
+            yield b"RIFFone"
+            yield b"RIFFtwo"
+
+        return chunks()
+
 
 class BrokenTTS:
     async def synthesize(self, text: str) -> SynthesizedAudio:
+        raise SpeechServiceError("无法连接语音合成服务")
+
+    async def stream(self, text: str) -> AsyncIterator[bytes]:
         raise SpeechServiceError("无法连接语音合成服务")
 
 
@@ -106,7 +119,7 @@ def test_stt_not_configured_and_upstream_failure() -> None:
     assert "语音识别" in response.json()["detail"]
 
 
-def test_tts_returns_audio() -> None:
+def test_tts_streams_the_audio_through() -> None:
     tts = FakeTTS()
     client = TestClient(create_app(_settings(), tts=tts))
 
@@ -114,7 +127,8 @@ def test_tts_returns_audio() -> None:
 
     assert response.status_code == 200
     assert response.headers["content-type"] == "audio/wav"
-    assert response.content == b"RIFFfake"
+    assert response.headers["x-accel-buffering"] == "no"
+    assert response.content == b"RIFFoneRIFFtwo"
     assert tts.texts == ["你好。"]
 
 
@@ -233,6 +247,72 @@ async def test_openai_compatible_tts_sends_only_configured_fields() -> None:
         "ref_text": "你好呀",
         "input": "再见",
     }
+
+
+async def test_openai_compatible_tts_stream_relays_the_upstream_bytes() -> None:
+    bodies: list[dict[str, object]] = []
+    closed: list[bool] = []
+
+    class Chunks(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            yield b"RIFF1"
+            yield b"RIFF2"
+
+        async def aclose(self) -> None:
+            closed.append(True)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, stream=Chunks(), headers={"content-type": "audio/wav"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        tts = OpenAICompatibleTTS(client, base_url="http://mac/v1", model="m", voice="Vivian")
+        chunks = [chunk async for chunk in await tts.stream("你好")]
+
+    assert chunks == [b"RIFF1", b"RIFF2"]
+    assert closed == [True]
+    assert bodies == [
+        {
+            "model": "m",
+            "response_format": "wav",
+            "voice": "Vivian",
+            "input": "你好",
+            "stream": True,
+        }
+    ]
+
+
+async def test_openai_compatible_tts_stream_ends_early_when_upstream_drops() -> None:
+    class Dropping(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            yield b"RIFF1"
+            raise httpx.ReadError("connection reset")
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, stream=Dropping()))
+    ) as client:
+        tts = OpenAICompatibleTTS(client, base_url="http://mac/v1", model="m")
+        assert [chunk async for chunk in await tts.stream("x")] == [b"RIFF1"]
+
+
+async def test_openai_compatible_tts_stream_errors_come_before_the_stream() -> None:
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(400, json={"detail": "Reference audio file not found"})
+        )
+    ) as client:
+        tts = OpenAICompatibleTTS(client, base_url="http://mac/v1", model="m")
+        with pytest.raises(SpeechServiceError, match="HTTP 400") as caught:
+            await tts.stream("x")
+    assert caught.value.detail == "Reference audio file not found"
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(refuse)) as client:
+        tts = OpenAICompatibleTTS(client, base_url="http://mac/v1", model="m")
+        with pytest.raises(SpeechServiceError, match="无法连接"):
+            await tts.stream("x")
 
 
 async def test_openai_compatible_tts_errors() -> None:

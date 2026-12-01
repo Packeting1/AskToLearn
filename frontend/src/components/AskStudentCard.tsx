@@ -29,7 +29,7 @@ export function AskStudentCard({ tool, onAnswer }: AskStudentCardProps) {
       {ask.options.length > 0 && (
         <div className="ask-options">
           {ask.options.map((option, index) => (
-            <Button key={index} onClick={() => onAnswer({ choice: index })}>
+            <Button key={index} autoInsertSpace={false} onClick={() => onAnswer({ choice: index })}>
               {option}
             </Button>
           ))}

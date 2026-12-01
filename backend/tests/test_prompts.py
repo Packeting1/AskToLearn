@@ -59,6 +59,13 @@ def test_profile_wording_needs_the_learning_store() -> None:
     assert prompts.PROFILE not in _build(memory=True)
 
 
+def test_profile_can_be_overwritten_and_the_ask_limit_is_separate() -> None:
+    # 模型曾把"询问卡最多两次"理解成"画像只能记两次"，两件事要在提示里分开说。
+    assert "直接 set_profile 覆盖" in prompts.PROFILE
+    assert "画像更新不受此限" in prompts.STUDENT
+    assert "set_profile" not in prompts.MEMORY_PROFILE
+
+
 def test_the_memory_section_needs_memory_and_its_profile_part_needs_learning_too() -> None:
     assert prompts.MEMORY in _build(memory=True)
     assert prompts.MEMORY_PROFILE not in _build(memory=True)

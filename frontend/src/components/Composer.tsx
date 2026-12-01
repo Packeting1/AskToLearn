@@ -30,6 +30,8 @@ interface ComposerProps {
   onStop: () => void;
   /** 在用户手势里预热朗读播放器，自动朗读才不会被浏览器拦截。 */
   onPrime: () => void;
+  /** 开始录音前调用：正在朗读时要先停下来，否则会被麦克风录进去。 */
+  onVoiceStart: () => void;
 }
 
 function formatSeconds(total: number): string {
@@ -44,6 +46,7 @@ export function Composer({
   onSend,
   onStop,
   onPrime,
+  onVoiceStart,
 }: ComposerProps) {
   const [text, setText] = useState("");
   const [images, setImages] = useState<FileUIPart[]>([]);
@@ -82,6 +85,8 @@ export function Composer({
   }
 
   async function startVoice() {
+    // 先去停朗读，再申请麦克风：免得朗读声被人声输入录进去，也免得权限弹窗期间还在响。
+    onVoiceStart();
     setNotice(undefined);
     try {
       recorderRef.current = await startRecording();

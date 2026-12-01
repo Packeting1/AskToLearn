@@ -125,7 +125,8 @@ export function MessageList({
                     </Markdown>
                   ) : null,
                 )}
-                {!streaming && capabilities.tts && answer && (
+                {/* 边生成边读时按钮要留着，用户才能中途停掉 */}
+                {capabilities.tts && answer && (!streaming || phase) && (
                   <div className="answer-actions">
                     <Tooltip title={phase ? "停止朗读" : "朗读这段回答"}>
                       <Button

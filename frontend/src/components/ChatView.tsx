@@ -9,7 +9,7 @@ import { useSpeaker } from "../hooks/useSpeaker";
 import type { Capabilities } from "../lib/api";
 import { transport } from "../lib/chat";
 import { describeError } from "../lib/errors";
-import { hasText, textOf } from "../lib/messages";
+import { textOf } from "../lib/messages";
 import { Composer } from "./Composer";
 import { MessageList } from "./MessageList";
 
@@ -40,7 +40,15 @@ export function ChatView({
   });
   const [speechError, setSpeechError] = useState<string>();
   const [quote, setQuote] = useState<string>();
-  const { state: speaking, speak, stop: stopSpeaking, prime } = useSpeaker(setSpeechError);
+  const {
+    state: speaking,
+    speak,
+    begin,
+    push,
+    end,
+    stop: stopSpeaking,
+    prime,
+  } = useSpeaker(setSpeechError);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -59,14 +67,52 @@ export function ChatView({
     new Set(initialMessages.filter((message) => message.role === "assistant").map((m) => m.id)),
   );
   const spoken = useRef(new Set<string>());
+  /** 用户手动停掉的回答，流式更新时不要自己又接着读。 */
+  const skipped = useRef(new Set<string>());
+  /** 正在跟着生成节奏喂文字的那条回答。 */
+  const feeding = useRef<{ id: string; chars: number } | null>(null);
+
+  // 生成过程中就开始逐句朗读，不等整段写完；生成结束后把剩下的读完。
   useEffect(() => {
-    if (!autoRead || !capabilities.tts || status !== "ready") return;
-    const lastMessage = messages[messages.length - 1];
-    if (!lastMessage || lastMessage.role !== "assistant" || !hasText(lastMessage)) return;
-    if (restored.current.has(lastMessage.id) || spoken.current.has(lastMessage.id)) return;
-    spoken.current.add(lastMessage.id);
-    speak(lastMessage.id, textOf(lastMessage));
-  }, [autoRead, capabilities.tts, messages, status, speak]);
+    if (!autoRead || !capabilities.tts) return;
+    const last = messages[messages.length - 1];
+    if (!last || last.role !== "assistant") return;
+    if (restored.current.has(last.id) || skipped.current.has(last.id)) return;
+    const text = textOf(last);
+    const generating = status === "submitted" || status === "streaming";
+
+    if (generating) {
+      if (!text) return;
+      if (feeding.current?.id !== last.id) {
+        if (spoken.current.has(last.id)) return;
+        feeding.current = { id: last.id, chars: 0 };
+        begin(last.id);
+      }
+      const active = feeding.current;
+      if (active && text.length > active.chars) {
+        push(text.slice(active.chars));
+        active.chars = text.length;
+      }
+      return;
+    }
+
+    const active = feeding.current;
+    const wasFeeding = active !== null && active.id === last.id;
+    if (wasFeeding && active && text.length > active.chars) push(text.slice(active.chars));
+    if (wasFeeding) feeding.current = null;
+
+    if (status !== "ready") {
+      if (wasFeeding) end();
+      return;
+    }
+    if (wasFeeding) {
+      spoken.current.add(last.id);
+      end();
+    } else if (!spoken.current.has(last.id)) {
+      spoken.current.add(last.id);
+      speak(last.id, text);
+    }
+  }, [autoRead, capabilities.tts, messages, status, begin, push, end, speak]);
 
   // 生成结束后把整段会话存到本机；流式过程中不写，免得每来几个字就落一次盘。
   const savedRef = useRef<UIMessage[]>(initialMessages);
@@ -99,10 +145,27 @@ export function ChatView({
     [sessionId],
   );
 
+  /**
+   * 用户主动打断朗读（点停止、开始录音、发新消息）：记下这条，流式更新时别自动接着读。
+   */
+  function interruptSpeech() {
+    const id = speaking?.id ?? feeding.current?.id;
+    if (id) skipped.current.add(id);
+    feeding.current = null;
+    stopSpeaking();
+  }
+
+  function readMessage(id: string, markdown: string) {
+    spoken.current.add(id);
+    skipped.current.delete(id);
+    feeding.current = null;
+    speak(id, markdown);
+  }
+
   function send(text: string, images: FileUIPart[] = []) {
     clearError();
     setSpeechError(undefined);
-    stopSpeaking();
+    interruptSpeech();
     if (images.length === 0) void sendMessage({ text });
     else if (text) void sendMessage({ text, files: images });
     else void sendMessage({ files: images });
@@ -132,8 +195,8 @@ export function ChatView({
             status={status}
             capabilities={capabilities}
             speaking={speaking}
-            onSpeak={speak}
-            onStopSpeak={stopSpeaking}
+            onSpeak={readMessage}
+            onStopSpeak={interruptSpeech}
             onSuggestion={send}
             endRef={endRef}
           />
@@ -170,6 +233,7 @@ export function ChatView({
             onSend={send}
             onStop={() => void stop()}
             onPrime={prime}
+            onVoiceStart={interruptSpeech}
           />
         </div>
       </div>

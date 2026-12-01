@@ -1,0 +1,691 @@
+/* 批改、模拟考试考场与成绩页。颜色走 App.css 和 antd 的变量。 */
+
+.exam-overlay {
+  position: fixed;
+  top: var(--vv-top, 0px);
+  left: 0;
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  height: var(--vv-height, 100%);
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  background: var(--bg);
+}
+
+.exam-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.exam-top-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.exam-title {
+  overflow: hidden;
+  font-size: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.exam-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.exam-top-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.exam-save {
+  min-width: 60px;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: end;
+}
+
+.exam-save-failed {
+  color: var(--ant-color-error);
+}
+
+/* 倒计时用等宽数字，秒数跳动时标题不会左右晃。 */
+.exam-clock {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.exam-clock.is-warning {
+  color: var(--ant-color-error);
+}
+
+.exam-body {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) 148px;
+  gap: 12px;
+  min-height: 0;
+  padding: 12px 16px;
+}
+
+.exam-main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  overflow-y: auto;
+  background: var(--panel);
+  border-radius: 14px;
+}
+
+.exam-question-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.exam-question-head h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.exam-numbers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  overflow-y: auto;
+  background: var(--panel);
+  border-radius: 14px;
+}
+
+.exam-number {
+  min-width: 44px;
+  height: 44px;
+  color: inherit;
+  cursor: pointer;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.exam-number.is-answered {
+  background: var(--ant-color-primary-bg);
+}
+
+.exam-number.is-marked::after {
+  margin-left: 2px;
+  color: var(--ant-color-warning);
+  content: "•";
+}
+
+.exam-number.is-current {
+  color: var(--ant-color-primary);
+  border-color: var(--ant-color-primary);
+  border-width: 2px;
+}
+
+.exam-image-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.exam-foot {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 16px;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+}
+
+.exam-foot-count {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.exam-grading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+}
+
+.exam-grading p {
+  margin: 0;
+  font-size: 15px;
+}
+
+.exam-session {
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+/* 成绩页 */
+
+.exam-result-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px 16px calc(24px + var(--safe-bottom));
+  overflow-y: auto;
+}
+
+.exam-scorecard {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+  padding: 16px;
+  background: var(--panel);
+  border-radius: 14px;
+}
+
+.exam-total {
+  font-size: 40px;
+  font-variant-numeric: tabular-nums;
+}
+
+.exam-split {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.exam-split dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.exam-split dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.exam-pending,
+.exam-grade-progress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.exam-result-block {
+  padding: 16px;
+  background: var(--panel);
+  border-radius: 14px;
+}
+
+.exam-result-block h4 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+
+.exam-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.exam-table {
+  width: 100%;
+  font-size: 13px;
+  border-collapse: collapse;
+}
+
+.exam-table th,
+.exam-table td {
+  padding: 6px 8px;
+  text-align: start;
+  border-bottom: 1px solid var(--border);
+}
+
+.exam-table th {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.exam-mistakes {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.exam-mistake {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px dashed var(--border);
+}
+
+.exam-mistake:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.exam-history-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 10px 12px;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.exam-history-row:last-child {
+  border-bottom: 0;
+}
+
+.exam-new {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.exam-history-title {
+  font-weight: 600;
+}
+
+.exam-history-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.exam-history-actions {
+  display: flex;
+  gap: 6px;
+}
+
+/* 批改 */
+
+.bank-grade {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 8px;
+  margin-top: 4px;
+  border-top: 1px dashed var(--border);
+}
+
+.bank-grade-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+/* 文件选择框由按钮触发，本身不占位。 */
+.bank-grade-file {
+  display: none;
+}
+
+.bank-grade-image {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.bank-grade-image img {
+  max-width: 100%;
+  max-height: 280px;
+  background: #fff;
+  border-radius: 10px;
+}
+
+.grade-report {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.grade-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.grade-score {
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+}
+
+.grade-score-max {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.grade-percent,
+.grade-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.grade-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.grade-step {
+  padding: 8px 10px;
+  background: var(--quote);
+  border-radius: 10px;
+}
+
+.grade-step.is-miss {
+  background: color-mix(in srgb, var(--ant-color-error) 10%, transparent);
+}
+
+.grade-step-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.grade-step-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.grade-step-score {
+  font-variant-numeric: tabular-nums;
+}
+
+.grade-step-comment {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.grade-errors {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.grade-error {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  margin: 0;
+  font-size: 13px;
+}
+
+.grade-error.is-first {
+  font-weight: 600;
+}
+
+.grade-summary,
+.grade-explanation {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.grade-answer-image {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  margin: 0;
+}
+
+.grade-answer-image img {
+  display: block;
+  max-width: 100%;
+  background: #fff;
+  border-radius: 10px;
+}
+
+/* 批注框按归一化坐标贴在答案图片上，点一下展开这句话。 */
+.grade-box {
+  position: absolute;
+  padding: 0;
+  cursor: pointer;
+  background: color-mix(in srgb, var(--ant-color-error) 18%, transparent);
+  border: 2px solid var(--ant-color-error);
+  border-radius: 6px;
+}
+
+.grade-box.is-open {
+  z-index: 2;
+  background: color-mix(in srgb, var(--ant-color-error) 26%, transparent);
+}
+
+.grade-box-text {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 0;
+  display: none;
+  width: max-content;
+  max-width: 240px;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--panel);
+  word-break: break-word;
+  text-align: start;
+  background: var(--ant-color-error);
+  border-radius: 8px;
+}
+
+.grade-box.is-open .grade-box-text {
+  display: block;
+}
+
+.grade-comments {
+  padding-left: 18px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.grade-verdict {
+  margin: 0;
+  font-weight: 600;
+}
+
+.grade-verdict.is-pass {
+  color: var(--ant-color-success);
+}
+
+.grade-verdict.is-fail {
+  color: var(--ant-color-error);
+}
+
+/* 打印视图：屏幕上不显示，打印时只留它。 */
+.exam-print {
+  display: none;
+}
+
+.exam-print-title {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+
+.exam-print-meta {
+  margin: 0 0 16px;
+  font-size: 13px;
+}
+
+.exam-print-section {
+  margin-bottom: 18px;
+}
+
+.exam-print-section h2 {
+  padding-bottom: 4px;
+  margin: 0 0 8px;
+  font-size: 16px;
+  border-bottom: 1px solid #000;
+}
+
+.exam-print-question {
+  margin-bottom: 10px;
+  break-inside: avoid;
+}
+
+.exam-print-stem {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  margin: 0 0 4px;
+}
+
+.exam-print-options {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 20px;
+  margin: 4px 0;
+  list-style: none;
+}
+
+.exam-print-options li {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+
+/* 打印时公式和选项都按内联排版，段落之间不要大段空白。 */
+.exam-print .markdown p {
+  margin: 0 0 3px;
+}
+
+.exam-print-material {
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+.exam-print-note {
+  font-size: 12px;
+}
+
+.exam-print-sheet table {
+  width: 100%;
+  font-size: 12px;
+  border-collapse: collapse;
+}
+
+.exam-print-sheet th,
+.exam-print-sheet td {
+  padding: 4px 6px;
+  text-align: start;
+  border: 1px solid #000;
+}
+
+.exam-print-toolbar {
+  display: none;
+}
+
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  html,
+  body {
+    height: auto;
+    overflow: visible;
+    background: #fff;
+  }
+
+  /* 打印时只留试卷：应用外壳、抽屉、浮层都不进纸面。 */
+  body > *:not(.exam-print) {
+    display: none !important;
+  }
+
+  .exam-print {
+    display: block;
+    color: #000;
+    background: #fff;
+  }
+
+  .exam-print .bank-image,
+  .exam-print img {
+    max-height: 240px;
+  }
+}
+
+@media (max-width: 768px) {
+  .exam-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* 窄窗口把题号条横过来贴在题目下面，44pt 的按钮仍然能点。 */
+  .exam-numbers {
+    flex-direction: row;
+    flex-wrap: wrap;
+    max-height: 132px;
+  }
+}
+
+@media (pointer: coarse) {
+  .exam-number,
+  .exam-top-actions .ant-btn,
+  .exam-foot .ant-btn {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .exam-overlay,
+  .exam-grading,
+  .grade-box-text {
+    transition: none;
+  }
+}

@@ -1,0 +1,85 @@
+import { Alert, Button, Spin } from "antd";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { type ExamDetail, fetchExam } from "../../lib/bankExam";
+import { ExamResult } from "./ExamResult";
+import { ExamRoom } from "./ExamRoom";
+
+interface ExamSessionProps {
+  examId: string;
+  onClose: () => void;
+}
+
+/** 一场模拟考试：未交卷进考场，交卷后进成绩页；「再考一次」换一场卷子。 */
+export function ExamSession({ examId, onClose }: ExamSessionProps) {
+  const [id, setId] = useState(examId);
+  const [detail, setDetail] = useState<ExamDetail>();
+  const [error, setError] = useState<string>();
+  const [notice, setNotice] = useState<string>();
+  const controller = useRef<AbortController>(undefined);
+
+  // id 变化（再考一次）和交卷后刷新都走这里，试卷和已保存的作答一起重取。
+  const load = useCallback(() => {
+    controller.current?.abort();
+    const current = new AbortController();
+    controller.current = current;
+    return fetchExam(id, current.signal).then(
+      (next) => {
+        if (current.signal.aborted) return;
+        setDetail(next);
+        setError(undefined);
+      },
+      (failure) => {
+        if (current.signal.aborted) return;
+        setError(failure instanceof Error ? failure.message : "这场考试打不开");
+      },
+    );
+  }, [id]);
+
+  useEffect(() => {
+    void load();
+    return () => controller.current?.abort();
+  }, [load]);
+
+  const ready = detail?.exam.id === id;
+  if (error && !ready) {
+    return (
+      <section className="exam-overlay exam-session" role="dialog" aria-modal="true" aria-label="模拟考试">
+        <Alert type="warning" showIcon title={error} />
+        <Button onClick={onClose}>返回</Button>
+      </section>
+    );
+  }
+  if (!ready || !detail) {
+    return (
+      <section className="exam-overlay exam-session" role="dialog" aria-modal="true" aria-label="模拟考试">
+        <Spin className="learning-loading" />
+      </section>
+    );
+  }
+  if (detail.exam.status === "in_progress") {
+    return (
+      <ExamRoom
+        detail={detail}
+        onExit={onClose}
+        onSubmitted={(exam, note) => {
+          setNotice(note);
+          setDetail((current) => (current ? { ...current, exam } : current));
+          void load();
+        }}
+      />
+    );
+  }
+  return (
+    <ExamResult
+      detail={detail}
+      notice={notice}
+      onGradingDone={() => setNotice(undefined)}
+      onExit={onClose}
+      onRestart={(exam) => {
+        setNotice(undefined);
+        setId(exam.id);
+      }}
+    />
+  );
+}

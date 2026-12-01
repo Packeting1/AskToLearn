@@ -10,7 +10,8 @@
 - 已完成（界面，阶段五）：设置重做成 iOS「设置」式的分组列表（宽窗口居中两栏、窄窗口列表 → 详情推入；侧栏底部最上面是个人资料行）；个人资料页（画像、学习分析、问卷入口、AI 的记忆、复查回看）；首次问卷（全屏，首启自动弹、随时可「以后再说」）、问卷编辑（分科生成 / 重新生成 / 跳过整科 / 重新作答）和答题记录页；试卷历史入口先留占位，等 4d 的模拟考试。
 - 已完成（题库 4a）：政治 / 数学二 / 英语二 / 408 的历年真题已经能导入独立题库（`python -m asktolearn.bank.cli import`），有试卷 / 题目 / 统计 / 作答判分 / 校对接口和配置页的题库区（见"历年真题题库"）。真题的 AI 工具（`search_questions`、`exam_stats`、`ask_bank_question`）已经接进 Agent（见"教学工具与外部工具协议"），前端「真题」入口和模拟考试还没做，见下一条。
 - 已完成（主观题批改 4c）：`POST /bank/grade` 把参考答案拆成采分点清单（首次生成后缓存、管理员可改或重新生成），模型只逐点判命中程度、分数由服务端换算，结果写进作答存档并折算成掌握度（见"主观题批改"）。前端批改页还没做。
-- 计划中（范围和数据源结论见 `docs/TODO.md` 第六、七节）：前端真题练习页（4b 剩下的部分，用 `/bank/questions/{id}` 和 `ask_bank_question` 的卡）、模拟考试（4d）、前端批改页（4c）。题库原始数据和盘点报告放仓库外，**不进仓库**，只存后端数据目录。
+- 已完成（模拟考试 4d，后端）：整份真题卷和按近年结构从题库拼的仿真卷、考场（保存续考、倒计时、交卷前不泄露答案）、选择题服务端判分、主观题逐题批改、成绩分析、Word 导出（见"模拟考试"）。前端考场与成绩页还没做。
+- 计划中（范围和数据源结论见 `docs/TODO.md` 第六、七节）：前端真题练习页（4b 剩下的部分，用 `/bank/questions/{id}` 和 `ask_bank_question` 的卡）、模拟考试的前端考场与成绩页（4d）、前端批改页（4c）。题库原始数据和盘点报告放仓库外，**不进仓库**，只存后端数据目录。
 - 未完成：Harness 的 Guardrails 与 Planning、sidecar 打包（目前桌面端需要手动先启动后端）、令牌的安全存储（目前存在前端 localStorage）、记忆的开关（现在只有环境变量；查看、修改记忆在「个人资料 → AI 的记忆」里）。
 - 已决定：LLM 用 OpenCode Go（用户订阅）上的 DeepSeek V4.1 Flash，**思考不关闭**；厂商和模型只在后端配置；iPad 端只填后端地址；STT / TTS 用远程部署的 OpenAI 兼容服务（mlx-audio，地址在部署时用环境变量或配置页填，形如 `http://<语音服务器>:<端口>/v1`）：STT 是 `mlx-community/Qwen3-ASR-1.7B-8bit`，TTS 是 `mlx-community/fish-audio-drama-3-4bit`（用参考音频克隆音色）。
 - 默认模型是离线的 `test`：返回固定文本，用来调试界面。连接真实模型和语音服务在配置页 `/admin` 里填，或见 `backend/.env.example`。STT / TTS 已写入 `backend/data/config.json`，LLM 的 API Key 还没填。
@@ -41,7 +42,7 @@ FastAPI 后端
    ├─ /tts           → 转发到 OpenAI 兼容的 /audio/speech（如 mlx-audio + Qwen3-TTS），流式透传音频
    ├─ /capabilities  → {vision, stt, tts, thinking, learning, quiz, visual, board_view, ask_student, board_glance, bank}，前端据此显示或隐藏按钮
    ├─ /board/glance  → 画板旁观：收一张画板图，用同一个模型做一次无工具、无记忆的单轮判断，有明显错误才回一句，否则 `{note: null}`
-   ├─ /bank          → 历年真题：试卷、题目、统计、作答判分、主观题批改与评分表、校对、素材图片；库由导入命令建立，没导入时返回 404
+   ├─ /bank          → 历年真题：试卷、题目、统计、作答判分、主观题批改与评分表、模拟考试（组卷 / 考场 / 交卷 / 批改 / 成绩 / Word 导出）、校对、素材图片；库由导入命令建立，没导入时返回 404
    ├─ /admin         → 配置页（静态页面）+ /admin/api（读、保存、测试配置），保存后热更新，不重启
    └─ 存储           → SQLite：记忆与学习库、摘要库、题库（各自文件）
 ```
@@ -69,8 +70,8 @@ AskToLearn/
 │  │  ├─ runtime.py      # Services（可热更新的 agent/stt/tts 集合）、配置文件读写、设置叠加与校验
 │  │  ├─ __main__.py     # `uv run asktolearn` 入口
 │  │  ├─ static/         # 配置页的 admin.html / admin.css / admin.js（原生 JS，无构建步骤）
-│  │  ├─ api/            # 路由：chat（含图片校验、按需压缩历史）、speech（/stt /tts）、memory（长期记忆的增删改查）、learning（掌握度与画像）、notebook（笔记本）、plan（学习计划）、bank（历年真题）、capabilities、health、admin（配置页），以及 auth（令牌）、deps
-│  │  ├─ bank/           # 历年真题：schema.py 建表、models.py 题型与答案处理、store.py 查询/统计/校对写入与作答存档、grading.py 主观题批改与评分表、cli.py 导入命令、importers/ 四个来源的适配器、jsliteral.py 数学题库的 JS 字面量解析、report.py 导入报告
+│  │  ├─ api/            # 路由：chat（含图片校验、按需压缩历史）、speech（/stt /tts）、memory（长期记忆的增删改查）、learning（掌握度与画像）、notebook（笔记本）、plan（学习计划）、bank（历年真题）、bank_exams（模拟考试）、capabilities、health、admin（配置页），以及 auth（令牌）、deps
+│  │  ├─ bank/           # 历年真题：schema.py 建表、models.py 题型与答案处理、store.py 查询/统计/校对写入与作答存档、grading.py 主观题批改与评分表、exams.py 模拟考试组卷、exam_store.py 考试存储、export.py Word 导出、cli.py 导入命令、importers/ 四个来源的适配器、jsliteral.py 数学题库的 JS 字面量解析、report.py 导入报告
 │  │  ├─ agents/         # Pydantic AI Agent（tutor.py：建 Agent、模型构建、记忆与学习情况的注入；prompts.py：按主题拆开的提示词和按能力开关的拼装；tools.py：四个教学工具与记忆、画像工具；context.py：Agent 的类型和请求带来的环境信息；web.py：联网搜索 / 抓取网页）
 │  │  ├─ services/       # speech.py：STT/TTS 的 Protocol 与 OpenAI 兼容实现；memory.py：SQLite 长期记忆；learning.py：知识点掌握度（FSRS 间隔复习）、错题本与学生画像，和记忆共用开关与库文件；fsrs.py：FSRS-5 纯函数；notebook.py：笔记本（收藏的回答片段）；plan.py：学习计划与计划注入；exercises.py：出题和询问学生的输入输出模型、服务端判对错、作答记录、把工具输出转成模型读得懂的话；compaction.py：长对话摘要压缩；summaries.py：压缩用的滚动摘要存储；database.py：SQLite store 共用的连接、建表与迁移
 │  │  └─ storage/        # （计划）SQLite 访问
@@ -225,6 +226,23 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 真实导入结论（2026-12-02，qbank 在仓库外，库写在 `backend/data/`）：43 份卷、1662 题，素材 123 张，解析失败 0。政治 11×38=418；数学二 2016–2020 每年 23、2021–2026 每年 22，共 247；英语二 2016–2025 每年 48，共 480；408 11×47=517。缺答案 1 题（408 2017 第 43 题，2157yy 没有），`ok` 315、`single_source` 1346。
 - 已知不足：英语二 2026 主库缺失（只有 2010–2025），要补得另找来源；440 道 408 单选里有 3 道（2009-04、2010-03、2017-08）的选项在原图里，导入时补四个「A（选项见图）」占位，学生看着题图选字母，答案下标仍按字母换算；数学二只有 2016、2017 的数二带 `<fig>` 配图；题干里的图片是 `/bank/assets/` 开头的 Markdown 地址，前端渲染时要补上后端基址；完形 / Part B / 翻译的小题用导入时补的占位题干，正文要把材料的 `{{n}}` 和小题拼起来显示。
 
+## 模拟考试（阶段四 4d）
+
+- 表在题库的 SQLite 里（`bank/schema.py` 末尾，`CREATE TABLE IF NOT EXISTS`，老库第一次连上就补出来）：`exams(id 主键, title, subject, kind("real"|"simulated"), paper_ids JSON, blueprint JSON, duration_min, total_score, status("in_progress"|"submitted"|"graded"), started_at, submitted_at, graded_at, score, created_at)`，索引 `(subject, status, created_at)`；`exam_questions(exam_id, question_id, number, score, 主键(exam_id, question_id))`；`exam_answers(exam_id, question_id, choice JSON, text, image_path, elapsed_ms, viewed_answer, correct, score, grade JSON, 主键(exam_id, question_id))`。**契约调整**：契约里 `exam_answers` 只有学生的作答，实现里多了 `correct` / `score` / `grade` 三列——交卷判分和批改的结果要按题落下来，成绩页才不用把 `attempts` 再对一遍；这三列只由服务端写，交卷前不返回。
+- 组卷（`bank/exams.py`，纯函数、不碰数据库）：四科时长都 180 分钟。`real` 取整份真题卷，题号分值照搬，总分取 `papers.score_total`；`simulated` 拿该科最近一年卷面的题型题数、每单位分值做槽位，从全库非作废**且有答案**的题里抽。抽题单位是「带材料的整块大题」（完形、阅读、Part B 有材料，小题离开材料没法做，必须整块取；题数对不上的同年同类材料块不用），其余一题一个单位。考点权重是近十年（`HISTORY_YEARS=10`）每个考点出过的题数，用最大余数法把槽位数分给考点，再按考点挑题、同考点跨年补；**同题绝不重复**，年份按「用得少的优先」分散。随机种子是 `"<科目>:<最近年份>"`，所以同一份题库重复组卷结果一样。题库里确实没有同类题时宁可少一题（`_pick` 返回 None 就跳过），**绝不编题**。返回的 `blueprint` 写实际抽到的题数、分值、题型、年份和考点分布（`rule` / `questions` / `score_total` / `kinds` / `years` / `topics`，仿真卷多 `source_year`、`subject`、`note`），原样存进 `exams.blueprint` 并在详情里返回。
+- 接口（都在 `api/bank_exams.py`，同一访问令牌；题库没导入时 404）：
+  - `POST /bank/exams` `{kind, subject, paper_id?}` → 考试。`real` 要 `paper_id` 且科目要对得上（404 / 422）；`simulated` 不需要，题库里没这个科目的题 404、组不出来 409。
+  - `GET /bank/exams?subject=&limit=` → `{exams}`（历史列表，按创建时间新的在前，没有答案）。
+  - `GET /bank/exams/{id}` → `{exam, sections, answers}`：`sections` 是按卷面顺序分组的大题（同一材料的小题在一起，只带材料和小题，题目用和 `/bank/questions` 一样的公开形状），`answers` 是已保存的作答。`exam.remaining_seconds` 按 `started_at` 算（已交卷 0，超时是负数），`exam.late` 只在交卷后按实际用时判断。
+  - `PUT /bank/exams/{id}/answers` `{question_id, choice?: int|int[], text?, image?, elapsed_ms?}` → 这一题的作答。按整题覆盖（反复改就是反复覆盖，同一题只留一行），只传 `choice`/`text`/`image` 里至少一样；没传 `elapsed_ms` 时保留上一次的；没传新图时保留上一张（只改文字不会把图片弄丢）。图片和批改接口一套限制：只收 `data:image/png|jpeg`、≤8 MB，存到 `bank-assets/answers/`。交卷后 409。
+  - `POST /bank/exams/{id}/submit` → `{exam, pending, unscored, late}`。选择题在服务端判（多选必须完全一致；没作答算 0 分）；没有参考答案的选择题（个别真题缺答案）记 `unscored`、不计分；主观题空着记 0 分，写了进 `pending` 等批改。`exam.score` 是**目前已判出的分**（主观题还没批的按 0 算，批完会更新）。
+  - `POST /bank/exams/{id}/grade`：一次批改一题（按题号取第一道「已作答、还没分」的主观题），复用 4c 的 `grading.grade` 和评分表缓存（`bank.rubrics`，该题第一次批改时生成，失败按要点均分兜底），`viewed_answer` 一律 false（考试里没有解析可看）、`mode="exam"`；题干附图照旧以 `BinaryContent` 交给模型，图片答案在 `llm_vision` 关闭时 409。结果写进 `attempts`（`id="exam:<exam_id>:<question_id>"`，重批幂等）同时写进 `exam_answers`，返回 `{exam, graded, pending, remaining}`；`remaining` 到 0 时 `status=graded`。**考试不进掌握度**（`concepts` / `mistakes` 不动），考后分析只读不写。
+  - `GET /bank/exams/{id}/result`（交卷后才可看，未交卷 409）：`{exam, score, total_score, choice_score, choice_max, text_score, text_max, by_kind, by_topic, compare, timing, mistakes, pending, unscored}`。`compare` 是本次各考点的题数/占比和近十年真题同考点的题数/占比、以及该考点丢了多少分（没批完的主观题按满分算），按丢分降序；`timing` 是每题 `elapsed_ms` 的合计、作答数和平均值；`mistakes` 是失分题（含空着没答的），带正确答案、解析和参考答案——**只有成绩和导出（已交卷）会返回答案**。
+  - `DELETE /bank/exams/{id}` → 204，连 `exam_questions` / `exam_answers` 一起删。
+- 答案隔离：交卷前的所有返回（创建、列表、详情、保存作答、交卷）里不出现 `answer` / `explanation` / `solution` / `correct` 字段；`tests/test_bank_exams.py` 逐个接口递归断言。`GET /bank/exams/{id}/export.docx?answers=1` 也在交卷前 409。
+- Word 导出（`bank/export.py`，`python-docx==1.2.0`，已写进 `pyproject.toml`）：标题、科目/时长/总分、按大题的标题和材料（完形正文的 `{{n}}` 换成下划线）、题号题干选项、题干附图嵌入（一张坏图跳过，不让整份失败）、答题卡页（题号 + 空的作答格）、`?answers=1` 时的答案与解析页（"参考答案"字样，选择给字母）。公式按 LaTeX 原文（`$...$`）放进文字，不渲染；中文字体不写死，用默认样式；PDF 由前端打印视图生成，后端不做。文件名 `exam-<id>.docx`。真实题库四科仿真卷导出 51–755 KB（408 图多）。
+- 已知不足：整场考试要前端一题一题调 `grade`（后端不批量批，符合"一次一题看进度"的约定）；没有参考答案或选项在原图里的题只能不计分；仿真卷只在同一科目里抽题（不跨科拼卷）；没有考试时长中途修改、没有作废题重算（`retired` 在组卷时就排除了）；试卷历史只存后端，本机前端还没接。
+
 ## 前端渲染约定
 
 - 回答的 Markdown 一律用 `markstream-react` 渲染，不要换回 `react-markdown` 一类方案。封装在 `components/Markdown.tsx`。
@@ -363,6 +381,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 浏览器里验证录音：用 `navigator.mediaDevices.getUserMedia` 的替身返回振荡器产生的 `MediaStream`；验证权限被拒时覆盖成抛 `NotAllowedError`。驱动页面的视口太小会让点击失败，先用 `Emulation.setDeviceMetricsOverride` 放大。
 - 验证配置页：在仓库外的临时目录启动后端（工作目录决定 `data/config.json` 的位置），用假服务当 LLM / STT / TTS。ego-browser 对这个页面的截图会超时（`Page.captureScreenshot`），改用无头 Edge：`msedge --headless=new --screenshot=<png> --window-size=900,2700 <url>`，交互则用 `page.evaluate` / `page.fill` 驱动并读 DOM。
 - 题库：`tests/test_bank_js.py` 测 JS 字面量解析；`tests/test_bank_importers.py` 在临时目录里造出同结构的四科 fixture（含 2023 那种没 `type` 的阅读组、2025 那种整卷没分值的卷子），测题数、题型、答案形状、缺答案、素材复制、坏题只跳它自己、幂等、`manual` 不被覆盖和报告；`tests/test_bank_api.py` 测列表不带答案、判分、`attempt_id` 幂等记账、统计各维度、校对、素材穿越和没导入时的 404；`tests/test_bank_grade.py` 用 `FunctionModel` 按「有没有【学生作答】」分别回采分点清单和逐点判定，测采分点生成 / 缓存 / 兜底 / 校对 / 重新生成、`point_score` 的 hit / partial / miss 与半分取整、提示词里必须有的口径关键词（采分点、同义改写、照抄材料、字面相似度）、同义改写命中拿满分与只抄材料每点半分（验证服务端换算）、采分点编号漏 / 重、坐标越界、错误类型、模型看到题干 / 参考答案 / 学生答案 / 图片、图片落盘与 8 MB 上限、vision 关闭 409、同一题 429、超时 503、`viewed_answer` 只存档、文本错题进 `mistakes`、同 `attempt_id` 幂等。真实导入不是测试，数字见"历年真题题库"。
+- 题库（模拟考试）：`tests/test_bank_exams.py` 测四科 fixture 的整卷 / 仿真卷题数与分值、考点加权与年份分散、同题不重复、题库单薄时少给题不编题、组卷可复现、考场生命周期（保存 / 反复改 / 交卷 / 批改 / 成绩）、交卷前所有接口的答案隔离、多选严格判分、超时 `late`、图片作答落盘 / 改文字时保留图片 / 8 MB 上限、`llm_vision` 关闭时批改图片 409、docx 是有效 zip 且含 `word/document.xml`、`?answers=1` 交卷前 409、权限与 404 / 409 / 422。
 - 验证 Tauri 窗口：启动 exe 前设 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`，再用 CDP 驱动页面和截图。
 
 ## 待定事项

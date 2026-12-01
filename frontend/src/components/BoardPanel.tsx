@@ -210,7 +210,7 @@ export function BoardPanel({
   }
 
   return (
-    <section className="board-panel" aria-label="画板">
+    <section className="board-panel" role="dialog" aria-label="画板">
       <header className="board-head">
         <Typography.Text strong>画板</Typography.Text>
         <Segmented

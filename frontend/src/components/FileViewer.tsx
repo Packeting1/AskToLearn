@@ -336,7 +336,7 @@ export function FileViewer({
   const canCrop = kind === "pdf" || kind === "image";
 
   return (
-    <section className="file-reader" aria-label="文件">
+    <section className="file-reader" role="dialog" aria-label="文件">
       <header className="reader-head">
         <FileTextOutlined className="reader-icon" />
         <span className="reader-name" title={file.name}>

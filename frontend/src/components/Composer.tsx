@@ -375,8 +375,17 @@ export function Composer({
       }
       suffix={(_, { components: { SendButton, LoadingButton, SpeechButton } }) => (
         <Flex gap={4}>
-          {capabilities.stt && <SpeechButton disabled={phase === "transcribing"} />}
-          {busy ? <LoadingButton /> : <SendButton disabled={!canSend} />}
+          {capabilities.stt && (
+            <SpeechButton
+              aria-label={phase === "recording" ? "结束录音" : "语音输入"}
+              disabled={phase === "transcribing"}
+            />
+          )}
+          {busy ? (
+            <LoadingButton aria-label="停止生成" />
+          ) : (
+            <SendButton aria-label="发送" disabled={!canSend} />
+          )}
         </Flex>
       )}
       footer={

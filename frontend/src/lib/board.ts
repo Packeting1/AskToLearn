@@ -27,21 +27,17 @@ export interface Stroke {
 export type BoardTool = "pen" | "eraser" | "select";
 
 /** 笔宽按 420px 宽的画布算，跟 iPad 上手写的观感接近。 */
-export const BOARD_REFERENCE_WIDTH = 420;
+const BOARD_REFERENCE_WIDTH = 420;
 /** 画板笔迹颜色固定，导出给模型的图永远是白纸黑字。 */
-export const INK_COLOR = "#1f2328";
+const INK_COLOR = "#1f2328";
 export const PEN_WIDTH = 2.6;
 /** 橡皮擦按「碰到就整笔删掉」处理，容差是归一化坐标下的距离。 */
-export const ERASER_TOLERANCE = 0.02;
+const ERASER_TOLERANCE = 0.02;
 /** 画板开出来的子会话，anchor.messageId 用这个前缀，正文里不会出现气泡。 */
 const BOARD_ANCHOR_PREFIX = "board:";
 
 export function boardAnchorId(conversationId: string): string {
   return `${BOARD_ANCHOR_PREFIX}${conversationId}`;
-}
-
-export function isBoardAnchor(messageId: string): boolean {
-  return messageId.startsWith(BOARD_ANCHOR_PREFIX);
 }
 
 export function clampPoint(point: BoardPoint): BoardPoint {
@@ -91,18 +87,6 @@ export function eraseStrokes(
   tolerance = ERASER_TOLERANCE,
 ): Stroke[] {
   return strokes.filter((stroke) => !strokeHit(stroke, point, tolerance));
-}
-
-export function strokesInRect(strokes: Stroke[], rect: BoardRect): Stroke[] {
-  return strokes.filter((stroke) =>
-    stroke.points.some(
-      (point) =>
-        point.x >= rect.x &&
-        point.x <= rect.x + rect.width &&
-        point.y >= rect.y &&
-        point.y <= rect.y + rect.height,
-    ),
-  );
 }
 
 interface RenderOptions {
@@ -172,13 +156,14 @@ function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob | undefined> {
 }
 
 /**
- * 把画板（或其中一块）导出成 PNG。
+ * 把画板（或其中一块）导出成 PNG；画板是空的时返回 undefined。
  * 白底：深色主题下画布是深色，但发给模型的图必须能看清。
  */
 export async function boardImage(
   strokes: Stroke[],
   { rect, width = 840 }: { rect?: BoardRect; width?: number } = {},
 ): Promise<File | undefined> {
+  if (strokes.length === 0) return undefined;
   const area = rect ?? { x: 0, y: 0, width: 1, height: 1 };
   const pixelWidth = Math.max(160, Math.round(width * area.width));
   const pixelHeight = Math.max(120, Math.round(width * area.height));

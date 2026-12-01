@@ -76,13 +76,19 @@ export function BoardPanel({
     return () => observer.disconnect();
   }, []);
 
-  // 笔迹是归一化坐标，画布按设备像素比放大，字迹才不会糊。
+  // 画布按设备像素比放大，字迹才不会糊。改 width / height 会清空并重新分配画布，
+  // 所以只在尺寸变了的时候改，落笔时的重画不碰它。
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || size.width === 0 || size.height === 0) return;
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.round(size.width * ratio);
     canvas.height = Math.round(size.height * ratio);
+  }, [size]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || size.width === 0 || size.height === 0) return;
     const context = canvas.getContext("2d");
     if (!context) return;
     renderStrokes(context, draft ? [...strokes, draft] : strokes, {

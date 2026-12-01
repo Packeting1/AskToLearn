@@ -15,7 +15,7 @@ import type { RefObject } from "react";
 import type { Capabilities } from "../lib/api";
 import type { ConversationSummary } from "../lib/history";
 import { type AnswerBlock, type ToolCall, answerBlocks, imagesOf, textOf } from "../lib/messages";
-import { type Anchor, splitAtAnchors } from "../lib/paragraphs";
+import { type Anchor, distributeAnchors, splitAtAnchors } from "../lib/paragraphs";
 import { splitQuote } from "../lib/quote";
 import type { SpeakerState } from "../hooks/useSpeaker";
 import { Markdown } from "./Markdown";
@@ -156,7 +156,7 @@ function AnswerPart({
 }: {
   block: AnswerBlock;
   streaming: boolean;
-  /** 这条消息上挂着的子会话。 */
+  /** 挂在这一块正文上的子会话。 */
   anchors: Anchor[];
   sessions: ConversationSummary[];
   onOpenChild: (id: string) => void;
@@ -280,6 +280,13 @@ export function MessageList({
         const anchors = mine.flatMap((child) =>
           child.anchor ? [{ id: child.id, quote: child.anchor.quote }] : [],
         );
+        // 正文被工具、来源隔成几块时，每个气泡只能出现一次。
+        const groups = distributeAnchors(
+          blocks.flatMap((block) => (block.kind === "text" ? [block.text] : [])),
+          anchors,
+        );
+        let nextGroup = 0;
+        const blockAnchors = blocks.map((block) => (block.kind === "text" ? groups[nextGroup++] : []));
 
         return (
           <Bubble
@@ -294,7 +301,7 @@ export function MessageList({
                     key={index}
                     block={block}
                     streaming={streaming}
-                    anchors={anchors}
+                    anchors={blockAnchors[index]}
                     sessions={mine}
                     onOpenChild={onOpenChild}
                   />

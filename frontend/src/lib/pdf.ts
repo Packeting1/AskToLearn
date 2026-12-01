@@ -13,6 +13,9 @@ export function loadPdfjs(): Promise<PdfModule> {
     const worker = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
     module.GlobalWorkerOptions.workerSrc = worker.default;
     return module;
-  })();
+  })().catch((error: unknown) => {
+    loading = undefined; // 失败（比如断网时懒加载不到分块）不缓存，下次打开还能再试
+    throw error;
+  });
   return loading;
 }

@@ -2,7 +2,7 @@
 
 export type FileKind = "pdf" | "word" | "image" | "other";
 
-const WORD_EXTENSIONS = new Set(["doc", "docx", "rtf"]);
+const WORD_EXTENSIONS = new Set(["doc", "docx"]);
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif"]);
 
 function extension(name: string): string {
@@ -26,10 +26,6 @@ export function fileAnchorId(name: string, size: number): string {
   return `file:${name}:${size}`;
 }
 
-export function isFileAnchor(messageId: string): boolean {
-  return messageId.startsWith("file:");
-}
-
 /** 框选的范围，单位是元素显示出来的 CSS 像素，相对元素左上角。 */
 export interface CropRect {
   x: number;
@@ -49,6 +45,8 @@ export async function cropElement(
   if (box.width === 0 || box.height === 0) return undefined;
   const sourceWidth = element instanceof HTMLCanvasElement ? element.width : element.naturalWidth;
   const sourceHeight = element instanceof HTMLCanvasElement ? element.height : element.naturalHeight;
+  // 图片还没解码完时是 0，算出来的比例也是 0，只会裁出 1 像素。
+  if (sourceWidth === 0 || sourceHeight === 0) return undefined;
   const scaleX = sourceWidth / box.width;
   const scaleY = sourceHeight / box.height;
 
@@ -81,6 +79,16 @@ export async function cropElement(
   );
   if (!blob) return undefined;
   return new File([blob], "文件选区.png", { type: "image/png" });
+}
+
+/**
+ * mammoth 不会过滤超链接的地址，`javascript:` 之类的链接点一下就会在应用页面里执行；
+ * 只留 http(s)、mailto 和页内链接。
+ */
+export function stripUnsafeLinks(html: string): string {
+  return html.replace(/ href="([^"]*)"/g, (match, url: string) =>
+    /^(https?:|mailto:|#)/i.test(url) ? match : "",
+  );
 }
 
 /** 一次最多渲染多少页 PDF：太长的文档先看前面这些，免得卡住整个窗口。 */

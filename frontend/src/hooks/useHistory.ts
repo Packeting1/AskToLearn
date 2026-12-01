@@ -102,15 +102,19 @@ export function useHistory() {
       messages: UIMessage[],
       meta: { parentId: string; anchor: ChildAnchor; contextCount: number },
     ) => {
-      await store.save({
-        id,
-        updatedAt: Date.now(),
-        title: "顺便一提",
-        parentId: meta.parentId,
-        anchor: meta.anchor,
-        contextCount: meta.contextCount,
-        messages,
-      });
+      try {
+        await store.save({
+          id,
+          updatedAt: Date.now(),
+          title: "顺便一提",
+          parentId: meta.parentId,
+          anchor: meta.anchor,
+          contextCount: meta.contextCount,
+          messages,
+        });
+      } catch {
+        // 同上：写不进去就算了，不要冒成未处理的错误。
+      }
     },
     [store],
   );

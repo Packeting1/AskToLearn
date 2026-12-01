@@ -217,6 +217,11 @@ body {
   transition: padding-right 160ms ease;
 }
 
+/* 窗口够宽时给浮在右边的画板让位（画板宽 380 + 右边距 12），免得盖住输入框。 */
+.main.board-docked {
+  padding-right: calc(392px + var(--safe-right));
+}
+
 /* 顶栏是浮在对话上面的一层玻璃：对话从它下面滚过，隐约透出来。 */
 .topbar {
   position: absolute;

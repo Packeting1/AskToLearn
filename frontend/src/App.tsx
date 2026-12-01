@@ -112,8 +112,9 @@ function Workspace({
     strokes: [],
   }));
   const boardStrokes = boardState.id === session.id ? boardState.strokes : [];
-  /** 正在阅读的文件（PDF / Word / 图片）。 */
-  const [readerFile, setReaderFile] = useState<File>();
+  /** 正在阅读的文件（PDF / Word / 图片）。key 每打开一次加一：同名同大小的两个文件也要当成两份。 */
+  const [reader, setReader] = useState<{ file: File; key: number }>();
+  const readerFile = reader?.file;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const fileButtonRef = useRef<HTMLButtonElement>(null);
   const boardButtonRef = useRef<HTMLButtonElement>(null);
@@ -137,7 +138,7 @@ function Workspace({
     if (!overlayOpen || modalOpen) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
-      setReaderFile(undefined);
+      setReader(undefined);
       setBoardOpen(false);
     };
     window.addEventListener("keydown", onKey);
@@ -220,18 +221,18 @@ function Workspace({
   }
 
   /**
-   * 选中回答里的一段话，开一个子会话草稿：带上主会话到这一刻为止的全部消息当上下文，
-   * 之后主会话怎么聊都不再进这个子会话。提问之前不落库，也就不会在主会话里留气泡。
+   * 开一份子会话草稿：带上主会话到这一刻为止的全部消息当上下文，之后主会话怎么聊都不再进这个子会话。
+   * 提问之前不落库，也就不会在主会话里留气泡。
    */
-  function quoteInChild(quote: string, messageId: string) {
+  function draftChild(messageId: string, extra: { quote?: string; files?: File[] } = {}) {
     setChildExpanded(false);
     setActiveChild({
       id: newConversationId(),
       messages: session.messages,
       contextCount: session.messages.length,
-      quote,
       parentId: session.id,
       messageId,
+      ...extra,
     });
   }
 
@@ -266,53 +267,20 @@ function Workspace({
   /** 画板里框选的那块开子会话：图片先进输入框，提问之后才建记录。 */
   function askFromBoard(file: File) {
     setBoardOpen(false);
-    setChildExpanded(false);
-    setActiveChild({
-      id: newConversationId(),
-      messages: session.messages,
-      contextCount: session.messages.length,
-      parentId: session.id,
-      messageId: boardAnchorId(session.id),
-      files: [file],
-    });
+    draftChild(boardAnchorId(session.id), { files: [file] });
   }
 
-  /** 文件里选中的文字开子会话：锚点用文件名 + 大小，重开同一份文件还能找回这些子会话。 */
-  function askFileText(text: string) {
+  /** 文件里选中的文字、框选的一块（扫描页、图片）开子会话；锚点用文件名 + 大小，重开同一份文件还能找回。 */
+  function askFromFile(extra: { quote?: string; files?: File[] }) {
     if (!readerFile) return;
-    const anchor = fileAnchorId(readerFile.name, readerFile.size);
-    setReaderFile(undefined);
-    setChildExpanded(false);
-    setActiveChild({
-      id: newConversationId(),
-      messages: session.messages,
-      contextCount: session.messages.length,
-      quote: text,
-      parentId: session.id,
-      messageId: anchor,
-    });
-  }
-
-  /** 文件里框选的一块（扫描页、图片）开子会话：图片先进输入框。 */
-  function askFileImage(cropped: File) {
-    if (!readerFile) return;
-    const anchor = fileAnchorId(readerFile.name, readerFile.size);
-    setReaderFile(undefined);
-    setChildExpanded(false);
-    setActiveChild({
-      id: newConversationId(),
-      messages: session.messages,
-      contextCount: session.messages.length,
-      parentId: session.id,
-      messageId: anchor,
-      files: [cropped],
-    });
+    setReader(undefined);
+    draftChild(fileAnchorId(readerFile.name, readerFile.size), extra);
   }
 
   /** 打开文件时收起画板：两块浮层同时出现会挡住内容。 */
   function openReader(picked: File) {
     setBoardOpen(false);
-    setReaderFile(picked);
+    setReader((current) => ({ file: picked, key: (current?.key ?? 0) + 1 }));
   }
 
   /** 清空画板：笔迹删掉，用这块画板开的子会话也一起删。 */
@@ -330,21 +298,22 @@ function Workspace({
     );
   }, [boardStore, history, refreshChildren, session.id]);
 
-  function startNew() {
-    setSession({ id: newConversationId(), messages: [] });
+  /** 换会话前把抽屉、子会话、画板、阅读器都收起来。 */
+  function resetViews() {
     setDrawerOpen(false);
     setActiveChild(undefined);
     setChildExpanded(false);
     setBoardOpen(false);
-    setReaderFile(undefined);
+    setReader(undefined);
+  }
+
+  function startNew() {
+    setSession({ id: newConversationId(), messages: [] });
+    resetViews();
   }
 
   async function openConversation(id: string) {
-    setDrawerOpen(false);
-    setActiveChild(undefined);
-    setChildExpanded(false);
-    setBoardOpen(false);
-    setReaderFile(undefined);
+    resetViews();
     if (id === session.id) return;
     const stored = await history.load(id);
     if (stored) setSession({ id: stored.id, messages: stored.messages });
@@ -435,7 +404,7 @@ function Workspace({
       )}
 
       {/* 画板浮在右边，窗口够宽时给主区域留出位置，免得盖住输入框。 */}
-      <main className="main" style={{ paddingRight: boardOpen && dockBoard ? 392 : 0 }}>
+      <main className={boardOpen && dockBoard ? "main board-docked" : "main"}>
         <header className={wide ? "topbar" : "topbar topbar-compact"}>
           {!wide && (
             <Button
@@ -462,7 +431,7 @@ function Workspace({
             aria-label="画板"
             aria-pressed={boardOpen}
             onClick={() => {
-              setReaderFile(undefined);
+              setReader(undefined);
               setBoardOpen((open) => !open);
             }}
           >
@@ -486,7 +455,7 @@ function Workspace({
           }
           childSessions={childSessions}
           onOpenChild={(id) => void openChild(id)}
-          onQuoteChild={(quote, messageId) => quoteInChild(quote, messageId)}
+          onQuoteChild={(quote, messageId) => draftChild(messageId, { quote })}
           onQuoteBoard={() => boardImage(boardStrokes, { width: 840 })}
           onPersist={persist}
         />
@@ -504,15 +473,15 @@ function Workspace({
         />
       )}
 
-      {readerFile && (
+      {reader && (
         <FileViewer
-          key={`${readerFile.name}:${readerFile.size}`}
-          file={readerFile}
+          key={reader.key}
+          file={reader.file}
           sessions={fileSessions}
           onOpenChild={(id) => void openChild(id)}
-          onQuoteText={askFileText}
-          onQuoteImage={askFileImage}
-          onClose={() => setReaderFile(undefined)}
+          onQuoteText={(text) => askFromFile({ quote: text })}
+          onQuoteImage={(cropped) => askFromFile({ files: [cropped] })}
+          onClose={() => setReader(undefined)}
         />
       )}
 

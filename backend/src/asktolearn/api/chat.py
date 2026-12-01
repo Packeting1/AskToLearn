@@ -1,7 +1,8 @@
 """聊天接口：用 Vercel AI Data Stream 协议把回答流式推给前端的 `useChat`。"""
 
+import json
 import uuid
-from typing import Annotated
+from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import ValidationError
@@ -11,7 +12,7 @@ from pydantic_ai.ui.vercel_ai.request_types import FileUIPart, RequestData
 from asktolearn.agents.tutor import build_model_settings
 from asktolearn.api.auth import require_access_token
 from asktolearn.api.deps import get_services
-from asktolearn.config import Settings
+from asktolearn.config import THINKING_LEVELS, Settings, ThinkingLevel
 from asktolearn.runtime import Services
 
 # 必须和前端安装的 `ai` 包主版本一致。
@@ -45,6 +46,24 @@ def _check_request(body: bytes, settings: Settings) -> RequestData:
     return run_input
 
 
+def _thinking(body: bytes, settings: Settings) -> ThinkingLevel | None:
+    """请求体可以带 `thinking`，让前端为这一次提问选思考强度；不带就用配置里的默认值。"""
+    try:
+        payload: object = json.loads(body)
+    except ValueError:
+        return None  # 不是 JSON，交给 build_run_input 报格式错误
+    if not isinstance(payload, dict):
+        return None
+    value = cast("dict[str, object]", payload).get("thinking")
+    if value is None:
+        return None
+    if value not in THINKING_LEVELS:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"不认识的思考强度：{value}")
+    if settings.llm_provider != "deepseek":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "当前配置的模型不能调整思考强度")
+    return value
+
+
 def _session_id(chat_id: str) -> str:
     # 同一个对话得到同一个值；对话 id 由客户端提供，不原样转给第三方网关。
     return str(uuid.uuid5(uuid.NAMESPACE_URL, chat_id))
@@ -54,13 +73,15 @@ def _session_id(chat_id: str) -> str:
 async def chat(request: Request, services: Annotated[Services, Depends(get_services)]) -> Response:
     settings = services.settings
     _check_content_length(request, settings)
-    run_input = _check_request(await request.body(), settings)
+    body = await request.body()
+    run_input = _check_request(body, settings)
+    thinking = _thinking(body, settings)
     response = await VercelAIAdapter.dispatch_request(
         request,
         agent=services.tutor_agent,
         sdk_version=AI_SDK_VERSION,
         allowed_file_url_schemes=frozenset(),
-        model_settings=build_model_settings(settings, _session_id(run_input.id)),
+        model_settings=build_model_settings(settings, _session_id(run_input.id), thinking),
     )
     # nginx 默认缓冲上游响应，不加这个头，流式回答会攒到缓冲区满或结束才一起到达。
     response.headers["X-Accel-Buffering"] = "no"

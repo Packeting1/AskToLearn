@@ -5,7 +5,7 @@
 ## 当前状态
 
 - 路线：先做 **Windows 桌面端**，之后做 **iPad 端**。iPad 端在桌面端稳定前不开始，但设计上必须为它留好接口（见"iPad 约束"）。
-- 已完成：后端和前端脚手架；文字提问 → 流式回答（含 markstream-react 的 Markdown、代码块和 LaTeX 公式渲染）的完整链路；后端访问令牌；前端可配置后端地址；图片提问（选择 / 粘贴，客户端压缩）；语音输入（录音 → 后端 `/stt` → 填入输入框）；回答朗读（边生成边分句合成，`/tts` 流式返回 WAV 分块）；联网搜索和网页抓取（配置页里开关，回答下面显示来源）；`/capabilities` 让前端只显示后端已配置的功能；后端配置页 `/admin`（在浏览器里改配置、测试连通性，保存即热更新）。
+- 已完成：后端和前端脚手架；文字提问 → 流式回答（含 markstream-react 的 Markdown、代码块和 LaTeX 公式渲染）的完整链路；后端访问令牌；前端可配置后端地址；图片提问（选择 / 粘贴，客户端压缩）；语音输入（录音 → 后端 `/stt` → 填入输入框）；回答朗读（边生成边分句合成，`/tts` 流式返回 WAV 分块）；联网搜索和网页抓取（配置页里开关，回答下面显示来源）；输入框里按条调整思考强度（`/chat` 请求体带 `thinking`，只有 deepseek 方言支持）；`/capabilities` 让前端只显示后端已配置的功能；后端配置页 `/admin`（在浏览器里改配置、测试连通性，保存即热更新）。
 - 已完成（界面）：用 antd 6 + `@ant-design/x` 2 重做前端——会话侧栏与历史会话（存本机 IndexedDB，设置和新对话入口都在侧栏里）、设置页左侧分类导航、思考过程可展开查看（设置里可关）、代码块高亮、Mermaid 图表、选中文字引用提问、浅色/深色（默认跟随系统）；朗读边生成边读，公式转成中文念，播放速度可调（变速不变调）。
 - 未完成：SQLite 存储、Harness 的 Memory 与 Compaction、sidecar 打包（目前桌面端需要手动先启动后端）、令牌的安全存储（目前存在前端 localStorage）。
 - 已决定：LLM 用 OpenCode Go（用户订阅）上的 DeepSeek V4.1 Flash，**思考不关闭**；厂商和模型只在后端配置；iPad 端只填后端地址；STT / TTS 用远程部署的 OpenAI 兼容服务（mlx-audio，地址在部署时用环境变量或配置页填，形如 `http://<语音服务器>:<端口>/v1`）：STT 是 `mlx-community/Qwen3-ASR-1.7B-8bit`，TTS 是 `mlx-community/fish-audio-drama-3-4bit`（用参考音频克隆音色）。
@@ -32,10 +32,10 @@
    │  文字 + 图片(data URI) / 录音(16 kHz WAV)   ▲  流式文本 (Vercel AI Data Stream) / TTS 音频
    ▼                                              │
 FastAPI 后端
-   ├─ /chat          → pydantic-ai Agent（流式输出，支持图片）→ 配置的 LLM
+   ├─ /chat          → pydantic-ai Agent（流式输出，支持图片；请求体可带 thinking 覆盖这一条的思考强度）→ 配置的 LLM
    ├─ /stt           → 转发到 OpenAI 兼容的 /audio/transcriptions（如 mlx-audio + Qwen3-ASR）
    ├─ /tts           → 转发到 OpenAI 兼容的 /audio/speech（如 mlx-audio + Qwen3-TTS），流式透传音频
-   ├─ /capabilities  → {vision, stt, tts}，前端据此显示或隐藏按钮
+   ├─ /capabilities  → {vision, stt, tts, thinking}，前端据此显示或隐藏按钮
    ├─ /admin         → 配置页（静态页面）+ /admin/api（读、保存、测试配置），保存后热更新，不重启
    └─ 存储           → SQLite（计划）
 ```
@@ -152,7 +152,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 当前用的模型：OpenCode Go 上的 `deepseek-v4.1-flash`（`https://opencode.ai/inference/go/openai/v1`，支持图片，默认开启思考，思考强度只有 low / high / max，**没有关闭选项**）。配置页里有"OpenCode Go"预设；也可用 `https://opencode.ai/inference/openai/v1`（Zen，按量付费）。方法见 `backend/.env.example`。
   - DeepSeek 系列要设 `ASKTOLEARN_LLM_PROVIDER=deepseek`：用 `DeepSeekProvider`，才有正确的思考字段（`reasoning_content`）和 `reasoning_effort`。默认的 `openai` 方言会静默忽略 `thinking` 设置，所以 `ASKTOLEARN_LLM_THINKING` 在其他方言下直接报配置错误。`deepseek` 方言没有 API Key 时（也没有环境变量 `DEEPSEEK_API_KEY`）构造 provider 就会失败，所以配置页里不能先保存方言再补密钥，要一起保存。
   - OpenCode Go 面向编程助手，要求客户端带**自己的 User-Agent**（不能是通用 SDK 名），并要求每个对话带稳定的 `x-opencode-session`。对应配置 `ASKTOLEARN_LLM_USER_AGENT`（如 `AskToLearn/0.1`）和 `ASKTOLEARN_LLM_SESSION_HEADER`（`x-opencode-session`）：会话头的值由 `/chat` 请求里的对话 `id` 经 UUIDv5 得到，同一对话稳定，不把原始 id 发给网关。Go 还要求工作区隐私设置里 Regions 选 Global。免费的 `*-free` 模型只能在 OpenCode 里用，别的客户端收到 403。**已对真实的 Go 网关实测**（2026-12-01，通过已部署的后端，`llm_thinking` 留空即用服务商默认）：带 UA 和会话头的请求被接受，思考默认开启（有 reasoning 事件），文字和图片提问都能回答；一道简短题总耗时约 14 秒，约一半在思考。显式设置 `reasoning_effort` 没测过。Go 是否把本应用的流量当作允许的用途，要用户自己确认。
-  - 请求头在 `build_model_settings(settings, session_id)` 里一次算全：运行时传入的 `model_settings` 会整体替换 Agent 上的同名项（浅合并），分开传会丢掉 User-Agent。
+  - 请求头在 `build_model_settings(settings, session_id, thinking)` 里一次算全：运行时传入的 `model_settings` 会整体替换 Agent 上的同名项（浅合并），分开传会丢掉 User-Agent。
   - 思考内容会作为 `reasoning` 片段流到前端，用 x 的 `Think` 显示（`components/Thinking.tsx`：思考时展开，结束自动收起；设置里可以整个关掉）；多轮对话时 pydantic-ai 会把它按 `reasoning_content` 字段原样带回模型。关掉显示、或思考内容还没到时，助手消息只显示"思考中…"。
 - 联网工具（`agents/web.py`）：配置页的"联网工具"决定是否给模型 `WebSearch`（`web_search`：关闭 / `duckduckgo` / `tavily`，Tavily 要 `web_search_api_key`）和 `WebFetch`（`web_fetch`）。用的是 pydantic-ai 的内置能力：模型自己支持联网就用模型的，否则退回这里的本地工具；当前 OpenAI 兼容的 `OpenAIChatModel`（包括 OpenCode Go）不支持，走本地工具。本地工具包了一层，把结果里的网址作为 `ToolReturn(metadata=[SourceUrlChunk])`，经适配器变成 `source-url` 片段到前端，在回答下面显示"参考了 N 个网页"（`Sources`）；这些元数据不会发给模型。`tutor.py` 在启用联网时追加 `WEB_INSTRUCTIONS`（需要最新信息才查，回答里写明来源）。依赖是 `pydantic-ai-slim` 的 `duckduckgo`、`tavily`、`web-fetch` extras。多轮对话时前端会把 `tool-*` 和 `source-url` 片段原样带回，适配器接受并忽略（已有测试）。网页抓取在后端发请求，带 SSRF 防护，别绕开。
 - Agent 定义放在 `agents/`，一个文件一个职责。依赖（数据库、用户上下文）通过 `deps` 注入，不用全局变量。
@@ -194,7 +194,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 公式朗读靠 `lib/mathSpeech.ts` 的 `texToSpeech`：分式读作"b 分之 a"、偏导分式读作"f 对 x 的偏导"、上下标读"的平方/下标 0"、求和积分带上范围、希腊字母和比较符号换成中文；认不出的命令丢掉。TTS 模型没有读 LaTeX 的能力，改提示词也不如就地转写可靠。
 - 后端能力（`/capabilities`）在连上后取一次，之后每次窗口重新获得焦点再取一次：在后端配置页改了开关，切回应用就能看到。健康检查（`checkHealth`）有 5 秒超时；换后端地址后，上一个地址的连接状态不沿用。
 - 引用提问：在消息区选中文字后，右下角浮出"引用提问"（`hooks/useSelectionQuote.ts` + `lib/selection.ts`）。摘录时把 KaTeX 的排版结果换回 TeX 原文（读 `annotation[encoding="application/x-tex"]`，行内 `$...$`、独立 `$$...$$`），段落之间空一行、列表写成 `- `、表格用制表符。引用以 `> ...` 引用块 + 空行 + 问题拼成一条提问（`lib/quote.ts`），用户消息气泡再把两者拆开显示。
-- 输入框（`components/Composer.tsx`）图片还在压缩时不能发送（否则这张图会漏在这条消息外面）；申请麦克风权限期间再点录音不会再开一个录音，等授权时组件卸载的话录音立刻取消。输入框只用 `Sender` 的官方槽位，不自己画控件：引用放 `Sender.Header`；图片放另一个 `Sender.Header`，里面是 `Attachments`（`forceRender`，收起时文件选择框也要在）。`Attachments` 的 `beforeUpload` 里自己压缩图片并返回 `Upload.LIST_IGNORE`，列表状态由 `Composer` 持有（`items`、`onRemove`）；整批文件只在第一个文件那次回调里处理；左侧图片按钮靠 `Attachments` 的 ref `select()` 打开选择框。录音用 `allowSpeech` 的受控模式（`recording` 来自 `Composer` 的录音状态，点按钮时回调 `onRecordingChange`），发送按钮在自定义 `suffix` 里用 `components.SendButton` 的 `disabled` 控制（有文字、引用或图片才可点），所以不用再往输入框塞占位空格。`Sender.Header` 的标题栏自带关闭按钮，关闭引用或清空图片都走它的 `onOpenChange`。
+- 输入框（`components/Composer.tsx`）图片还在压缩时不能发送（否则这张图会漏在这条消息外面）；申请麦克风权限期间再点录音不会再开一个录音，等授权时组件卸载的话录音立刻取消。输入框只用 `Sender` 的官方槽位，不自己画控件：引用放 `Sender.Header`；图片放另一个 `Sender.Header`，里面是 `Attachments`（`forceRender`，收起时文件选择框也要在）。`Attachments` 的 `beforeUpload` 里自己压缩图片并返回 `Upload.LIST_IGNORE`，列表状态由 `Composer` 持有（`items`、`onRemove`）；整批文件只在第一个文件那次回调里处理；左侧图片按钮靠 `Attachments` 的 ref `select()` 打开选择框。录音用 `allowSpeech` 的受控模式（`recording` 来自 `Composer` 的录音状态，点按钮时回调 `onRecordingChange`），发送按钮在自定义 `suffix` 里用 `components.SendButton` 的 `disabled` 控制（有文字、引用或图片才可点），所以不用再往输入框塞占位空格。`Sender.Header` 的标题栏自带关闭按钮，关闭引用或清空图片都走它的 `onOpenChange`。思考强度也放在 `Sender.Header` 里（左侧 `prefix` 的灯泡按钮负责打开，标题栏本身不可点），选项是默认 / 关闭 / 低 / 高 / 最高，只在 `/capabilities` 的 `thinking` 为真（`llm_provider=deepseek`）时出现；选中后写进偏好 `prefs.thinking`，发送时作为请求体的 `thinking` 带给后端，选"默认"就不带这个字段、用后端配置的值。
 - 回答里的链接和"参考了 N 个网页"的来源都是普通 `<a target="_blank">`。桌面窗口（Tauri）不处理它，`App` 里的 `openLinksExternally()`（`lib/links.ts`）统一拦下 http(s) 链接，用 `@tauri-apps/plugin-opener` 交给系统浏览器；浏览器里不拦。Rust 端要注册 `tauri-plugin-opener`，权限在 `capabilities/default.json` 的 `opener:default`。
 - `ChatView` 里贴底滚动用 `stickRef`：用户往上翻看时不强制滚到底。改动消息列表时保留这个行为。
 
@@ -202,6 +202,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 
 - 配置来源有两层：环境变量 / `backend/.env` 是基线；配置页保存时把**可编辑项整份**写入 `ASKTOLEARN_CONFIG_FILE`（默认启动目录下的 `data/config.json`，和 `.env` 一样相对启动目录），启动时叠加在基线上。保存过一次后，这些项以配置文件为准；想回到 `.env`，删掉该文件。
 - 可编辑项见 `runtime.py` 的 `VALUE_FIELDS` 和 `SECRET_FIELDS`：LLM（接口类型、模型、地址、密钥、思考强度、User-Agent、会话头、是否支持图片）、STT、TTS（含声音克隆的 `ref_audio` / `ref_text`）、联网工具（搜索引擎及其密钥、是否允许抓取网页）。监听地址、端口、访问令牌、跨域来源、体积上限**只能用环境变量**：运行中改它们可能把自己锁在外面或暴露服务。
+- 思考强度（`llm_thinking`）只是默认值：前端可以为每条消息另选一次，值随 `/chat` 请求体的 `thinking` 发来，`chat.py` 校验后交给 `build_model_settings`，比配置里的默认值优先。其他方言收到这个字段返回 400（不让前端以为已经生效），不认识的值返回 422。
 - 保存流程：先在候选设置上完整校验并构建 `Services`（失败返回 422，配置文件和运行中的服务都不变），再原子写文件（临时文件 + 替换，尽量 0600），最后整体替换 `app.state.services`。请求读取服务的地方都通过 `api/deps.py` 的 `get_services`，不要缓存 `app.state` 里的对象。进行中的请求继续用旧对象。
 - 密钥只写不读：`GET /admin/api/config` 只返回"是否已设置"。保存时密钥省略 = 保持，空字符串 = 清除，其他 = 替换。配置文件里是明文，所以 `backend/data/` 在 `.gitignore` 里。
 - "测试"按钮（`POST /admin/api/test/{llm,stt,tts,web}`）用页面上**还没保存**的值试一次，且只采用被测服务的那一组设置，不改变运行中的配置。LLM 测试会报告是否收到思考内容；STT 用一秒静音；TTS 先合成一份完整音频在页面里试听，再走一遍朗读实际用的流式接口、确认返回的是 WAV；联网用配置的搜索引擎真搜一次；失败时都带上服务端返回的原因（如"参考音频不存在"）。

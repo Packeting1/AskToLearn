@@ -167,6 +167,8 @@ export function SettingsModal({
             onSave(
               { baseUrl: values.baseUrl, token: values.token },
               {
+                // 表单里没有的偏好（如思考强度）保持原样。
+                ...preferences,
                 autoRead: values.autoRead,
                 theme: values.theme,
                 fontSize: values.fontSize,

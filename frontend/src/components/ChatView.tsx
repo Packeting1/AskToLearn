@@ -7,10 +7,10 @@ import { useEffect, useRef, useState } from "react";
 import { useSelectionQuote } from "../hooks/useSelectionQuote";
 import { useSpeaker } from "../hooks/useSpeaker";
 import type { Capabilities } from "../lib/api";
-import { transport } from "../lib/chat";
+import { thinkingOptions, transport } from "../lib/chat";
 import { describeError } from "../lib/errors";
 import { textOf } from "../lib/messages";
-import type { SendShortcut } from "../lib/prefs";
+import type { SendShortcut, ThinkingLevel } from "../lib/prefs";
 import { Composer } from "./Composer";
 import { MessageList } from "./MessageList";
 
@@ -25,6 +25,9 @@ interface ChatViewProps {
   speechRate: number;
   sendShortcut: SendShortcut;
   showThinking: boolean;
+  /** 提问时想要的思考强度，改动记在偏好里，下次启动还在。 */
+  thinking: ThinkingLevel;
+  onThinking: (level: ThinkingLevel) => void;
   onPersist: (id: string, messages: UIMessage[]) => void;
 }
 
@@ -36,6 +39,8 @@ export function ChatView({
   speechRate,
   sendShortcut,
   showThinking,
+  thinking,
+  onThinking,
   onPersist,
 }: ChatViewProps) {
   // 每次换会话都重新挂载（key 是会话 id），所以 id 和初始消息只在挂载时读取一次；
@@ -179,9 +184,10 @@ export function ChatView({
     interruptSpeech();
     // 自动朗读时没有用户手势可用，所以趁点击发送（或点建议词）的这一刻解锁播放器，iPad 的 Safari 才不会拦。
     if (autoRead && capabilities.tts) prime();
-    if (images.length === 0) void sendMessage({ text });
-    else if (text) void sendMessage({ text, files: images });
-    else void sendMessage({ files: images });
+    const options = thinkingOptions(thinking, capabilities.thinking);
+    if (images.length === 0) void sendMessage({ text }, options);
+    else if (text) void sendMessage({ text, files: images }, options);
+    else void sendMessage({ files: images }, options);
   }
 
   function takeQuote(text: string) {
@@ -244,6 +250,8 @@ export function ChatView({
             capabilities={capabilities}
             quote={quote}
             sendShortcut={sendShortcut}
+            thinking={thinking}
+            onThinkingChange={onThinking}
             onQuoteChange={setQuote}
             onSend={send}
             onStop={() => void stop()}

@@ -12,6 +12,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # 仅用于离线开发 UI：不访问任何模型，返回固定文本。
 OFFLINE_MODEL = "test"
 
+# 思考强度：越深越准，但出第一个字越慢。"off" 表示关闭思考。
+ThinkingLevel = Literal["off", "low", "high", "max"]
+THINKING_LEVELS: tuple[ThinkingLevel, ...] = ("off", "low", "high", "max")
+
 # Tauri WebView 在各平台上的页面来源，加上 `pnpm tauri dev` 使用的 Vite 地址。
 _TAURI_ORIGINS = [
     "http://tauri.localhost",
@@ -52,7 +56,7 @@ class Settings(BaseSettings):
     # llm_base_url 不设置时，"deepseek" 连接 DeepSeek 官方接口。
     llm_provider: Literal["openai", "deepseek"] = "openai"
     # 思考强度。不设置时使用模型默认值（DeepSeek V4 默认开启思考）。
-    llm_thinking: Literal["off", "low", "high", "max"] | None = None
+    llm_thinking: ThinkingLevel | None = None
     # 部分网关只放行带自己标识的客户端，例如 OpenCode Go 要求自定义 User-Agent，
     # 并要求每个对话带一个稳定的 x-opencode-session。
     # 不设置则使用 SDK 默认的 User-Agent，不发送会话头。

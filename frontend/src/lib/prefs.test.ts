@@ -30,9 +30,26 @@ describe("preferences", () => {
       sendShortcut: "ctrl",
       speechRate: 1.25,
       showThinking: false,
+      thinking: "max",
     });
     expect(loadPreferences(storage)).toEqual(saved);
     expect(saved.speechRate).toBe(1.25);
+    expect(loadPreferences(storage).thinking).toBe("max");
+  });
+
+  it("思考强度只接受认识的档位，其余按默认处理", () => {
+    const storage = memoryStorage();
+    for (const level of ["off", "low", "high", "max"] as const) {
+      expect(savePreferences(storage, { ...DEFAULT_PREFERENCES, thinking: level }).thinking).toBe(
+        level,
+      );
+    }
+    expect(savePreferences(storage, { ...DEFAULT_PREFERENCES, thinking: "default" }).thinking).toBe(
+      "default",
+    );
+    expect(loadPreferences(memoryStorage('{"thinking":"extreme"}')).thinking).toBe("default");
+    expect(loadPreferences(memoryStorage('{"thinking":3}')).thinking).toBe("default");
+    expect(DEFAULT_PREFERENCES.thinking).toBe("default");
   });
 
   it("旧版本只存了自动朗读时，其余项补默认值", () => {

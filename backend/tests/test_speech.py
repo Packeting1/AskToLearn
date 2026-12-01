@@ -67,10 +67,20 @@ def _settings(**overrides: object) -> Settings:
 
 def test_capabilities_reflect_configuration() -> None:
     plain = TestClient(create_app(_settings()))
-    assert plain.get("/capabilities").json() == {"vision": True, "stt": False, "tts": False}
+    assert plain.get("/capabilities").json() == {
+        "vision": True,
+        "stt": False,
+        "tts": False,
+        "thinking": False,
+    }
 
     full = TestClient(create_app(_settings(llm_vision=False), stt=FakeSTT(), tts=FakeTTS()))
-    assert full.get("/capabilities").json() == {"vision": False, "stt": True, "tts": True}
+    assert full.get("/capabilities").json() == {
+        "vision": False,
+        "stt": True,
+        "tts": True,
+        "thinking": False,
+    }
 
 
 def test_capabilities_and_speech_require_token() -> None:

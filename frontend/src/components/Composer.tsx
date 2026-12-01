@@ -1,13 +1,18 @@
-import { PictureOutlined } from "@ant-design/icons";
+import { BulbOutlined, PictureOutlined } from "@ant-design/icons";
 import { Attachments, type AttachmentsProps, Sender } from "@ant-design/x";
-import { Button, Flex, type GetRef, Tooltip, Typography, Upload } from "antd";
+import { Button, Flex, type GetRef, Segmented, Tooltip, Typography, Upload } from "antd";
 import type { FileUIPart } from "ai";
 import { useEffect, useRef, useState } from "react";
 
 import { type Capabilities, transcribe } from "../lib/api";
 import { describeError, describeMicError } from "../lib/errors";
 import { MAX_IMAGES, prepareImage } from "../lib/images";
-import type { SendShortcut } from "../lib/prefs";
+import {
+  type SendShortcut,
+  THINKING_OPTIONS,
+  type ThinkingLevel,
+  thinkingLabel,
+} from "../lib/prefs";
 import { outgoingMessage } from "../lib/quote";
 import { type Recorder, startRecording } from "../lib/recorder";
 import { recordingToWav } from "../lib/wav";
@@ -22,6 +27,8 @@ interface ComposerProps {
   capabilities: Capabilities;
   quote?: string;
   sendShortcut: SendShortcut;
+  thinking: ThinkingLevel;
+  onThinkingChange: (level: ThinkingLevel) => void;
   onQuoteChange: (quote: string | undefined) => void;
   onSend: (text: string, images: FileUIPart[]) => void;
   onStop: () => void;
@@ -60,6 +67,8 @@ export function Composer({
   capabilities,
   quote,
   sendShortcut,
+  thinking,
+  onThinkingChange,
   onQuoteChange,
   onSend,
   onStop,
@@ -70,6 +79,7 @@ export function Composer({
   const [phase, setPhase] = useState<RecordingPhase>("idle");
   const [seconds, setSeconds] = useState(0);
   const [notice, setNotice] = useState<string>();
+  const [thinkingOpen, setThinkingOpen] = useState(false);
   /** 还在压缩的图片数；压缩完才能发送，否则这张图会漏在这条消息外面。 */
   const [preparing, setPreparing] = useState(0);
   const recorderRef = useRef<Recorder | null>(null);
@@ -229,6 +239,23 @@ export function Composer({
               {quote}
             </Typography.Paragraph>
           </Sender.Header>
+          {capabilities.thinking && (
+            <Sender.Header
+              title={`深度思考：${thinkingLabel(thinking)}`}
+              open={thinkingOpen}
+              onOpenChange={setThinkingOpen}
+            >
+              <Segmented
+                block
+                value={thinking}
+                options={THINKING_OPTIONS}
+                onChange={(value) => {
+                  onThinkingChange(value as ThinkingLevel);
+                  setThinkingOpen(false);
+                }}
+              />
+            </Sender.Header>
+          )}
           {capabilities.vision && (
             <Sender.Header
               title={`图片 ${images.length}/${MAX_IMAGES}`}
@@ -261,16 +288,36 @@ export function Composer({
         </>
       }
       prefix={
-        capabilities.vision && (
-          <Tooltip title={images.length >= MAX_IMAGES ? `最多 ${MAX_IMAGES} 张图片` : "添加图片"}>
-            <Button
-              type="text"
-              aria-label="添加图片"
-              icon={<PictureOutlined />}
-              disabled={toolsBusy || images.length >= MAX_IMAGES}
-              onClick={() => attachmentsRef.current?.select({ accept: "image/*", multiple: true })}
-            />
-          </Tooltip>
+        (capabilities.thinking || capabilities.vision) && (
+          <Flex align="center" gap={4}>
+            {capabilities.thinking && (
+              <Tooltip title="下一次提问的思考强度，越深越准，出第一个字也越慢">
+                <Button
+                  type="text"
+                  aria-label="思考强度"
+                  icon={<BulbOutlined />}
+                  onClick={() => setThinkingOpen((open) => !open)}
+                >
+                  {thinkingLabel(thinking)}
+                </Button>
+              </Tooltip>
+            )}
+            {capabilities.vision && (
+              <Tooltip
+                title={images.length >= MAX_IMAGES ? `最多 ${MAX_IMAGES} 张图片` : "添加图片"}
+              >
+                <Button
+                  type="text"
+                  aria-label="添加图片"
+                  icon={<PictureOutlined />}
+                  disabled={toolsBusy || images.length >= MAX_IMAGES}
+                  onClick={() =>
+                    attachmentsRef.current?.select({ accept: "image/*", multiple: true })
+                  }
+                />
+              </Tooltip>
+            )}
+          </Flex>
         )
       }
       allowSpeech={

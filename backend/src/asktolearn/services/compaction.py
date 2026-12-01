@@ -1,0 +1,253 @@
+"""长对话压缩（Compaction）：把较早的轮次换成一段"前情提要"，避免超出模型上下文。
+
+前端每轮都把整段对话（含图片）一起发到 `/chat`，后端不保存历史，所以只能在这里压缩：
+把要丢弃的前半段交给模型总结成一段摘要，替换成一条消息，最近几轮原样保留。
+压缩失败（模型报错、超时）一律退化成"不压缩"，`/chat` 不能因此失败。
+"""
+
+import asyncio
+import hashlib
+import logging
+from collections import OrderedDict
+from collections.abc import Sequence
+
+from pydantic_ai import Agent, ModelSettings
+from pydantic_ai.models import Model
+from pydantic_ai.ui.vercel_ai.request_types import (
+    FileUIPart,
+    ReasoningUIPart,
+    TextUIPart,
+    UIMessage,
+)
+
+from asktolearn.config import Settings
+
+logger = logging.getLogger(__name__)
+
+# 摘要消息的正文以此开头，方便在日志和模型输出里认出这是压缩出来的内容。
+SUMMARY_PREFIX = "[前情提要]"
+
+# 默认保留最近 6 条（约 3 轮）。太少会让模型丢掉上一题的上下文，太多则省不下多少 token。
+DEFAULT_KEEP_LAST = 6
+
+# 估算用的粗糙常量。西文平均 4 个字符 1 个 token；中文和公式符号按 1 字符 1 token 算，
+# 因为它们通常是多字节的、token 密度高。图片按固定值算，免得把 data URI 的长度当真。
+_CHARS_PER_TOKEN = 4
+_MESSAGE_OVERHEAD_TOKENS = 4
+_IMAGE_TOKENS = 1000
+# 这个码点以上基本是中日韩文字、全角标点和数学符号。
+_WIDE_CHAR_MIN = 0x2E7F
+
+# 摘要请求本身也不能太长：超出时只保留最近的对话，前情提要里最新的内容最有用。
+_MAX_TRANSCRIPT_CHARS = 48_000
+# 摘要要走一次模型，很慢时干脆不压，别让用户等两次生成。
+_SUMMARY_TIMEOUT = 60.0
+
+# 摘要缓存的容量。进程内、按 LRU 淘汰；重启或多进程部署时各自一份。
+_MAX_CACHED_SUMMARIES = 128
+
+SUMMARY_INSTRUCTIONS = """\
+你在帮忙压缩一段学习对话：把它变成给后续轮次用的"前情提要"。
+
+- 用中文，第三人称，客观、紧凑。
+- 必须保留：学生问过的题目和关键条件、已经讲过的思路和结论、学生暴露的薄弱点和要求、还没解决的问题。
+- 可以丢掉：寒暄、重复内容、中间的计算和推导细节。
+- 数学公式用 LaTeX：行内用 $...$，独立公式用 $$...$$。
+- 只输出提要正文：不要开场白，不要"以下是摘要"这类说明，不要分段标题。
+- 不超过 400 字。
+"""
+
+SUMMARY_PROMPT = """\
+学生正在备考研究生入学考试，下面是这段对话的早期部分，请按系统要求压缩成前情提要。
+
+<对话开始>
+{transcript}
+<对话结束>
+"""
+
+_ROLE_LABELS = {"user": "学生", "assistant": "老师", "system": "系统"}
+
+_summaries: "OrderedDict[tuple[str, str], str]" = OrderedDict()
+
+
+def estimate_tokens(messages: Sequence[UIMessage]) -> int:
+    """粗估一段历史的 token 数。
+
+    只统计正文、思考过程和图片；工具调用的输入输出是元数据，通常也不长，不计。
+    """
+    total = 0
+    for message in messages:
+        total += _MESSAGE_OVERHEAD_TOKENS
+        for part in message.parts:
+            if isinstance(part, FileUIPart):
+                total += _IMAGE_TOKENS
+            elif isinstance(part, TextUIPart | ReasoningUIPart):
+                total += _text_tokens(part.text)
+    return total
+
+
+def needs_compaction(messages: Sequence[UIMessage], settings: Settings) -> bool:
+    """开了压缩、并且估算用量超过上下文窗口的 compaction_ratio 时才压。"""
+    if not settings.compaction_enabled:
+        return False
+    return estimate_tokens(messages) > settings.llm_context_tokens * settings.compaction_ratio
+
+
+async def compact_if_needed(
+    messages: Sequence[UIMessage],
+    settings: Settings,
+    *,
+    chat_id: str,
+    model: Model | str | None,
+    model_settings: ModelSettings | None = None,
+    keep_last: int = DEFAULT_KEEP_LAST,
+) -> list[UIMessage]:
+    """`/chat` 用的入口：没开压缩或没超阈值时原样返回，不产生任何模型请求。"""
+    if not needs_compaction(messages, settings):
+        return list(messages)
+    return await compact(
+        messages,
+        model=model,
+        keep_last=keep_last,
+        model_settings=model_settings,
+        chat_id=chat_id,
+    )
+
+
+async def compact(
+    messages: Sequence[UIMessage],
+    *,
+    model: Model | str | None,
+    keep_last: int = DEFAULT_KEEP_LAST,
+    model_settings: ModelSettings | None = None,
+    chat_id: str | None = None,
+) -> list[UIMessage]:
+    """把较早的轮次换成一段中文摘要，返回 `[摘要] + 最近 keep_last 条`。
+
+    `chat_id` 参与摘要缓存的键，用来区分不同对话里一模一样的开头；
+    不传就不缓存。任何异常都会退化成原样返回，绝不让调用方失败。
+    """
+    original = list(messages)
+    cut = _cut_index(original, keep_last)
+    if model is None or cut <= 0:
+        return original
+    prefix = original[:cut]
+    key = None if chat_id is None else (chat_id, _fingerprint(prefix))
+    try:
+        summary = await _summarize(prefix, model=model, model_settings=model_settings, key=key)
+    except Exception as error:  # 模型报错、超时、返回格式不对都只是放弃压缩
+        logger.warning("压缩历史失败，改为原样发送 %d 条消息：%s", len(original), error)
+        return original
+    if not summary:
+        return original
+    return [_summary_message(summary, key), *original[cut:]]
+
+
+def clear_summary_cache() -> None:
+    """清空摘要缓存。测试用；运行中没有必要调用。"""
+    _summaries.clear()
+
+
+def _text_tokens(text: str) -> int:
+    wide = sum(1 for char in text if ord(char) > _WIDE_CHAR_MIN)
+    return (len(text) - wide) // _CHARS_PER_TOKEN + wide
+
+
+def _cut_index(messages: Sequence[UIMessage], keep_last: int) -> int:
+    """压缩与保留的分界：保留 `messages[cut:]`。
+
+    保留段必须从一条 user 消息开始，否则历史会以没有提问的应答开头（传图时尤其明显），
+    所以从 `len - keep_last` 往前退到最近一条 user 消息。退到头说明没有可压缩的部分。
+    """
+    cut = max(0, len(messages) - max(keep_last, 0))
+    while cut > 0 and messages[cut].role != "user":
+        cut -= 1
+    return cut
+
+
+def _fingerprint(messages: Sequence[UIMessage]) -> str:
+    """同一批内容得到同一个值；摘要缓存用它判断是不是同一段被压缩的历史。"""
+    digest = hashlib.sha256()
+    for message in messages:
+        digest.update(message.role.encode())
+        digest.update(b"\x1d")
+        for part in message.parts:
+            if isinstance(part, TextUIPart | ReasoningUIPart):
+                digest.update(part.text.encode())
+            elif isinstance(part, FileUIPart):
+                # 图片换了，摘要就该重做，所以连 data URI 一起算。
+                digest.update(part.url.encode())
+            digest.update(b"\x1e")
+    return digest.hexdigest()[:16]
+
+
+def _message_text(message: UIMessage) -> str:
+    """给摘要模型看的文本：只要正文和图片占位，思考和图片数据本身都不发。"""
+    chunks: list[str] = []
+    for part in message.parts:
+        if isinstance(part, TextUIPart) and part.text.strip():
+            chunks.append(part.text.strip())
+        elif isinstance(part, FileUIPart):
+            chunks.append("（图片）")
+    return "\n".join(chunks)
+
+
+def _transcript(messages: Sequence[UIMessage]) -> str:
+    lines: list[str] = []
+    for message in messages:
+        text = _message_text(message)
+        if text:
+            lines.append(f"{_ROLE_LABELS.get(message.role, message.role)}：{text}")
+    transcript = "\n\n".join(lines)
+    if len(transcript) > _MAX_TRANSCRIPT_CHARS:
+        transcript = "（更早的内容太长，已省略）\n" + transcript[-_MAX_TRANSCRIPT_CHARS:]
+    return transcript
+
+
+def _summary_message(summary: str, key: tuple[str, str] | None) -> UIMessage:
+    """摘要消息用 user 角色。
+
+    system 会被 `manage_system_prompt='server'` 整条剥掉；assistant 则等于把提要伪装成
+    模型自己说过的话，还可能和保留段开头的 user 消息形成奇怪的顺序。用 user 时它相当于
+    学生自己交代的前情，和前一条提问合并成同一个请求，角色交替也保持合法。
+    """
+    suffix = key[1] if key is not None else hashlib.sha256(summary.encode()).hexdigest()[:16]
+    return UIMessage(
+        id=f"compaction-{suffix}",
+        role="user",
+        parts=[TextUIPart(text=f"{SUMMARY_PREFIX}\n{summary}")],
+    )
+
+
+async def _summarize(
+    prefix: Sequence[UIMessage],
+    *,
+    model: Model | str,
+    model_settings: ModelSettings | None,
+    key: tuple[str, str] | None,
+) -> str:
+    if key is not None and (cached := _cache_get(key)) is not None:
+        return cached
+    agent: Agent[None, str] = Agent(model, instructions=SUMMARY_INSTRUCTIONS)
+    prompt = SUMMARY_PROMPT.format(transcript=_transcript(prefix))
+    async with asyncio.timeout(_SUMMARY_TIMEOUT):
+        result = await agent.run(prompt, model_settings=model_settings)
+    summary = result.output.strip()
+    if key is not None and summary:
+        _cache_put(key, summary)
+    return summary
+
+
+def _cache_get(key: tuple[str, str]) -> str | None:
+    summary = _summaries.get(key)
+    if summary is None:
+        return None
+    _summaries.move_to_end(key)
+    return summary
+
+
+def _cache_put(key: tuple[str, str], summary: str) -> None:
+    _summaries[key] = summary
+    _summaries.move_to_end(key)
+    while len(_summaries) > _MAX_CACHED_SUMMARIES:
+        _summaries.popitem(last=False)

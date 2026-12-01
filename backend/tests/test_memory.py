@@ -1,0 +1,378 @@
+import json
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic_ai import Agent
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+    ToolReturnPart,
+)
+from pydantic_ai.models.function import (
+    AgentInfo,
+    DeltaToolCall,
+    DeltaToolCalls,
+    FunctionModel,
+)
+
+from asktolearn.agents.tutor import (
+    MAX_MEMORY_CHARS,
+    MAX_MEMORY_NOTES,
+    MEMORY_HEADING,
+    build_memory_instructions,
+    build_tutor_agent,
+)
+from asktolearn.app import create_app
+from asktolearn.config import Settings
+from asktolearn.services.memory import MAX_NOTE_CHARS, MemoryStore, Note
+
+# ---- 存储 ----
+
+
+def _store(tmp_path: Path, *, max_notes: int = 50) -> MemoryStore:
+    return MemoryStore(tmp_path / "memory.db", max_notes=max_notes)
+
+
+def test_notes_are_stored_and_listed(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+
+    first = store.add_note("极限的复合运算常错")
+    second = store.add_note("目标院校：本校计算机")
+
+    assert store.list_notes() == [first, second]
+    assert first.id < second.id
+    assert first.text == "极限的复合运算常错"
+    assert first.created_at  # 时间戳由 SQLite 之外写入，只要求非空
+
+
+def test_the_same_note_is_not_stored_twice(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+
+    first = store.add_note("目标院校：本校计算机")
+    again = store.add_note("  目标院校：本校计算机\n")
+
+    assert again == first
+    assert len(store.list_notes()) == 1
+
+
+def test_the_oldest_notes_are_dropped_when_full(tmp_path: Path) -> None:
+    store = _store(tmp_path, max_notes=3)
+
+    for index in range(5):
+        store.add_note(f"第 {index} 条")
+
+    assert [note.text for note in store.list_notes()] == ["第 2 条", "第 3 条", "第 4 条"]
+
+
+def test_blank_and_oversized_notes_are_rejected(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+
+    with pytest.raises(ValueError, match="不能为空"):
+        store.add_note("  \n ")
+    with pytest.raises(ValueError, match=str(MAX_NOTE_CHARS)):
+        store.add_note("x" * (MAX_NOTE_CHARS + 1))
+    assert store.list_notes() == []
+
+
+def test_deleting_one_note_and_clearing_all(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    kept = store.add_note("留在原地的")
+    removed = store.add_note("要删掉的")
+
+    assert store.delete_note(removed.id) is True
+    assert store.delete_note(removed.id) is False
+    assert store.list_notes() == [kept]
+
+    store.clear()
+    assert store.list_notes() == []
+
+
+def test_the_file_and_its_folder_are_created_on_first_use(tmp_path: Path) -> None:
+    store = MemoryStore(tmp_path / "nested" / "data" / "memory.db")
+    assert not (tmp_path / "nested").exists()
+
+    store.add_note("第一条")
+
+    assert (tmp_path / "nested" / "data" / "memory.db").is_file()
+
+
+def test_two_stores_can_share_one_file(tmp_path: Path) -> None:
+    # 配置页保存后会同时存在新旧两个 store，指向同一个文件不能互相锁住。
+    first = _store(tmp_path)
+    second = _store(tmp_path)
+
+    first.add_note("从第一个实例写的")
+    second.add_note("从第二个实例写的")
+
+    assert [note.text for note in first.list_notes()] == [
+        "从第一个实例写的",
+        "从第二个实例写的",
+    ]
+
+
+# ---- 注入提示词 ----
+
+
+def test_there_is_nothing_to_inject_without_notes(tmp_path: Path) -> None:
+    assert build_memory_instructions(_store(tmp_path)) is None
+
+
+def test_the_newest_twenty_notes_are_injected(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    for index in range(MAX_MEMORY_NOTES + 5):
+        store.add_note(f"第 {index} 条")
+
+    text = build_memory_instructions(store)
+
+    assert text is not None
+    assert text.startswith(MEMORY_HEADING)
+    assert "第 24 条" in text
+    assert "第 4 条" not in text
+    assert text.count("\n- ") == MAX_MEMORY_NOTES
+
+
+def test_the_injected_notes_stop_at_the_character_budget(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    # 每条 100 字，预算 1000 字，正好放得下 10 条。
+    for index in range(20):
+        store.add_note(f"{index:03d}" + "x" * 97)
+
+    text = build_memory_instructions(store)
+
+    assert text is not None
+    assert text.count("\n- ") == MAX_MEMORY_CHARS // 100
+
+
+# ---- Agent ----
+
+
+def _settings(**overrides: object) -> Settings:
+    return Settings(llm_model="mock", **overrides)  # type: ignore[arg-type]
+
+
+def _use_model(monkeypatch: pytest.MonkeyPatch, model: FunctionModel) -> None:
+    def build_mock_model(_: Settings) -> FunctionModel:
+        return model
+
+    monkeypatch.setattr("asktolearn.agents.tutor.build_model", build_mock_model)
+
+
+def _recording_model(seen: list[tuple[str, list[str]]]) -> FunctionModel:
+    """每次请求记下模型看到的指令和工具名，然后直接回答，不调用任何工具。"""
+
+    def reply(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        seen.append((info.instructions or "", [tool.name for tool in info.function_tools]))
+        return ModelResponse(parts=[TextPart("好")])
+
+    return FunctionModel(reply)
+
+
+def _run_once(agent: Agent[None, str], seen: list[tuple[str, list[str]]]) -> tuple[str, list[str]]:
+    agent.run_sync("你好")
+    return seen[-1]
+
+
+def _tool_returns(messages: list[ModelMessage]) -> list[ToolReturnPart]:
+    return [
+        part for message in messages for part in message.parts if isinstance(part, ToolReturnPart)
+    ]
+
+
+def test_memory_stays_out_of_the_agent_while_it_is_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[tuple[str, list[str]]] = []
+    _use_model(monkeypatch, _recording_model(seen))
+
+    instructions, tools = _run_once(build_tutor_agent(_settings()), seen)
+
+    assert MEMORY_HEADING not in instructions
+    assert "remember" not in instructions
+    assert tools == []
+
+
+def test_remembered_notes_reach_the_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store = _store(tmp_path)
+    store.add_note("目标院校：本校计算机，数学一")
+    seen: list[tuple[str, list[str]]] = []
+    _use_model(monkeypatch, _recording_model(seen))
+    agent = build_tutor_agent(_settings(memory_enabled=True), store)
+
+    instructions, tools = _run_once(agent, seen)
+
+    assert MEMORY_HEADING in instructions
+    assert "- 目标院校：本校计算机，数学一" in instructions
+    assert "remember" in tools
+
+
+def test_a_note_added_later_is_used_by_the_same_agent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _store(tmp_path)
+    seen: list[tuple[str, list[str]]] = []
+    _use_model(monkeypatch, _recording_model(seen))
+    agent = build_tutor_agent(_settings(memory_enabled=True), store)
+
+    _run_once(agent, seen)
+    store.add_note("导数应用题容易漏掉定义域")
+    instructions, _ = _run_once(agent, seen)
+
+    assert "导数应用题容易漏掉定义域" in instructions
+
+
+def test_the_remember_tool_stores_a_note(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store = _store(tmp_path)
+
+    def reply(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if _tool_returns(messages):
+            return ModelResponse(parts=[TextPart("记住了")])
+        return ModelResponse(parts=[ToolCallPart("remember", {"text": "常错极限的复合运算"})])
+
+    _use_model(monkeypatch, FunctionModel(reply))
+    agent = build_tutor_agent(_settings(memory_enabled=True), store)
+
+    result = agent.run_sync("我不太会极限的复合运算")
+
+    assert result.output == "记住了"
+    assert [note.text for note in store.list_notes()] == ["常错极限的复合运算"]
+
+
+# ---- 接口 ----
+
+
+def _client(tmp_path: Path, **overrides: object) -> TestClient:
+    settings = Settings(memory_path=tmp_path / "memory.db", **overrides)  # type: ignore[arg-type]
+    return TestClient(create_app(settings))
+
+
+def _events(body: str) -> list[dict[str, Any]]:
+    return [
+        json.loads(line.removeprefix("data: "))
+        for line in body.splitlines()
+        if line.startswith("data: ") and line != "data: [DONE]"
+    ]
+
+
+def _chat_body(text: str) -> dict[str, object]:
+    return {
+        "id": "chat-1",
+        "trigger": "submit-message",
+        "messages": [{"id": "m1", "role": "user", "parts": [{"type": "text", "text": text}]}],
+    }
+
+
+def test_memory_endpoints_require_the_token(tmp_path: Path) -> None:
+    client = _client(tmp_path, memory_enabled=True, access_token="secret")
+
+    assert client.get("/memory").status_code == 401
+    assert client.post("/memory", json={"text": "记住这个"}).status_code == 401
+    assert client.delete("/memory/1").status_code == 401
+    assert client.delete("/memory").status_code == 401
+
+    auth = {"Authorization": "Bearer secret"}
+    assert client.get("/memory", headers=auth).status_code == 200
+
+
+def test_notes_can_be_added_listed_and_deleted(tmp_path: Path) -> None:
+    client = _client(tmp_path, memory_enabled=True)
+
+    assert client.get("/memory").json() == {"notes": []}
+    created = client.post("/memory", json={"text": "目标院校：本校计算机"})
+    assert created.status_code == 200
+    note = created.json()
+    assert note["text"] == "目标院校：本校计算机"
+    assert isinstance(note["id"], int)
+
+    assert client.get("/memory").json() == {"notes": [note]}
+
+    assert client.delete(f"/memory/{note['id']}").status_code == 204
+    assert client.get("/memory").json() == {"notes": []}
+    assert client.delete(f"/memory/{note['id']}").status_code == 404
+
+
+def test_clearing_all_notes(tmp_path: Path) -> None:
+    client = _client(tmp_path, memory_enabled=True)
+    client.post("/memory", json={"text": "第一条"})
+    client.post("/memory", json={"text": "第二条"})
+
+    assert client.delete("/memory").status_code == 204
+    assert client.get("/memory").json() == {"notes": []}
+
+
+def test_blank_notes_are_rejected(tmp_path: Path) -> None:
+    client = _client(tmp_path, memory_enabled=True)
+
+    assert client.post("/memory", json={"text": ""}).status_code == 422
+    assert client.post("/memory", json={"text": "   "}).status_code == 422
+    assert client.post("/memory", json={"text": "x" * (MAX_NOTE_CHARS + 1)}).status_code == 422
+
+
+def test_memory_endpoints_say_501_when_memory_is_off(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+
+    assert client.get("/memory").status_code == 501
+    assert client.post("/memory", json={"text": "记住这个"}).status_code == 501
+    assert client.delete("/memory").status_code == 501
+    assert client.delete("/memory/1").status_code == 501
+
+
+def test_a_chat_can_remember_and_the_next_turn_sees_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[tuple[str, list[str]]] = []
+
+    async def respond(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str | DeltaToolCalls]:
+        seen.append((info.instructions or "", [tool.name for tool in info.function_tools]))
+        if _tool_returns(messages):
+            yield "记住了"
+        else:
+            yield {0: DeltaToolCall(name="remember", json_args='{"text": "目标院校：本校计算机"}')}
+
+    _use_model(monkeypatch, FunctionModel(stream_function=respond))
+    app = create_app(
+        Settings(llm_model="mock", memory_enabled=True, memory_path=tmp_path / "memory.db")
+    )
+    client = TestClient(app)
+
+    first = client.post("/chat", json=_chat_body("我想考本校计算机"))
+    assert first.status_code == 200
+    assert "记住了" in "".join(
+        str(event["delta"]) for event in _events(first.text) if event["type"] == "text-delta"
+    )
+    memory = app.state.services.memory
+    assert memory is not None
+    assert [note.text for note in memory.list_notes()] == ["目标院校：本校计算机"]
+
+    second = client.post("/chat", json=_chat_body("那数学怎么复习"))
+    assert second.status_code == 200
+    # 记忆在下一次请求的提示词里，同一个对话不用重建 agent。
+    assert "目标院校：本校计算机" in seen[-1][0]
+
+
+def test_a_memory_write_failure_does_not_drop_the_chat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """记忆文件读不出来时按没有记忆处理，提问本身照常回答。"""
+
+    def reply(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        assert MEMORY_HEADING not in (info.instructions or "")
+        return ModelResponse(parts=[TextPart("照常回答")])
+
+    _use_model(monkeypatch, FunctionModel(reply))
+    settings = Settings(memory_enabled=True, memory_path=tmp_path / "memory.db")
+    store = MemoryStore(settings.memory_path)  # type: ignore[arg-type]
+
+    def broken() -> list[Note]:
+        raise OSError("磁盘满了")
+
+    monkeypatch.setattr(store, "list_notes", broken)
+    agent = build_tutor_agent(settings, store)
+
+    assert agent.run_sync("你好").output == "照常回答"

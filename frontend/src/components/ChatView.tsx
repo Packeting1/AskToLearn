@@ -14,6 +14,7 @@ import { useSelectionQuote } from "../hooks/useSelectionQuote";
 import { useSpeaker } from "../hooks/useSpeaker";
 import type { Capabilities } from "../lib/api";
 import { thinkingOptions, transport } from "../lib/chat";
+import { legacyCopy } from "../lib/clipboard";
 import { describeError } from "../lib/errors";
 import type { ConversationSummary } from "../lib/history";
 import { textOf } from "../lib/messages";
@@ -25,28 +26,6 @@ const STICK_THRESHOLD_PX = 120;
 const SAVE_DELAY_MS = 500;
 /** 朗读选中文字时用的假消息 id，和真的消息 id 不会撞。 */
 const SELECTION_ID = "selection";
-
-/**
- * 剪贴板 API 要安全上下文和权限，老 WebView 还会拒绝；退回临时 textarea 的复制。
- * 这个退路也得在用户点击的调用栈里跑，所以同步执行。
- */
-function legacyCopy(text: string): boolean {
-  const area = document.createElement("textarea");
-  area.value = text;
-  area.setAttribute("readonly", "");
-  area.style.position = "fixed";
-  area.style.opacity = "0";
-  document.body.append(area);
-  area.select();
-  let copied: boolean;
-  try {
-    copied = document.execCommand("copy");
-  } catch {
-    copied = false;
-  }
-  area.remove();
-  return copied;
-}
 
 interface ChatViewProps {
   sessionId: string;

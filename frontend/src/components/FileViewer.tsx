@@ -19,6 +19,8 @@ interface FileViewerProps {
   /** 框选一块（扫描页或图片）后开子会话。 */
   onQuoteImage: (file: File) => void;
   onClose: () => void;
+  /** PDF 里当前主要可见的页码。 */
+  onPage?: (page: number) => void;
 }
 
 /**
@@ -32,6 +34,7 @@ export function FileViewer({
   onQuoteText,
   onQuoteImage,
   onClose,
+  onPage,
 }: FileViewerProps) {
   const kind = fileKind(file.name);
   const legacyDoc = kind === "word" && file.name.toLowerCase().endsWith(".doc");
@@ -129,6 +132,7 @@ export function FileViewer({
               scrollRef={scrollRef}
               cropMode={cropMode}
               onCrop={takeCrop}
+              onPage={onPage}
               onError={(text) => setNotice(`打不开这个 PDF：${text}`)}
             />
           )}

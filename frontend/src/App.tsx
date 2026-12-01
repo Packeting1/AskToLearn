@@ -18,6 +18,7 @@ import { LearningPanel } from "./components/LearningPanel";
 import { SettingsModal } from "./components/SettingsModal";
 import { useCapabilities } from "./hooks/useCapabilities";
 import { DarkModeContext, useDarkMode } from "./hooks/useDarkMode";
+import { useChildSessions } from "./hooks/useChildSessions";
 import { useDynamicType } from "./hooks/useDynamicType";
 import { useHistory } from "./hooks/useHistory";
 import { useLearningSummary } from "./hooks/useLearningSummary";
@@ -112,12 +113,6 @@ function Workspace({
   }));
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [learningOpen, setLearningOpen] = useState(false);
-  // 记着这批子会话属于哪个主会话：切会话时，上一个会话慢到的读取结果不能落到新会话上。
-  const [children, setChildren] = useState<{ parentId: string; items: ConversationSummary[] }>(
-    () => ({ parentId: session.id, items: [] }),
-  );
-  /** 当前主会话上挂着的子引用会话（BTW），显示成回答末尾的小气泡。 */
-  const childSessions = children.parentId === session.id ? children.items : [];
   const [activeChild, setActiveChild] = useState<ActiveChild>();
   /** 子会话放大到主区域显示。 */
   const [childExpanded, setChildExpanded] = useState(false);
@@ -141,6 +136,8 @@ function Workspace({
     sessions: ConversationSummary[];
   }>();
   const readerInfo = fileInfo?.key === readerKey ? fileInfo : undefined;
+  /** 阅读器里当前主要可见的 PDF 页；key 对不上说明是上一份文件的页码。 */
+  const [readerPage, setReaderPage] = useState<{ key: number | undefined; page: number }>();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const fileButtonRef = useRef<HTMLButtonElement>(null);
   const boardButtonRef = useRef<HTMLButtonElement>(null);
@@ -155,6 +152,11 @@ function Workspace({
   const { summary, refresh: refreshLearning } = useLearningSummary(capabilities.learning, config);
   const history = useHistory();
   const { children: loadChildren, byFile: loadByFile, saveChild } = history;
+  /** 当前主会话上挂着的子引用会话（BTW），显示成回答末尾的小气泡。 */
+  const { items: childSessions, refresh: refreshChildren } = useChildSessions(
+    session.id,
+    loadChildren,
+  );
   const width = useWindowWidth();
   const wide = width >= SIDEBAR_MIN_WIDTH;
   const dockBoard = width >= BOARD_DOCK_MIN_WIDTH;
@@ -204,17 +206,6 @@ function Workspace({
   );
 
   const title = history.items.find((item) => item.id === session.id)?.title ?? "新对话";
-
-  useEffect(() => {
-    let active = true;
-    const parentId = session.id;
-    void loadChildren(parentId).then((items) => {
-      if (active) setChildren({ parentId, items });
-    });
-    return () => {
-      active = false;
-    };
-  }, [loadChildren, session.id]);
 
   useEffect(() => {
     if (!readerFile || readerKey === undefined) return;
@@ -305,7 +296,7 @@ function Workspace({
             const sessions = await loadByFile(anchor.fileId);
             setFileInfo((info) => (info?.id === anchor.fileId ? { ...info, sessions } : info));
           } else if (parentId) {
-            setChildren({ parentId, items: await loadChildren(parentId) });
+            await refreshChildren(parentId);
           }
         })
         .then(() =>
@@ -314,7 +305,7 @@ function Workspace({
           ),
         );
     },
-    [saveChild, loadByFile, loadChildren, refreshLearning],
+    [saveChild, loadByFile, refreshChildren, refreshLearning],
   );
 
   /** 画板里框选的那块开子会话：图片先进输入框，提问之后才建记录。 */
@@ -354,7 +345,9 @@ function Workspace({
       board: withBoard
         ? { strokes: boardStrokes.length, updatedAt: boardState.updatedAt ?? Date.now() }
         : undefined,
-      file: readerFile ? { name: readerFile.name } : undefined,
+      file: readerFile
+        ? { name: readerFile.name, page: readerPage && readerPage.key === readerKey ? readerPage.page : undefined }
+        : undefined,
     });
 
   /** 画板开出来的子会话没有对应消息，气泡不会出现在回答里，改在画板底部列出来。 */
@@ -415,7 +408,7 @@ function Workspace({
       learning={
         capabilities.learning
           ? {
-              dueCount: summary.dueNames.length,
+              dueCount: summary.dueCount,
               onOpen: () => {
                 setDrawerOpen(false);
                 setLearningOpen(true);
@@ -526,7 +519,7 @@ function Workspace({
             onPreferences(updatePreferences({ ...preferences, thinking: level }))
           }
           autoSend={session.autoSend}
-          starters={starters(capabilities, summary.dueNames, summary.hasConfusion)}
+          starters={starters(capabilities, summary.dueNames, summary.hasConfusion, summary.dueCount)}
           childSessions={childSessions}
           onOpenChild={(id) => void openChild(id)}
           onQuoteChild={(quote, messageId) => draftChild(messageId, { quote })}
@@ -557,6 +550,7 @@ function Workspace({
           onQuoteText={(text) => void askFromFile({ quote: text })}
           onQuoteImage={(cropped) => void askFromFile({ files: [cropped] })}
           onClose={() => setReader(undefined)}
+          onPage={(page) => setReaderPage({ key: readerKey, page })}
         />
       )}
 

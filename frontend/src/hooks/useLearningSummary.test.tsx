@@ -30,16 +30,20 @@ const flush = () => act(async () => void (await new Promise((resolve) => setTime
 function backend(
   dueNames: string[],
   kinds: string[],
-  opts: { exam?: boolean; plan?: number; dueTotal?: number } = {},
+  opts: { exam?: boolean; plan?: number; dueTotal?: number; goal?: string; days?: number } = {},
 ) {
   fetchMock.mockImplementation(async (input: string) => {
     const url = String(input);
     if (url.endsWith("/learning")) {
-      const profile = [{ key: "exam_date", value: opts.exam ? "2027-12-20" : null }];
+      const profile = [
+        { key: "exam_date", value: opts.exam ? "2027-12-20" : null },
+        { key: "goal", value: opts.goal ?? null },
+      ];
       return Response.json({
         due: dueNames.map((display) => ({ display })),
         due_total: opts.dueTotal,
         profile,
+        exam_days_left: opts.days ?? null,
       });
     }
     if (url.includes("/plan")) return Response.json({ items: Array(opts.plan ?? 0).fill({}) });
@@ -67,6 +71,8 @@ describe("useLearningSummary", () => {
       dueCount: 2,
       hasConfusion: true,
       needsPlan: false,
+      goal: null,
+      examDaysLeft: null,
     });
 
     backend(["A"], ["habit"]);
@@ -77,6 +83,8 @@ describe("useLearningSummary", () => {
       dueCount: 1,
       hasConfusion: false,
       needsPlan: false,
+      goal: null,
+      examDaysLeft: null,
     });
 
     backend([], []);
@@ -97,7 +105,16 @@ describe("useLearningSummary", () => {
       dueCount: 0,
       hasConfusion: false,
       needsPlan: false,
+      goal: null,
+      examDaysLeft: null,
     });
+  });
+
+  it("画像里的目标和倒计时给侧栏和个人资料卡用", async () => {
+    backend([], [], { goal: "  清华 计算机  ", days: 40 });
+    mount(true);
+    await flush();
+    expect(latest.summary).toMatchObject({ goal: "清华 计算机", examDaysLeft: 40 });
   });
 
   it("到期数用后端给的总数，名字仍只有列表里的几个", async () => {

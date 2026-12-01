@@ -80,7 +80,11 @@ async function mount(handlers: { onReview?: (names: string[]) => void; onChanged
 const $ = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector);
 const byLabel = (label: string) => $(`[aria-label="${label}"]`);
 // 关掉的气泡确认框还留在 DOM 里，点最后打开的那个。
-const confirm = () => act(() => [...document.querySelectorAll<HTMLElement>(".ant-popconfirm .ant-btn-primary")].at(-1)?.click());
+const confirm = () =>
+  act(() => {
+    const buttons = document.querySelectorAll<HTMLElement>(".ant-popconfirm .ant-btn-primary");
+    buttons[buttons.length - 1]?.click();
+  });
 const textOfBody = () => document.body.textContent ?? "";
 
 beforeEach(() => {

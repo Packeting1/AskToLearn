@@ -978,6 +978,7 @@ h4.learning-subhead {
   height: auto;
   min-height: 32px;
   padding-inline: 8px;
+  justify-content: flex-start;
   text-align: start;
   white-space: normal;
 }

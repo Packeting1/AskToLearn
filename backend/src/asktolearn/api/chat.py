@@ -130,7 +130,7 @@ async def chat(request: Request, services: Annotated[Services, Depends(get_servi
 
     async def prepare_history(messages: list[UIMessage]) -> list[UIMessage]:
         # 先记作答再压缩：压缩会把较早的轮次折进摘要，之后就看不到它们的作答了。
-        await asyncio.to_thread(record_answers, messages, services.learning)
+        await asyncio.to_thread(record_answers, messages, services.learning, services.bank)
         compacted = await compact_if_needed(
             messages,
             settings,
@@ -139,7 +139,7 @@ async def chat(request: Request, services: Annotated[Services, Depends(get_servi
             model_settings=summary_settings,
             store=services.summaries,
         )
-        return present_history(compacted)
+        return await asyncio.to_thread(present_history, compacted, services.bank)
 
     response = await _ChatAdapter.dispatch_request(
         request,

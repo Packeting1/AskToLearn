@@ -4,8 +4,6 @@
 参考答案，只有作答（`POST /bank/attempts`）和校对（`GET /bank/review`、`PATCH`）会返回。
 """
 
-import logging
-import sqlite3
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -15,7 +13,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from asktolearn.api.auth import require_access_token
 from asktolearn.api.deps import get_services
 from asktolearn.bank.models import (
-    SUBJECTS,
     BankStats,
     BankSubject,
     PaperDetail,
@@ -29,9 +26,7 @@ from asktolearn.bank.models import (
 )
 from asktolearn.bank.store import BankStore
 from asktolearn.runtime import Services
-from asktolearn.services.learning import MAX_CONCEPT_CHARS, LearningStore, QuizSnapshot
-
-logger = logging.getLogger(__name__)
+from asktolearn.services.bank_exercises import concept_of, record_attempt
 
 router = APIRouter(prefix="/bank", dependencies=[Depends(require_access_token)])
 
@@ -172,11 +167,18 @@ class CoverageOut(BaseModel):
     questions: int
 
 
+class SampleOut(BaseModel):
+    papers: int
+    questions: int
+
+
 class StatsOut(BaseModel):
     subject: str | None
     by: StatBy
+    topic: str | None
     since: int | None
     until: int | None
+    sample: SampleOut
     total: StatGroupOut
     groups: list[StatGroupOut]
     answers: list[AnswerShareOut]
@@ -324,10 +326,11 @@ def submit_attempt(
     else:
         given = []
         correct = None
-    concept = (question.topic or SUBJECTS.get(question.subject, question.subject))[
-        :MAX_CONCEPT_CHARS
-    ]
-    _record(services.learning, question, concept, correct, given, correct_choices, body)
+    concept = concept_of(question)
+    if correct is not None:
+        record_attempt(
+            services.learning, question, concept, given, body.attempt_id, body.elapsed_ms
+        )
     return AttemptResult(
         correct=correct,
         answer=question.answer,
@@ -353,54 +356,23 @@ def _given_choices(choice: int | list[int] | None, question: Question) -> list[i
     return sorted(set(raw))
 
 
-def _record(
-    learning: LearningStore | None,
-    question: Question,
-    concept: str,
-    correct: bool | None,
-    given: list[int],
-    correct_choices: tuple[int, ...],
-    body: AttemptPayload,
-) -> None:
-    """把这次作答记进掌握度和错题本；学习存储关着、或文本题没有对错时不记。"""
-    if learning is None or correct is None:
-        return
-    snapshot = None
-    # 错题本里的题是单选格式，多选题存进去会显示成单选的错题，所以只记掌握度。
-    if not correct and len(given) == 1 and len(correct_choices) == 1:
-        snapshot = QuizSnapshot(
-            question=question.stem,
-            options=list(question.options),
-            answer=correct_choices[0],
-            choice=given[0],
-            explanation=question.explanation or question.solution or "",
-        )
-    try:
-        learning.record_quiz(
-            f"bank:{body.attempt_id}",
-            concept,
-            correct,
-            body.elapsed_ms,
-            snapshot=snapshot,
-        )
-    except (sqlite3.Error, OSError, ValueError):
-        logger.warning("题库作答没能记进学习存储", exc_info=True)
-
-
 @router.get("/stats")
 def get_stats(
     bank: Bank,
     subject: BankSubject | None = None,
     by: StatBy = "year",
+    topic: str | None = None,
     since: Annotated[int | None, Query(ge=2000, le=2100)] = None,
     until: Annotated[int | None, Query(ge=2000, le=2100)] = None,
 ) -> StatsOut:
-    stats: BankStats = bank.stats(subject=subject, by=by, since=since, until=until)
+    stats: BankStats = bank.stats(subject=subject, by=by, topic=topic, since=since, until=until)
     return StatsOut(
         subject=subject,
         by=by,
+        topic=topic,
         since=since,
         until=until,
+        sample=SampleOut(papers=stats.sample.papers, questions=stats.sample.questions),
         total=StatGroupOut(
             key="合计",
             questions=stats.total.questions,

@@ -23,6 +23,7 @@ from asktolearn.bank.models import (
     Question,
     SectionRow,
     StatGroup,
+    StatSample,
     SubjectCoverage,
     Verify,
     as_int,
@@ -50,13 +51,17 @@ _SECTION_COLUMNS = "id, idx, title, kind, score, material, instructions"
 
 # 选择题为 1 个正确选项（单选/选择/完形/阅读/新题型），多的算多选，其余算文本题。
 _CHOICE_LENGTH = "json_array_length(q.answer, '$.choices')"
+# 一行都没有时 SUM 是 NULL（筛到空集合就是这样），所以每项都要 COALESCE。
 _COUNT_COLUMNS = (
     "COUNT(*) AS questions,"
     " COALESCE(SUM(COALESCE(q.score, 0)), 0) AS score,"
-    f" SUM(CASE WHEN {_CHOICE_LENGTH} = 1 THEN 1 ELSE 0 END) AS single,"
-    f" SUM(CASE WHEN {_CHOICE_LENGTH} > 1 THEN 1 ELSE 0 END) AS multiple,"
-    f" SUM(CASE WHEN json_type(q.answer, '$.choices') = 'array' THEN 0 ELSE 1 END) AS text"
+    f" COALESCE(SUM(CASE WHEN {_CHOICE_LENGTH} = 1 THEN 1 ELSE 0 END), 0) AS single,"
+    f" COALESCE(SUM(CASE WHEN {_CHOICE_LENGTH} > 1 THEN 1 ELSE 0 END), 0) AS multiple,"
+    " COALESCE(SUM(CASE WHEN json_type(q.answer, '$.choices') = 'array' THEN 0 ELSE 1 END), 0)"
+    " AS text"
 )
+# 考点按标签匹配：标签里除了细的考点，还有「高数」「马原」这样的大类，学生和模型都按它们问。
+_TOPIC_MATCH = "EXISTS (SELECT 1 FROM json_each(q.tags) WHERE value = ?)"
 _ANSWER_KEY = (
     "CASE WHEN json_type(q.answer, '$.choices') = 'array' THEN"
     " (SELECT group_concat(char(65 + value), '') FROM"
@@ -174,6 +179,43 @@ def _stat_group(row: tuple[Any, ...]) -> StatGroup:
 
 def _like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _filters(
+    *,
+    subject: str | None = None,
+    year: int | None = None,
+    kind: str | None = None,
+    topic: str | None = None,
+    query: str | None = None,
+    since: int | None = None,
+    until: int | None = None,
+) -> tuple[str, list[Any]]:
+    """列表、搜索和统计共用的筛选条件；作废的题一律不算。"""
+    where = ["q.retired = 0"]
+    params: list[Any] = []
+    if subject is not None:
+        where.append("p.subject = ?")
+        params.append(subject)
+    if year is not None:
+        where.append("p.year = ?")
+        params.append(year)
+    if since is not None:
+        where.append("p.year >= ?")
+        params.append(since)
+    if until is not None:
+        where.append("p.year <= ?")
+        params.append(until)
+    if kind is not None:
+        where.append("q.kind = ?")
+        params.append(kind)
+    if topic is not None:
+        where.append(_TOPIC_MATCH)
+        params.append(topic)
+    if query:
+        where.append("q.stem LIKE ? ESCAPE '\\'")
+        params.append(f"%{_like(query)}%")
+    return " AND ".join(where), params
 
 
 class BankStore:
@@ -343,24 +385,7 @@ class BankStore:
         limit: int = 20,
         offset: int = 0,
     ) -> tuple[list[PublicQuestion], int]:
-        where = ["q.retired = 0"]
-        params: list[Any] = []
-        if subject is not None:
-            where.append("p.subject = ?")
-            params.append(subject)
-        if year is not None:
-            where.append("p.year = ?")
-            params.append(year)
-        if kind is not None:
-            where.append("q.kind = ?")
-            params.append(kind)
-        if topic is not None:
-            where.append("q.topic = ?")
-            params.append(topic)
-        if query:
-            where.append("q.stem LIKE ? ESCAPE '\\'")
-            params.append(f"%{_like(query)}%")
-        clause = " AND ".join(where)
+        clause, params = _filters(subject=subject, year=year, kind=kind, topic=topic, query=query)
         source = f" FROM questions q JOIN papers p ON p.id = q.paper_id WHERE {clause}"
         with contextlib.closing(self._connect()) as connection:
             total = connection.execute(f"SELECT COUNT(*){source}", params).fetchone()
@@ -370,6 +395,29 @@ class BankStore:
                 [*params, limit, offset],
             ).fetchall()
         return [_public(row) for row in rows], int(total[0]) if total else 0
+
+    def find(
+        self,
+        *,
+        subject: str | None = None,
+        year: int | None = None,
+        kind: str | None = None,
+        topic: str | None = None,
+        query: str | None = None,
+        limit: int = 5,
+        offset: int = 0,
+    ) -> tuple[list[Question], int]:
+        """带答案的题，给 agent 取真题讲解用；客户端拿不到这条路径。"""
+        clause, params = _filters(subject=subject, year=year, kind=kind, topic=topic, query=query)
+        source = f" FROM questions q JOIN papers p ON p.id = q.paper_id WHERE {clause}"
+        with contextlib.closing(self._connect()) as connection:
+            total = connection.execute(f"SELECT COUNT(*){source}", params).fetchone()
+            rows = connection.execute(
+                f"SELECT {_FULL_COLUMNS}{source} ORDER BY p.subject, p.year, q.number"
+                " LIMIT ? OFFSET ?",
+                [*params, limit, offset],
+            ).fetchall()
+        return [_question(row) for row in rows], int(total[0]) if total else 0
 
     def question(self, question_id: str) -> Question | None:
         with contextlib.closing(self._connect()) as connection:
@@ -402,24 +450,13 @@ class BankStore:
         *,
         subject: str | None = None,
         by: str = "year",
+        topic: str | None = None,
         since: int | None = None,
         until: int | None = None,
     ) -> BankStats:
-        where = ["q.retired = 0"]
-        params: list[Any] = []
-        if subject is not None:
-            where.append("p.subject = ?")
-            params.append(subject)
-        if since is not None:
-            where.append("p.year >= ?")
-            params.append(since)
-        if until is not None:
-            where.append("p.year <= ?")
-            params.append(until)
-        clause = " AND ".join(where)
-        source = " FROM questions q JOIN papers p ON p.id = q.paper_id"
-        if by == "tag":
-            source += ", json_each(q.tags) AS tag"
+        clause, params = _filters(subject=subject, topic=topic, since=since, until=until)
+        base = " FROM questions q JOIN papers p ON p.id = q.paper_id"
+        source = f"{base}, json_each(q.tags) AS tag" if by == "tag" else base
         source += f" WHERE {clause}"
         group_by = {
             "year": "CAST(p.year AS TEXT)",
@@ -430,6 +467,10 @@ class BankStore:
         with contextlib.closing(self._connect()) as connection:
             total = connection.execute(
                 f"SELECT '合计' AS k, {_COUNT_COLUMNS}{source}", params
+            ).fetchone()
+            # 按标签分组时 source 把一道题展开成多行，样本数要另按题数。
+            sample = connection.execute(
+                f"SELECT COUNT(DISTINCT p.id), COUNT(*){base} WHERE {clause}", params
             ).fetchone()
             groups = connection.execute(
                 f"SELECT {group_by} AS k, {_COUNT_COLUMNS}{source}"
@@ -445,6 +486,7 @@ class BankStore:
                 " GROUP BY p.subject, p.year ORDER BY p.subject, p.year"
             ).fetchall()
         return BankStats(
+            sample=StatSample(int(sample[0]), int(sample[1])) if sample else StatSample(0, 0),
             total=_stat_group(total) if total is not None else StatGroup("合计", 0, 0.0, 0, 0),
             groups=tuple(_stat_group(row) for row in groups),
             answers=tuple(AnswerShare(str(row[0]), int(row[1])) for row in answers),

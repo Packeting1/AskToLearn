@@ -456,8 +456,10 @@ class BankStore:
     ) -> BankStats:
         clause, params = _filters(subject=subject, topic=topic, since=since, until=until)
         base = " FROM questions q JOIN papers p ON p.id = q.paper_id"
+        # 按标签分组时一道题会展开成多行；合计、答案分布和样本数仍按题数算。
         source = f"{base}, json_each(q.tags) AS tag" if by == "tag" else base
         source += f" WHERE {clause}"
+        per_question = f"{base} WHERE {clause}"
         group_by = {
             "year": "CAST(p.year AS TEXT)",
             "kind": "q.kind",
@@ -466,11 +468,10 @@ class BankStore:
         }[by]
         with contextlib.closing(self._connect()) as connection:
             total = connection.execute(
-                f"SELECT '合计' AS k, {_COUNT_COLUMNS}{source}", params
+                f"SELECT '合计' AS k, {_COUNT_COLUMNS}{per_question}", params
             ).fetchone()
-            # 按标签分组时 source 把一道题展开成多行，样本数要另按题数。
-            sample = connection.execute(
-                f"SELECT COUNT(DISTINCT p.id), COUNT(*){base} WHERE {clause}", params
+            papers = connection.execute(
+                f"SELECT COUNT(DISTINCT p.id){per_question}", params
             ).fetchone()
             groups = connection.execute(
                 f"SELECT {group_by} AS k, {_COUNT_COLUMNS}{source}"
@@ -478,16 +479,17 @@ class BankStore:
                 params,
             ).fetchall()
             answers = connection.execute(
-                f"SELECT {_ANSWER_KEY} AS k, COUNT(*){source} GROUP BY k ORDER BY k", params
+                f"SELECT {_ANSWER_KEY} AS k, COUNT(*){per_question} GROUP BY k ORDER BY k", params
             ).fetchall()
             coverage = connection.execute(
                 "SELECT p.subject, p.year, COUNT(q.id) FROM papers p"
                 " LEFT JOIN questions q ON q.paper_id = p.id AND q.retired = 0"
                 " GROUP BY p.subject, p.year ORDER BY p.subject, p.year"
             ).fetchall()
+        counted = _stat_group(total) if total is not None else StatGroup("合计", 0, 0.0, 0, 0)
         return BankStats(
-            sample=StatSample(int(sample[0]), int(sample[1])) if sample else StatSample(0, 0),
-            total=_stat_group(total) if total is not None else StatGroup("合计", 0, 0.0, 0, 0),
+            sample=StatSample(int(papers[0]) if papers else 0, counted.questions),
+            total=counted,
             groups=tuple(_stat_group(row) for row in groups),
             answers=tuple(AnswerShare(str(row[0]), int(row[1])) for row in answers),
             coverage=_coverage(coverage),

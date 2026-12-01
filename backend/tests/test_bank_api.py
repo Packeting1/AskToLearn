@@ -367,6 +367,10 @@ def test_stats_group_by_every_dimension(tmp_path: Path) -> None:
 
     by_tag = client.get("/bank/stats", params={"by": "tag"}).json()
     assert {group["key"]: group["questions"] for group in by_tag["groups"]}["政治"] == 3
+    # 一道题有多个标签，按标签分组时不能跟着把合计和答案分布放大。
+    assert by_tag["total"]["questions"] == 5
+    assert by_tag["sample"] == {"papers": 2, "questions": 5}
+    assert by_tag["answers"] == by_year["answers"]
 
     by_answer = client.get("/bank/stats", params={"by": "answer"}).json()
     assert {group["key"] for group in by_answer["groups"]} == {"AC", "B", "文本"}

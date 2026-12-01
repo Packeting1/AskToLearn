@@ -32,9 +32,9 @@ pydantic-ai 的 deferred/external tool + Vercel AI SDK 客户端工具（见 pyd
 - 压缩（`services/compaction.py`）遇到 ask_question 的 tool part 时，保留一行"出过题：概念/对错"进摘要输入，别整段丢（它是掌握情况的证据；但掌握度本身落在下面的 mastery 表里，不依赖摘要）。
 
 ## 三、掌握度与间隔复习（后端 SQLite，和记忆同库不同表）
-表 `concepts`：`name`(规范化，UNIQUE)、`attempts`、`correct`、`streak`、`box`(1–6)、`last_at`、`due_at`；表 `quiz_results`：`tool_call_id`(UNIQUE，幂等)、`concept`、`correct`、`at`。
+表 `concepts`：`name`(规范化，UNIQUE)、`attempts`、`correct`、`streak`、`last_at`、`due_at`、`stability`、`difficulty`（原 Leitner 的 `box` 已去掉）；表 `quiz_results`：`tool_call_id`(UNIQUE，幂等)、`concept`、`correct`、`at`。
 - 记录时机：`/chat` 收到请求时，扫描 messages 里 ask_question 已有输出、且 `tool_call_id` 还没记录过的，按服务端判定的对错写入（整段历史每次都会重发，所以必须幂等）。
-- 复习间隔用 Leitner 盒子（不引依赖）：答对 box+1，答错或跳过不升、答错 box 回到 1；间隔天数 `[0,1,2,4,7,15,30]`；`due_at = at + 间隔`。后续可换 FSRS。
+- 复习间隔用 FSRS-5（`services/fsrs.py`，不引依赖）：答错 Again、答对且耗时 > 90 秒 Hard、其余 Good；`due_at = at + 按稳定度算出的间隔`，目标保持率 0.9。最初用的是 Leitner 盒子，阶段三已换掉。
 - 提示里注入：最多 5 个薄弱点（正确率低、attempts≥2）和最多 5 个到期点，字数受限（沿用 MAX_MEMORY_CHARS 的思路，总额度别挤掉题目）。
 - API（都在访问令牌保护下）：`GET /learning` → `{due: Concept[], weak: Concept[], recent: Concept[], stats: {attempts, correct}}`；`DELETE /learning/concepts/{name}`；记忆：`GET /memory`（已有）、`PATCH /memory/{id}`（改文字）、`DELETE /memory/{id}`（已有）、`DELETE /memory`（清空，已有）。`/capabilities` 增加 `quiz`、`visual`、`board_view`（= vision）布尔（前端据此显示功能）。
 
@@ -48,7 +48,7 @@ pydantic-ai 的 deferred/external tool + Vercel AI SDK 客户端工具（见 pyd
 - `components/VisualFrame.tsx`：渲染 show_visual（见上）。
 - `MessageList` 的 `answerBlocks`/ToolCall 渲染里，ask_question/show_visual 不再进"思维链"工具列表，而是内联渲染成卡片；`lib/messages.ts` 对应调整。
 - `ChatView`：`useChat` 加 `sendAutomaticallyWhen`（`lastAssistantMessageIsCompleteWithToolCalls`，仅当最后一个工具是 ask_question 且已作答时）；发新消息时若有未作答的题→先标记跳过。
-- `components/LearningPanel.tsx`（"我的学习"，侧栏底部入口，和设置并列）：知识点掌握列表（正确率条、盒子/下次复习时间，可删）、到期复习数、记忆条目管理（改/删/清空）、一键"开始复习"（带着到期概念开一个新对话，发一条固定开场白，模型会照提示词出题）。
+- `components/LearningPanel.tsx`（"我的学习"，侧栏底部入口，和设置并列）：知识点掌握列表（正确率条、记得约 N%/下次复习时间，可删）、到期复习数、记忆条目管理（改/删/清空）、一键"开始复习"（带着到期概念开一个新对话，发一条固定开场白，模型会照提示词出题）。
 - 欢迎页（`EmptyState`）：保留一句话，下面放 2–3 个起手按钮：「复习到期的 N 个知识点」（有到期点时）、「考我一道题」、「讲讲刚才不懂的」（视情况）；点击即发送对应消息。
 - 性能：长对话卡顿 → 消息气泡加 `content-visibility: auto; contain-intrinsic-size: auto 240px`（保证选区、滚动位置、粘底逻辑不受影响，需在浏览器验证）。
 
@@ -60,8 +60,16 @@ pydantic-ai 的 deferred/external tool + Vercel AI SDK 客户端工具（见 pyd
 2. **`view_board` 客户端工具（仅 vision 开启时注册）**：无参数；前端取当前画板导出 PNG，作为工具输出返回（Vercel 的 client-side tool 可以返回图片：`{kind:'binary', media_type:'image/png', data:<base64>}`，见 pydantic-ai 文档 Vercel AI 一节的 "Files from client-side tools"）；画板为空返回 `{empty:true}`。提示词里写明动机和时机：学生在做题/你出了需要写过程的题/学生说"做完了、看看我写的、我这样对吗"时**先 view_board 再点评**，点评要具体到他写的某一步；一轮最多看一次；看到的习惯性问题（总漏符号、跳步、字迹乱、步骤顺序）用 remember 记下。工具输出里的图片只在这一轮用，别让历史越来越大（压缩/保存历史时把该图片替换成占位文字）。
 3. **`ask_student` 客户端工具（弹窗询问学生情况）**：参数 `question: str`、`options: list[str]`（0–5 项，0 项表示只收文字）、`allow_text: bool`、`profile_key: str | None`（见下）。前端把它渲染成**停靠在输入框上方的卡片**（像一张小弹窗，不是混在消息里翻不到），有"以后再说"。输出 `{choice?: number, text?: string}` 或 `{skipped: true}`。`profile_key` 给出时，服务端在收到回答后**自动**把答案写进画像（不依赖模型再调一次 remember）。服务端限流（工具内校验，违规走 ModelRetry）：同一次对话里 `ask_student` 最多 2 次；`profile_key` 已有值的不再问；学生跳过过的 key 本次对话不再问。提示词要求：先回答学生眼前的问题，**再**找自然的时机问，一次只问一个，问法随和；别在学生明显赶时间/刚答错的时候问。
 4. **学生画像 `profile`（结构化）+ 自由笔记**：表 `profile(key PRIMARY KEY, value, updated_at)`，固定的键（带中文名，写在代码常量里）：`goal`（目标院校与专业）、`exam_date`（考试时间）、`stage`（当前阶段：基础/强化/冲刺）、`subjects`（报考科目）、`study_hours`（每天学习时长）、`level`（各科基础水平）、`style`（喜欢的讲法：简练/详细、爱看图/爱看例子）。工具 `set_profile(key, value)`（模型自己从对话里确认了某项时调用）；提示词里注入「已知画像」和「还不了解的项」（只列前 3 项未知的，给模型一个"想了解"的动机）；有 `exam_date` 时算出倒计时一并注入。笔记 `notes` 沿用，`remember` 增加可选 `kind`（`habit` 做题习惯/常犯错误、`confusion` 卡点/没听懂的词、`other`），带编号，支持 `replaces`、`forget`。
-5. **从学生行为里学（提示词层面）**：学生对回答里某个词/步骤发起追问（尤其是"子引用"——引用一段话再问，信号很强）= 这里没懂：用 remember(kind=confusion) 记下"对X没懂"，之后讲到相关内容时主动多解释一句；学生反复答错同一知识点 → 换讲法而不是重复；答题很慢（`elapsed_ms` 大）即使对了也算"不稳"。`ask_question` 的输出增加 `elapsed_ms`（前端从题目出现到点选的耗时），服务端存进 `quiz_results`，掌握度判断用：答对但耗时超过阈值（如 > 90 秒）盒子不升。
+5. **从学生行为里学（提示词层面）**：学生对回答里某个词/步骤发起追问（尤其是"子引用"——引用一段话再问，信号很强）= 这里没懂：用 remember(kind=confusion) 记下"对X没懂"，之后讲到相关内容时主动多解释一句；学生反复答错同一知识点 → 换讲法而不是重复；答题很慢（`elapsed_ms` 大）即使对了也算"不稳"。`ask_question` 的输出增加 `elapsed_ms`（前端从题目出现到点选的耗时），服务端存进 `quiz_results`，掌握度判断用：答对但耗时超过阈值（> 90 秒）按 Hard 排期。
 6. 前端："我的学习"面板里有「AI 了解到的你」：画像各项（可编辑/清除，未知项显示"还不知道"，点一下可以自己填）、笔记按 kind 分组（可改/删/清空）。让学生看得见、改得了 AI 记了什么。
 
-## 七、之后
-阶段三（收藏/笔记本、错题本、学习计划、讲解细度、思维导图、语音概览、附带画板、画板旁观、FSRS）和阶段四（政治 / 数学二 / 英语二历年真题题库）的范围与进度见 `docs/TODO.md` 第五、六节；阶段三合并后把设计要点补写到这里，阶段四确认数据来源后再写设计。
+## 七、阶段三要点（已实现）
+
+- **FSRS-5 替换 Leitner**（`services/fsrs.py`）：`concepts` 去掉 `box`，加 `stability`、`difficulty`；读时现算 `retrievability`（界面显示"记得约 N%"）。答错 Again、答对且 > 90 秒 Hard、其余 Good；目标保持率 0.9；第一次作答按初始稳定度排期。老库启动时重建表，盒子间隔当初始稳定度。到期总数用 `due_total`，不受列表 20 条限制。
+- **错题本** `mistakes`（≤500）：答错的题连同题干、选项、答案、所选、解析一起存；就地重做由服务端判对错，不论对错都按一次新作答记入知识点；答对设 `resolved_at`。
+- **笔记本** `bookmarks`（≤500）、**学习计划** `plan_items`（≤300）：同库同开关；`set_plan` 一次替换所有未完成项，每次请求注入一小段今天 / 逾期的任务。
+- **讲解细度**：`client_context.detail`（`brief` / `deep`），变成一行提示。**思维导图** `show_mindmap`：缩进大纲，服务端校验节点数、层级、字数，违规带行号让模型重试。
+- **画板**：附带（指纹变了才随消息附上）和旁观（`POST /board/glance`，无工具、无记忆的单轮判断，有明显错误才回一句，进程内限流）都默认关。
+- 沙箱图形的窗口高度固定、宽度随气泡变，所以 srcdoc 里的脚本会把超出窗口的图压回来（`visualDoc.ts`），提示词范例也改成带 `max-height`。
+
+阶段四（历年真题题库、模拟考试）和阶段五（设置、个人资料、首次问卷、复查回看）的范围、数据源结论与任务见 `docs/TODO.md` 第六、七节；各自确定设计后再补到这里。

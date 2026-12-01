@@ -19,6 +19,7 @@ from pydantic import SecretStr, ValidationError
 from asktolearn.agents.context import TutorAgent
 from asktolearn.agents.tutor import build_tutor_agent
 from asktolearn.config import Settings
+from asktolearn.services.analysis import AnalysisStore
 from asktolearn.services.learning import LearningStore
 from asktolearn.services.memory import MemoryStore
 from asktolearn.services.notebook import NotebookStore
@@ -75,6 +76,8 @@ class Services:
     plan: PlanStore | None = None
     # 调查问卷，同样和记忆同开关、同文件。
     survey: SurveyStore | None = None
+    # 学习分析，同样和记忆同开关、同文件。
+    analysis: AnalysisStore | None = None
     # 压缩没开启时为 None。
     summaries: SummaryStore | None = None
 
@@ -92,12 +95,13 @@ def build_services(
         memory = None
     elif memory is None and settings.memory_path is not None:
         memory = MemoryStore(settings.memory_path, max_notes=settings.memory_max_notes)
-    learning = notebook = plan = survey = None
+    learning = notebook = plan = survey = analysis = None
     if memory is not None and settings.memory_path is not None:
         learning = LearningStore(settings.memory_path)
         notebook = NotebookStore(settings.memory_path)
         plan = PlanStore(settings.memory_path)
         survey = SurveyStore(settings.memory_path)
+        analysis = AnalysisStore(settings.memory_path)
     try:
         tutor_agent = build_tutor_agent(settings, memory, learning, plan, survey)
     except Exception as error:  # 缺少密钥等问题在不同厂商的 provider 里是不同的异常类型
@@ -115,6 +119,7 @@ def build_services(
         notebook=notebook,
         plan=plan,
         survey=survey,
+        analysis=analysis,
         summaries=summaries,
     )
 

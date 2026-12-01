@@ -90,7 +90,7 @@ function ConceptRank({
 }
 
 /** 「学习分析」：最近 30 天的数字，加上 AI 写的一段分析。 */
-export function LearningAnalysis() {
+export function LearningAnalysis({ surveyUpdatedAt }: { surveyUpdatedAt?: string | null }) {
   const [insights, setInsights] = useState<Insights | null>();
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [loading, setLoading] = useState(true);
@@ -127,6 +127,11 @@ export function LearningAnalysis() {
       setAsking(false);
     }
   }
+
+  const updated = surveyUpdatedAt ? Date.parse(surveyUpdatedAt) : Number.NaN;
+  // 问卷改过而分析还是旧的：提醒重新分析一次，但不替用户自动跑。
+  const stale =
+    Number.isFinite(updated) && (!analysis || updated > Date.parse(analysis.created_at));
 
   return (
     <SettingsSection title="学习分析">
@@ -167,7 +172,11 @@ export function LearningAnalysis() {
             <Button type="primary" loading={asking} onClick={() => void ask()}>
               {analysis ? "重新分析" : "让 AI 分析一下我"}
             </Button>
-            <span className="settings-footnote">半分钟左右；会看你的画像、笔记和做题记录。</span>
+            <span className="settings-footnote">
+              {stale
+                ? "问卷有更新，建议重新分析一次。"
+                : "半分钟左右；会看你的画像、笔记和做题记录。"}
+            </span>
           </div>
         </>
       )}

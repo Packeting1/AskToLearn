@@ -1,4 +1,11 @@
-import { BookOutlined, BulbOutlined, SettingOutlined } from "@ant-design/icons";
+import {
+  BookOutlined,
+  BulbOutlined,
+  FileDoneOutlined,
+  FormOutlined,
+  SettingOutlined,
+  UnorderedListOutlined,
+} from "@ant-design/icons";
 import { Alert, App as AntApp, Button, Spin } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -12,6 +19,7 @@ import {
   fetchNotes,
   profileCard,
 } from "../lib/learning";
+import { type SurveyStatus, statusLabel } from "../lib/survey";
 import { Facts } from "./profile/Facts";
 import { LearningAnalysis } from "./profile/LearningAnalysis";
 import { MemoryManager } from "./profile/MemoryManager";
@@ -24,6 +32,8 @@ interface ProfilePageProps {
   summary: LearningSummary;
   /** 从设置里点「AI 的记忆」进来：打开就滚到记忆那一段。 */
   focus?: "memory";
+  /** 问卷的状态和入口；后端没有问卷接口时不给。 */
+  survey?: { status: SurveyStatus | undefined; updatedAt: string | null; onOpen: () => void };
   onClose: () => void;
   /** 从设置里进来的：左上角是返回设置。 */
   onBack?: () => void;
@@ -31,6 +41,8 @@ interface ProfilePageProps {
   onOpenSettings?: () => void;
   onOpenLearning: (tab: LearningTab) => void;
   onOpenNotebook?: () => void;
+  onOpenAnswers?: () => void;
+  onOpenExams?: () => void;
   /** 画像或笔记改了，侧栏摘要要跟着刷新。 */
   onChanged: () => void;
 }
@@ -44,11 +56,14 @@ export function ProfilePage({
   capabilities,
   summary,
   focus,
+  survey,
   onClose,
   onBack,
   onOpenSettings,
   onOpenLearning,
   onOpenNotebook,
+  onOpenAnswers,
+  onOpenExams,
   onChanged,
 }: ProfilePageProps) {
   const { message } = AntApp.useApp();
@@ -125,7 +140,26 @@ export function ProfilePage({
       onClick: onOpenNotebook,
     });
   }
-  // 答题记录、试卷历史、调查问卷由 FE-R 加进这个数组。
+  if (onOpenAnswers) {
+    reviewRows.push({
+      key: "answers",
+      icon: <UnorderedListOutlined />,
+      tone: "blue",
+      label: "答题记录",
+      value: "做过的题和当时所选",
+      onClick: onOpenAnswers,
+    });
+  }
+  if (onOpenExams) {
+    reviewRows.push({
+      key: "exams",
+      icon: <FileDoneOutlined />,
+      tone: "gray",
+      label: "试卷历史",
+      value: "模拟考试的成绩",
+      onClick: onOpenExams,
+    });
+  }
 
   return (
     <Sheet
@@ -167,7 +201,24 @@ export function ProfilePage({
             <Spin className="profile-loading" />
           ))}
 
-        {capabilities.learning && <LearningAnalysis />}
+        {capabilities.learning && <LearningAnalysis surveyUpdatedAt={survey?.updatedAt ?? null} />}
+
+        {capabilities.learning && survey && (
+          <SettingsGroup
+            title="调查问卷"
+            footer="问卷里的自评会随每轮对话一起给模型，用来挑题目难度。"
+            rows={[
+              {
+                key: "survey",
+                icon: <FormOutlined />,
+                tone: "blue",
+                label: "个人调查问卷",
+                value: statusLabel(survey.status),
+                onClick: survey.onOpen,
+              },
+            ]}
+          />
+        )}
 
         {capabilities.learning && data && (
           <div ref={memory}>

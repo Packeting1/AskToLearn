@@ -17,7 +17,10 @@ import { FileViewer } from "./components/FileViewer";
 import { LearningPanel } from "./components/LearningPanel";
 import { NotebookPanel } from "./components/NotebookPanel";
 import { ProfilePage } from "./components/ProfilePage";
+import { AnswerHistory } from "./components/profile/AnswerHistory";
+import { ExamHistory } from "./components/profile/ExamHistory";
 import { SettingsView } from "./components/SettingsView";
+import { SurveyFlow } from "./components/survey/SurveyFlow";
 import { useCapabilities } from "./hooks/useCapabilities";
 import { DarkModeContext, useDarkMode } from "./hooks/useDarkMode";
 import { useChildSessions } from "./hooks/useChildSessions";
@@ -25,6 +28,7 @@ import { useDynamicType } from "./hooks/useDynamicType";
 import { useHistory } from "./hooks/useHistory";
 import { useLearningSummary } from "./hooks/useLearningSummary";
 import { useStableCallback } from "./hooks/useStableCallback";
+import { useSurveyStatus } from "./hooks/useSurveyStatus";
 import { useViewportFit } from "./hooks/useViewportFit";
 import { useWindowWidth } from "./hooks/useWindowWidth";
 import {
@@ -44,6 +48,7 @@ import type { BoardSnapshot } from "./lib/clientTools";
 import { fileId } from "./lib/fileId";
 import { type ChildAnchor, type ConversationSummary, newConversationId } from "./lib/history";
 import { toBase64 } from "./lib/images";
+import { generateAnalysis } from "./lib/insights";
 import { openLinksExternally } from "./lib/links";
 import { type LearningTab, profileCard, reviewPrompt, starters } from "./lib/learning";
 import { textOf } from "./lib/messages";
@@ -57,6 +62,7 @@ import {
 } from "./lib/prefs";
 import { isIOSDevice, isTouchDevice } from "./lib/platform";
 import { limitQuote } from "./lib/quote";
+import { SURVEY_PROMPT, shouldAutoOpen } from "./lib/survey";
 
 const HEALTH_INTERVAL_MS = 15_000;
 /** 窗口至少这么宽才常驻侧栏；iPad 竖屏、台前调度的小窗口走抽屉。 */
@@ -127,8 +133,14 @@ function Workspace({
   const [config, setConfig] = useState(getConfig);
   /** 设置和个人资料共用一个整屏面板；两者可以互相进入。 */
   const [sheet, setSheet] = useState<
-    { view: "settings" } | { view: "profile"; focus?: "memory"; from?: "settings" } | undefined
+    | { view: "settings" }
+    | { view: "profile"; focus?: "memory"; from?: "settings" }
+    | { view: "answers" }
+    | { view: "exams" }
+    | undefined
   >(() => (firstRun ? { view: "settings" } : undefined));
+  /** 全屏问卷：首启自动弹，或者从设置、个人资料里自己进。 */
+  const [surveyOpen, setSurveyOpen] = useState(false);
   const [session, setSession] = useState<Session>(() => ({
     id: newConversationId(),
     messages: [],
@@ -191,6 +203,11 @@ function Workspace({
   const online = useBackendOnline(config);
   const capabilities = useCapabilities(config, online);
   const { summary, refresh: refreshLearning } = useLearningSummary(capabilities.learning, config);
+  const survey = useSurveyStatus(capabilities.learning, config);
+  // 还没有任何答案、也没点过「以后再说」：直接进问卷。问卷不挡着提问，右上角随时能退出。
+  const surveyVisible =
+    surveyOpen ||
+    shouldAutoOpen(capabilities.learning, survey.status, preferences.surveyDismissed);
   const history = useHistory();
   const { children: loadChildren, byFile: loadByFile, saveChild, has: hasConversation } = history;
   /** 当前主会话上挂着的子引用会话（BTW），显示成回答末尾的小气泡。 */
@@ -470,6 +487,22 @@ function Workspace({
   function startNew(autoSend?: string, quote?: string) {
     setSession({ id: newConversationId(), messages: [], autoSend, quote });
     resetViews();
+  }
+
+  /** 离开问卷：记下「以后再说」，之后只能从设置或个人资料里进。 */
+  function closeSurvey() {
+    setSurveyOpen(false);
+    onPreferences(updatePreferences({ ...getPreferences(), surveyDismissed: true }));
+    survey.refresh();
+    refreshLearning();
+  }
+
+  /** 问卷改完让 AI 重新看一遍：新开一个会话自动提问，顺手把学习分析也重写一份。 */
+  function askAfterSurvey() {
+    closeSurvey();
+    startNew(SURVEY_PROMPT);
+    // 分析要跑半分钟，后台生成；失败不打扰，个人资料里还能手动再来一次。
+    void generateAnalysis().catch(() => {});
   }
 
   /** 收藏选中的文字；来源记下会话和消息，笔记本里才能跳回来。 */
@@ -903,6 +936,17 @@ function Workspace({
           }
           hasHistory={history.items.length > 0}
           profile={card}
+          survey={
+            capabilities.learning && survey.status !== undefined
+              ? {
+                  status: survey.status,
+                  onOpen: () => {
+                    setSheet(undefined);
+                    setSurveyOpen(true);
+                  },
+                }
+              : undefined
+          }
           onSaveConfig={(next) => {
             setConfig(updateConfig(next));
             // 首次启动填完地址就直接回到对话，不用再点一次关闭。
@@ -940,6 +984,18 @@ function Workspace({
           capabilities={capabilities}
           summary={summary}
           focus={sheet.focus}
+          survey={
+            capabilities.learning
+              ? {
+                  status: survey.status,
+                  updatedAt: survey.updatedAt,
+                  onOpen: () => {
+                    setSheet(undefined);
+                    setSurveyOpen(true);
+                  },
+                }
+              : undefined
+          }
           onClose={() => setSheet(undefined)}
           onBack={sheet.from === "settings" ? () => setSheet({ view: "settings" }) : undefined}
           onOpenSettings={
@@ -958,9 +1014,30 @@ function Workspace({
                 }
               : undefined
           }
+          onOpenAnswers={
+            capabilities.learning ? () => setSheet({ view: "answers" }) : undefined
+          }
+          onOpenExams={capabilities.learning ? () => setSheet({ view: "exams" }) : undefined}
           onChanged={refreshLearning}
         />
       )}
+
+      {sheet?.view === "answers" && (
+        <AnswerHistory
+          onClose={() => setSheet(undefined)}
+          onBack={() => setSheet({ view: "profile" })}
+          onAsk={(text) => {
+            setSheet(undefined);
+            startNew(undefined, limitQuote(text));
+          }}
+        />
+      )}
+
+      {sheet?.view === "exams" && (
+        <ExamHistory onClose={() => setSheet(undefined)} onBack={() => setSheet({ view: "profile" })} />
+      )}
+
+      {surveyVisible && <SurveyFlow onClose={closeSurvey} onAskAI={askAfterSurvey} />}
     </div>
   );
 }

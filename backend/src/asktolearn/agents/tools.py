@@ -2,7 +2,7 @@
 
 出题、询问学生、看画板由前端执行（外部工具）：这里校验入参，通过后用 `CallDeferred` 结束这一轮，
 前端把输出放进助手消息提交回来，再续跑（见 `services/exercises.py`）。
-展示图形是服务端立即返回的；记忆和画像的读写是普通的同步工具。
+展示图形和思维导图是服务端立即返回的；记忆和画像的读写是普通的同步工具。
 """
 
 import logging
@@ -32,6 +32,7 @@ from asktolearn.services.exercises import (
 )
 from asktolearn.services.learning import PROFILE_KEYS, LearningStore
 from asktolearn.services.memory import MemoryStore, NoteKind
+from asktolearn.services.mindmap import SHOW_MINDMAP, MindmapInput
 from asktolearn.services.plan import Day, PlanStore, Text, today_of
 
 logger = logging.getLogger(__name__)
@@ -53,6 +54,9 @@ VIEW_BOARD_DESCRIPTION = """\
 
 SHOW_VISUAL_DESCRIPTION = """\
 给学生展示一个小而聚焦的可交互图形（函数图像、几何图、动画）。html 在没有网络的沙箱里运行。"""
+
+SHOW_MINDMAP_DESCRIPTION = """\
+给学生展示一张思维导图，用来梳理一章的知识框架。outline 是缩进大纲，节点写短语。"""
 
 REMEMBER_DESCRIPTION = """\
 把学生值得长期记住的信息存起来，以后的会话还记得。
@@ -248,11 +252,15 @@ def register_tools(
     learning: LearningStore | None,
     plan: PlanStore | None = None,
 ) -> None:
-    """出题、询问、展示图形总是有；看画板要模型能看图；记忆和画像的工具要开了记忆。"""
+    """出题、询问、展示图形和导图总是有；看画板要模型能看图；记忆和画像的工具要开了记忆。"""
 
     @agent.tool_plain(name=SHOW_VISUAL, description=SHOW_VISUAL_DESCRIPTION, retries=2)
     def show_visual(visual: VisualInput) -> str:
         return "已展示给学生。接着用文字点一句看点。"
+
+    @agent.tool_plain(name=SHOW_MINDMAP, description=SHOW_MINDMAP_DESCRIPTION, retries=2)
+    def show_mindmap(mindmap: MindmapInput) -> str:
+        return "已展示给学生。用一句话点出主线。"
 
     _register_external_tools(agent, learning, vision)
     if memory is not None:

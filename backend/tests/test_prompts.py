@@ -3,7 +3,14 @@
 from asktolearn.agents import prompts
 from asktolearn.agents.prompts import build_instructions
 
-ALWAYS = (prompts.CORE, prompts.EXPLAIN, prompts.QUIZ, prompts.VISUAL, prompts.STUDENT)
+ALWAYS = (
+    prompts.CORE,
+    prompts.EXPLAIN,
+    prompts.QUIZ,
+    prompts.VISUAL,
+    prompts.MINDMAP,
+    prompts.STUDENT,
+)
 
 
 def _build(**flags: bool) -> str:
@@ -57,5 +64,12 @@ def test_the_memory_section_needs_memory_and_its_profile_part_needs_learning_too
 def test_the_tool_sections_name_their_tools() -> None:
     text = _build(vision=True, memory=True, learning=True)
 
-    for name in ("ask_question", "show_visual", "view_board", "ask_student", "forget"):
+    for name in (
+        "ask_question",
+        "show_visual",
+        "show_mindmap",
+        "view_board",
+        "ask_student",
+        "forget",
+    ):
         assert name in text

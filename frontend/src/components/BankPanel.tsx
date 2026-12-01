@@ -2,6 +2,7 @@ import { ThunderboltOutlined } from "@ant-design/icons";
 import { Alert, Button, Drawer, Empty, Segmented, Select, Spin, Tabs } from "antd";
 import { useEffect, useRef, useState } from "react";
 import "../styles/bank.css";
+import "../styles/bank-exam.css";
 
 import {
   type Attempt,
@@ -15,6 +16,7 @@ import {
   drawQuestion,
   fetchPaper,
   fetchPapers,
+  fetchQuestion,
   loadPage,
   newAttemptId,
   pagesOf,
@@ -23,10 +25,11 @@ import {
 } from "../lib/bank";
 import { fetchStats } from "../lib/bankStats";
 import type { StatGroup } from "../lib/bankStats";
+import { BankExamPanel } from "./BankExamPanel";
 import { QuestionPage, type SubmitInput } from "./BankQuestion";
 import { BankStatsView } from "./BankStatsView";
 
-type Tab = "practice" | "papers" | "stats";
+type Tab = "practice" | "papers" | "exam" | "stats";
 
 interface BankPanelProps {
   open: boolean;
@@ -35,12 +38,25 @@ interface BankPanelProps {
   onAsk: (text: string) => void;
   /** 收藏到笔记本（没开学习存储时不传）。 */
   onBookmark?: (text: string) => void;
+  /** 错题本里「再批一次」要直接打开某道题的批改。 */
+  target?: { questionId: string; text: string };
+  onTargetUsed?: () => void;
+  /** 当前模型能不能看图（决定批改能不能收答案图片）。 */
+  vision?: boolean;
 }
 
 const TOPIC_LIMIT = 30;
 
-/** 侧栏「真题」：练习（随机真题）、试卷（按年份整卷）、规律（统计）。 */
-export function BankPanel({ open, onClose, onAsk, onBookmark }: BankPanelProps) {
+/** 侧栏「真题」：练习（随机真题）、试卷（按年份整卷）、模拟考、规律（统计）。 */
+export function BankPanel({
+  open,
+  onClose,
+  onAsk,
+  onBookmark,
+  target,
+  onTargetUsed,
+  vision = true,
+}: BankPanelProps) {
   const [tab, setTab] = useState<Tab>("practice");
   const [subject, setSubject] = useState<Subject>("politics");
   const [year, setYear] = useState<number>();
@@ -52,6 +68,8 @@ export function BankPanel({ open, onClose, onAsk, onBookmark }: BankPanelProps) 
   const [results, setResults] = useState<Record<string, Attempt>>({});
   /** 练习页签：抽过的题按顺序留着，左右方向键能往回翻。 */
   const [walk, setWalk] = useState<{ pages: Page[]; at: number }>({ pages: [], at: -1 });
+  /** 从错题本跳进来时要预填的作答。 */
+  const [seed, setSeed] = useState<{ questionId: string; text: string }>();
   const [drawing, setDrawing] = useState(false);
   const [notice, setNotice] = useState<string>();
   const [allPapers, setAllPapers] = useState<BankPaper[]>();
@@ -106,6 +124,31 @@ export function BankPanel({ open, onClose, onAsk, onBookmark }: BankPanelProps) 
     return () => controller.abort();
   }, [open, tab]);
 
+  useEffect(() => {
+    if (!open || !target) return;
+    const controller = new AbortController();
+    let live = true;
+    fetchQuestion(target.questionId, controller.signal).then(
+      async ({ question }) => {
+        const loaded = await loadPage(question, controller.signal);
+        if (!live) return;
+        setTab("practice");
+        setWalk({ pages: [loaded], at: 0 });
+        setSeed(target);
+        onTargetUsed?.();
+      },
+      () => {
+        if (!live) return;
+        setNotice("找不到这道题，可能题库换过了。");
+        onTargetUsed?.();
+      },
+    );
+    return () => {
+      live = false;
+      controller.abort();
+    };
+  }, [open, target, onTargetUsed]);
+
   const page = walk.pages[walk.at];
   const paperPages = paper ? pagesOf(paper.detail) : [];
   const paperPage = paper && paperPages.length > 0 ? paperPages[paper.at] : undefined;
@@ -117,6 +160,16 @@ export function BankPanel({ open, onClose, onAsk, onBookmark }: BankPanelProps) 
       ...input,
     });
     setResults((current) => ({ ...current, [question.id]: result }));
+  }
+
+  /** 批改里的「再试一次」：清掉参考答案，让这道题回到可作答状态。 */
+  function reset(question: BankQuestion) {
+    setResults((current) => {
+      const next = { ...current };
+      delete next[question.id];
+      return next;
+    });
+    setSeed(undefined);
   }
 
   async function draw() {
@@ -210,7 +263,10 @@ export function BankPanel({ open, onClose, onAsk, onBookmark }: BankPanelProps) 
           key={`${page.section.id}:${page.questions[0]?.id}`}
           page={page}
           results={results}
+          seed={seed}
+          vision={vision}
           onSubmit={attempt}
+          onReset={reset}
           onAsk={onAsk}
           onBookmark={onBookmark}
           onPrev={
@@ -243,7 +299,9 @@ export function BankPanel({ open, onClose, onAsk, onBookmark }: BankPanelProps) 
         key={`${paperPage.section.id}:${paperPage.questions[0]?.id}`}
         page={paperPage}
         results={results}
+        vision={vision}
         onSubmit={attempt}
+        onReset={reset}
         onAsk={onAsk}
         onBookmark={onBookmark}
         onPrev={paper.at > 0 ? () => setPaper({ detail: paper.detail, at: paper.at - 1 }) : undefined}
@@ -315,6 +373,7 @@ export function BankPanel({ open, onClose, onAsk, onBookmark }: BankPanelProps) 
         items={[
           { key: "practice", label: "练习", children: practice },
           { key: "papers", label: "试卷", children: papersPane },
+          { key: "exam", label: "模拟考", children: <BankExamPanel /> },
           { key: "stats", label: "规律", children: <BankStatsView /> },
         ]}
       />

@@ -15,6 +15,7 @@ import {
   questionTitle,
 } from "../lib/bank";
 import { AnswerReview, BankMarkdown, ChoiceOptions, MaterialBlock, QuestionImages, VerifyTag } from "./BankParts";
+import { BankGrade } from "./exam/BankGrade";
 
 export interface SubmitInput {
   choice?: number | number[];
@@ -28,6 +29,12 @@ interface QuestionPageProps {
   results: Record<string, Attempt>;
   /** 失败时要抛错，页面里给出提示。 */
   onSubmit: (question: BankQuestion, input: SubmitInput) => Promise<void>;
+  /** 「再试一次」清掉这道题的参考答案。 */
+  onReset?: (question: BankQuestion) => void;
+  /** 从错题本跳进来时预填的作答。 */
+  seed?: { questionId: string; text: string };
+  /** 当前模型能不能看图。 */
+  vision?: boolean;
   onAsk?: (text: string) => void;
   onBookmark?: (text: string) => void;
   onPrev?: () => void;
@@ -41,6 +48,9 @@ export function QuestionPage({
   page,
   results,
   onSubmit,
+  onReset,
+  seed,
+  vision,
   onAsk,
   onBookmark,
   onPrev,
@@ -53,6 +63,10 @@ export function QuestionPage({
   const [error, setError] = useState<string>();
   // 页面挂载时开始计时，同一页的每一道题共用这个起点。
   const shownAt = useRef<number>(undefined);
+
+  // 错题本跳进来时先显示预填的作答；用户一改就落到 texts 里。
+  const answerText = (questionId: string) =>
+    texts[questionId] ?? (seed?.questionId === questionId ? seed.text : "");
 
   const grouped = page.questions.length > 1 || isGrouped(page.section.kind);
   const multiple = page.questions.some((question) => isMultiple(question.kind));
@@ -70,7 +84,7 @@ export function QuestionPage({
     if (results[question.id]) return false;
     return isChoice(question.kind)
       ? (picked[question.id]?.length ?? 0) > 0
-      : (texts[question.id] ?? "").trim() !== "";
+      : answerText(question.id).trim() !== "";
   });
 
   useEffect(() => {
@@ -115,7 +129,7 @@ export function QuestionPage({
         if (choice.length === 0) continue;
         await send(question, { choice: isMultiple(question.kind) ? choice : choice[0] });
       } else {
-        const text = (texts[question.id] ?? "").trim();
+        const text = answerText(question.id).trim();
         if (text === "") continue;
         await send(question, { text });
       }
@@ -212,28 +226,44 @@ export function QuestionPage({
                 compact={compact}
                 lettersOnly={lettersOnly}
               />
-            ) : result ? null : (
-              <div className="bank-text">
-                <Input.TextArea
-                  autoSize={{ minRows: 4, maxRows: 12 }}
-                  aria-label={`第 ${question.number} 题的作答`}
-                  placeholder="写下你的答案，提交后对参考答案。"
-                  value={texts[question.id] ?? ""}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    setTexts((current) => ({ ...current, [question.id]: value }));
+            ) : (
+              <>
+                {!result && (
+                  <div className="bank-text">
+                    <Input.TextArea
+                      autoSize={{ minRows: 4, maxRows: 12 }}
+                      aria-label={`第 ${question.number} 题的作答`}
+                      placeholder="写下你的答案，提交后对参考答案。"
+                      value={answerText(question.id)}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setTexts((current) => ({ ...current, [question.id]: value }));
+                      }}
+                    />
+                    <Button
+                      type="primary"
+                      disabled={answerText(question.id).trim() === "" || busy[question.id] === true}
+                      onClick={() => void send(question, { text: answerText(question.id) })}
+                    >
+                      提交
+                    </Button>
+                  </div>
+                )}
+                {result && <AnswerReview result={result} />}
+                <BankGrade
+                  question={question}
+                  text={answerText(question.id)}
+                  viewedAnswer={result !== undefined}
+                  vision={vision}
+                  onAsk={onAsk}
+                  onRetry={() => {
+                    setTexts((current) => ({ ...current, [question.id]: "" }));
+                    onReset?.(question);
                   }}
                 />
-                <Button
-                  type="primary"
-                  disabled={(texts[question.id] ?? "").trim() === "" || busy[question.id] === true}
-                  onClick={() => void send(question, { text: texts[question.id] })}
-                >
-                  提交
-                </Button>
-              </div>
+              </>
             )}
-            {result && <AnswerReview result={result} />}
+            {choice && result && <AnswerReview result={result} />}
           </article>
         );
       })}

@@ -18,6 +18,7 @@ from pydantic import SecretStr, ValidationError
 
 from asktolearn.agents.context import TutorAgent
 from asktolearn.agents.tutor import build_tutor_agent
+from asktolearn.bank.store import BankStore
 from asktolearn.config import Settings
 from asktolearn.services.analysis import AnalysisStore
 from asktolearn.services.learning import LearningStore
@@ -78,6 +79,8 @@ class Services:
     survey: SurveyStore | None = None
     # 学习分析，同样和记忆同开关、同文件。
     analysis: AnalysisStore | None = None
+    # 历年真题题库：独立文件，由导入命令建立；没导入时 `ready()` 是 False。
+    bank: BankStore | None = None
     # 压缩没开启时为 None。
     summaries: SummaryStore | None = None
 
@@ -109,6 +112,9 @@ def build_services(
     summaries = None
     if settings.compaction_enabled and settings.compaction_path is not None:
         summaries = SummaryStore(settings.compaction_path)
+    bank = None
+    if settings.bank_path is not None and settings.bank_assets is not None:
+        bank = BankStore(settings.bank_path, settings.bank_assets, settings.bank_report)
     return Services(
         settings=settings,
         tutor_agent=tutor_agent,
@@ -120,6 +126,7 @@ def build_services(
         plan=plan,
         survey=survey,
         analysis=analysis,
+        bank=bank,
         summaries=summaries,
     )
 

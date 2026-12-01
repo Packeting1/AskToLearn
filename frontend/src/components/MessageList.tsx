@@ -13,6 +13,7 @@ import { useState } from "react";
 import type { RefObject } from "react";
 
 import type { Capabilities } from "../lib/api";
+import type { Starter } from "../lib/learning";
 import type { ConversationSummary } from "../lib/history";
 import { type AnswerBlock, type ToolCall, answerBlocks, imagesOf, textOf } from "../lib/messages";
 import { splitQuote } from "../lib/quote";
@@ -34,6 +35,9 @@ interface MessageListProps {
   onOpenChild: (id: string) => void;
   /** 空会话时显示欢迎语；子会话里换成一句提示。 */
   showWelcome?: boolean;
+  /** 空会话时欢迎语下面的起手按钮。 */
+  starters?: Starter[];
+  onStart?: (text: string) => void;
   endRef: RefObject<HTMLDivElement | null>;
 }
 
@@ -177,7 +181,7 @@ function AnswerPart({ block, streaming }: { block: AnswerBlock; streaming: boole
   }
 }
 
-function EmptyState() {
+function EmptyState({ starters, onStart }: { starters: Starter[]; onStart: (text: string) => void }) {
   return (
     <div className="welcome">
       <Welcome
@@ -185,6 +189,15 @@ function EmptyState() {
         title="遇到不会的题目，直接问我"
         description="文字、语音、拍照都可以；回答会边生成边显示，需要时可以朗读。"
       />
+      {starters.length > 0 && (
+        <div className="starters">
+          {starters.map((starter) => (
+            <Button key={starter.label} shape="round" onClick={() => onStart(starter.text)}>
+              {starter.label}
+            </Button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -200,6 +213,8 @@ export function MessageList({
   onStopSpeak,
   onOpenChild,
   showWelcome = true,
+  starters = [],
+  onStart = () => {},
   endRef,
 }: MessageListProps) {
   const last = messages[messages.length - 1];
@@ -214,7 +229,7 @@ export function MessageList({
     if (!showWelcome) {
       return <p className="btw-hint">在输入框里顺便问一句，这段对话不会影响主会话。</p>;
     }
-    return <EmptyState />;
+    return <EmptyState starters={starters} onStart={onStart} />;
   }
 
   return (

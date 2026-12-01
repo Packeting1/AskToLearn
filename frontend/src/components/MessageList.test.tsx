@@ -43,7 +43,13 @@ function quoteAnchor(messageId: string, quote: string): ConversationSummary["anc
 
 function render(
   messages: UIMessage[],
-  options: { childSessions?: ConversationSummary[]; onOpenChild?: (id: string) => void } = {},
+  options: {
+    childSessions?: ConversationSummary[];
+    onOpenChild?: (id: string) => void;
+    showWelcome?: boolean;
+    starters?: { label: string; text: string }[];
+    onStart?: (text: string) => void;
+  } = {},
 ): HTMLElement {
   const container = document.createElement("div");
   document.body.append(container);
@@ -60,6 +66,9 @@ function render(
         onSpeak={() => {}}
         onStopSpeak={() => {}}
         onOpenChild={options.onOpenChild ?? (() => {})}
+        showWelcome={options.showWelcome}
+        starters={options.starters}
+        onStart={options.onStart}
         endRef={{ current: null }}
       />,
     );
@@ -155,6 +164,30 @@ describe("MessageList", () => {
     expect(answer.innerHTML.indexOf("参考了 1 个网页")).toBeLessThan(
       answer.innerHTML.indexOf("btw-chips"),
     );
+  });
+
+  it("空会话的欢迎页下面显示起手按钮，点击把对应文字交出去", () => {
+    const onStart = vi.fn();
+    const container = render([], {
+      starters: [
+        { label: "考我一道题", text: "考我一道题。" },
+        { label: "复习到期的 2 个知识点", text: "复习一下" },
+      ],
+      onStart,
+    });
+
+    expect(container.textContent).toContain("遇到不会的题目，直接问我");
+    const buttons = Array.from(container.querySelectorAll(".starters button"));
+    expect(buttons.map((button) => button.textContent)).toEqual(["考我一道题", "复习到期的 2 个知识点"]);
+    act(() => (buttons[1] as HTMLElement).click());
+    expect(onStart).toHaveBeenCalledExactlyOnceWith("复习一下");
+  });
+
+  it("没有起手按钮、子会话、已有消息时都不显示起手区", () => {
+    const starters = [{ label: "考我一道题", text: "x" }];
+    expect(render([]).querySelector(".starters")).toBeNull();
+    expect(render([], { starters, showWelcome: false }).querySelector(".starters")).toBeNull();
+    expect(render([user("u1", "问")], { starters }).querySelector(".starters")).toBeNull();
   });
 
   it("点气泡打开对应的子会话", () => {

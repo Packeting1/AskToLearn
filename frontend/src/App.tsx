@@ -14,11 +14,13 @@ import { BoardPanel } from "./components/BoardPanel";
 import { ConversationPanel } from "./components/ConversationPanel";
 import { ChatView } from "./components/ChatView";
 import { FileViewer } from "./components/FileViewer";
+import { LearningPanel } from "./components/LearningPanel";
 import { SettingsModal } from "./components/SettingsModal";
 import { useCapabilities } from "./hooks/useCapabilities";
 import { DarkModeContext, useDarkMode } from "./hooks/useDarkMode";
 import { useDynamicType } from "./hooks/useDynamicType";
 import { useHistory } from "./hooks/useHistory";
+import { useLearningSummary } from "./hooks/useLearningSummary";
 import { useViewportFit } from "./hooks/useViewportFit";
 import { useWindowWidth } from "./hooks/useWindowWidth";
 import {
@@ -33,6 +35,7 @@ import { type BoardStore, openBoardStore } from "./lib/boardStore";
 import { fileId } from "./lib/fileId";
 import { type ChildAnchor, type ConversationSummary, newConversationId } from "./lib/history";
 import { openLinksExternally } from "./lib/links";
+import { reviewPrompt, starters } from "./lib/learning";
 import { type Preferences, getPreferences, updatePreferences } from "./lib/prefs";
 import { isIOSDevice, isTouchDevice } from "./lib/platform";
 
@@ -48,6 +51,8 @@ const FONT_FAMILY =
 interface Session {
   id: string;
   messages: UIMessage[];
+  /** 新建后自动发出的第一条提问（开始复习）。 */
+  autoSend?: string;
 }
 
 /** 正在打开的子会话；有值时右侧抽屉（或放大后的主区域）显示它。 */
@@ -103,6 +108,7 @@ function Workspace({
     messages: [],
   }));
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [learningOpen, setLearningOpen] = useState(false);
   // 记着这批子会话属于哪个主会话：切会话时，上一个会话慢到的读取结果不能落到新会话上。
   const [children, setChildren] = useState<{ parentId: string; items: ConversationSummary[] }>(
     () => ({ parentId: session.id, items: [] }),
@@ -142,6 +148,7 @@ function Workspace({
 
   const online = useBackendOnline(config);
   const capabilities = useCapabilities(config, online);
+  const { summary, refresh: refreshLearning } = useLearningSummary(capabilities.learning, config);
   const history = useHistory();
   const { children: loadChildren, byFile: loadByFile, saveChild } = history;
   const width = useWindowWidth();
@@ -186,8 +193,10 @@ function Workspace({
       if (deleted.current.has(id)) return;
       latest.current = { id, messages };
       void save(id, messages);
+      // 一次回答结束：这一轮的作答已被后端记下，到期数可能变了。
+      refreshLearning();
     },
-    [save],
+    [save, refreshLearning],
   );
 
   const title = history.items.find((item) => item.id === session.id)?.title ?? "新对话";
@@ -285,6 +294,7 @@ function Workspace({
       const child = activeChildRef.current;
       if (!child || child.id !== id) return;
       const { anchor, parentId } = child;
+      refreshLearning();
       void saveChild(id, messages, { parentId, anchor, contextCount: child.contextCount })
         .then(async () => {
           if (anchor.kind === "file") {
@@ -300,7 +310,7 @@ function Workspace({
           ),
         );
     },
-    [saveChild, loadByFile, loadChildren],
+    [saveChild, loadByFile, loadChildren, refreshLearning],
   );
 
   /** 画板里框选的那块开子会话：图片先进输入框，提问之后才建记录。 */
@@ -344,8 +354,8 @@ function Workspace({
     setReader(undefined);
   }
 
-  function startNew() {
-    setSession({ id: newConversationId(), messages: [] });
+  function startNew(autoSend?: string) {
+    setSession({ id: newConversationId(), messages: [], autoSend });
     resetViews();
   }
 
@@ -378,11 +388,22 @@ function Workspace({
       activeId={session.id}
       hasMore={history.hasMore}
       loadingMore={history.loadingMore}
-      onNew={startNew}
+      onNew={() => startNew()}
       onSelect={(id) => void openConversation(id)}
       onRename={(id, next) => void history.rename(id, next)}
       onDelete={(id) => void deleteConversation(id)}
       onLoadMore={history.loadMore}
+      learning={
+        capabilities.learning
+          ? {
+              dueCount: summary.dueNames.length,
+              onOpen: () => {
+                setDrawerOpen(false);
+                setLearningOpen(true);
+              },
+            }
+          : undefined
+      }
       onOpenSettings={() => {
         setDrawerOpen(false);
         setSettingsOpen(true);
@@ -484,6 +505,8 @@ function Workspace({
           onThinking={(level) =>
             onPreferences(updatePreferences({ ...preferences, thinking: level }))
           }
+          autoSend={session.autoSend}
+          starters={starters(capabilities, summary.dueNames, summary.hasConfusion)}
           childSessions={childSessions}
           onOpenChild={(id) => void openChild(id)}
           onQuoteChild={(quote, messageId) => draftChild(messageId, { quote })}
@@ -572,6 +595,18 @@ function Workspace({
       >
         {childView}
       </Drawer>
+
+      {capabilities.learning && (
+        <LearningPanel
+          open={learningOpen}
+          onClose={() => setLearningOpen(false)}
+          onReview={(names) => {
+            setLearningOpen(false);
+            startNew(reviewPrompt(names));
+          }}
+          onChanged={refreshLearning}
+        />
+      )}
 
       {settingsOpen && (
         <SettingsModal

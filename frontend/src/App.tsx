@@ -30,8 +30,8 @@ import {
 } from "./lib/backend";
 import { type Stroke, boardAnchorId, boardImage } from "./lib/board";
 import { type BoardStore, openBoardStore } from "./lib/boardStore";
-import { fileAnchorId } from "./lib/fileViewer";
-import { type ConversationSummary, newConversationId } from "./lib/history";
+import { fileId } from "./lib/fileId";
+import { type ChildAnchor, type ConversationSummary, newConversationId } from "./lib/history";
 import { openLinksExternally } from "./lib/links";
 import { type Preferences, getPreferences, updatePreferences } from "./lib/prefs";
 import { isIOSDevice, isTouchDevice } from "./lib/platform";
@@ -48,6 +48,21 @@ const FONT_FAMILY =
 interface Session {
   id: string;
   messages: UIMessage[];
+}
+
+/** 正在打开的子会话；有值时右侧抽屉（或放大后的主区域）显示它。 */
+interface ActiveChild {
+  id: string;
+  /** 继承的上下文（前 contextCount 条）加上自己的消息。 */
+  messages: UIMessage[];
+  contextCount: number;
+  anchor: ChildAnchor;
+  /** 挂在哪个主会话上；文件子会话不挂。第一次提问时才会真的建记录。 */
+  parentId?: string;
+  /** 先放进输入框的引用。 */
+  quote?: string;
+  /** 从画板或文件框选开出来的子会话：先放进输入框的图片。 */
+  files?: File[];
 }
 
 function useBackendOnline(config: BackendConfig): boolean | undefined {
@@ -88,20 +103,13 @@ function Workspace({
     messages: [],
   }));
   const [drawerOpen, setDrawerOpen] = useState(false);
-  /** 当前主会话上挂着的子引用会话（BTW），显示成正文里的小气泡。 */
-  const [childSessions, setChildSessions] = useState<ConversationSummary[]>([]);
-  /** 正在打开的子会话；有值时右侧抽屉（或放大后的主区域）显示它。 */
-  const [activeChild, setActiveChild] = useState<{
-    id: string;
-    messages: UIMessage[];
-    contextCount: number;
-    quote?: string;
-    /** 从画板框选开出来的子会话：先放进输入框的图片。 */
-    files?: File[];
-    /** 挂回主会话要用的信息：第一次提问时才会真的建记录。 */
-    parentId: string;
-    messageId: string;
-  }>();
+  // 记着这批子会话属于哪个主会话：切会话时，上一个会话慢到的读取结果不能落到新会话上。
+  const [children, setChildren] = useState<{ parentId: string; items: ConversationSummary[] }>(
+    () => ({ parentId: session.id, items: [] }),
+  );
+  /** 当前主会话上挂着的子引用会话（BTW），显示成回答末尾的小气泡。 */
+  const childSessions = children.parentId === session.id ? children.items : [];
+  const [activeChild, setActiveChild] = useState<ActiveChild>();
   /** 子会话放大到主区域显示。 */
   const [childExpanded, setChildExpanded] = useState(false);
   /** 画板（侧滑手写板）是否展开，笔迹按会话分开存。 */
@@ -112,9 +120,17 @@ function Workspace({
     strokes: [],
   }));
   const boardStrokes = boardState.id === session.id ? boardState.strokes : [];
-  /** 正在阅读的文件（PDF / Word / 图片）。key 每打开一次加一：同名同大小的两个文件也要当成两份。 */
+  /** 正在阅读的文件（PDF / Word / 图片）。key 每打开一次加一：重新打开同一个文件也要当成新的一份。 */
   const [reader, setReader] = useState<{ file: File; key: number }>();
   const readerFile = reader?.file;
+  const readerKey = reader?.key;
+  /** 这个文件的内容标识和已有的子会话；key 对不上说明还是上一份文件的结果。 */
+  const [fileInfo, setFileInfo] = useState<{
+    key: number;
+    id: string;
+    sessions: ConversationSummary[];
+  }>();
+  const readerInfo = fileInfo?.key === readerKey ? fileInfo : undefined;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const fileButtonRef = useRef<HTMLButtonElement>(null);
   const boardButtonRef = useRef<HTMLButtonElement>(null);
@@ -127,6 +143,7 @@ function Workspace({
   const online = useBackendOnline(config);
   const capabilities = useCapabilities(config, online);
   const history = useHistory();
+  const { children: loadChildren, byFile: loadByFile, saveChild } = history;
   const width = useWindowWidth();
   const wide = width >= SIDEBAR_MIN_WIDTH;
   const dockBoard = width >= BOARD_DOCK_MIN_WIDTH;
@@ -161,10 +178,13 @@ function Workspace({
 
   const save = history.save;
   const deleted = useRef(new Set<string>());
+  /** 主会话最近一次交回来的消息：开子会话时拿它当上下文，ChatView 里的实时消息 App 拿不到。 */
+  const latest = useRef<Session>(undefined);
   // 会话内容在生成结束后由 ChatView 交回来，这里统一写进本机历史。
   const persist = useCallback(
     (id: string, messages: UIMessage[]) => {
       if (deleted.current.has(id)) return;
+      latest.current = { id, messages };
       void save(id, messages);
     },
     [save],
@@ -172,16 +192,29 @@ function Workspace({
 
   const title = history.items.find((item) => item.id === session.id)?.title ?? "新对话";
 
-  const loadChildren = history.children;
   useEffect(() => {
     let active = true;
-    void loadChildren(session.id).then((items) => {
-      if (active) setChildSessions(items);
+    const parentId = session.id;
+    void loadChildren(parentId).then((items) => {
+      if (active) setChildren({ parentId, items });
     });
     return () => {
       active = false;
     };
   }, [loadChildren, session.id]);
+
+  useEffect(() => {
+    if (!readerFile || readerKey === undefined) return;
+    let active = true;
+    void fileId(readerFile)
+      .then(async (id) => ({ key: readerKey, id, sessions: await loadByFile(id) }))
+      .then((info) => {
+        if (active) setFileInfo(info);
+      });
+    return () => {
+      active = false;
+    };
+  }, [readerFile, readerKey, loadByFile]);
 
   // 一个会话一块画板，换会话就换成那一块。
   useEffect(() => {
@@ -208,16 +241,21 @@ function Workspace({
   /** 打开一个已经存在的子会话（BTW）。 */
   async function openChild(id: string) {
     const stored = await history.load(id);
-    if (!stored) return;
+    if (!stored?.anchor) return;
     setChildExpanded(false);
     setActiveChild({
       id: stored.id,
       messages: stored.messages,
       contextCount: stored.contextCount ?? 0,
-      quote: stored.anchor?.quote,
-      parentId: stored.parentId ?? session.id,
-      messageId: stored.anchor?.messageId ?? "",
+      anchor: stored.anchor,
+      parentId: stored.parentId,
+      quote: stored.anchor.kind === "message" ? stored.anchor.quote : undefined,
     });
+  }
+
+  function startDraft(draft: Omit<ActiveChild, "id">) {
+    setChildExpanded(false);
+    setActiveChild({ id: newConversationId(), ...draft });
   }
 
   /**
@@ -225,19 +263,16 @@ function Workspace({
    * 提问之前不落库，也就不会在主会话里留气泡。
    */
   function draftChild(messageId: string, extra: { quote?: string; files?: File[] } = {}) {
-    setChildExpanded(false);
-    setActiveChild({
-      id: newConversationId(),
-      messages: session.messages,
-      contextCount: session.messages.length,
+    const context = latest.current?.id === session.id ? latest.current.messages : session.messages;
+    startDraft({
+      messages: context,
+      contextCount: context.length,
       parentId: session.id,
-      messageId,
+      anchor: { kind: "message", messageId, quote: extra.quote ?? "" },
       ...extra,
     });
   }
 
-  const persistChild = history.saveChild;
-  const refreshChildren = history.children;
   const activeChildRef = useRef(activeChild);
   useEffect(() => {
     activeChildRef.current = activeChild;
@@ -249,19 +284,23 @@ function Workspace({
     (id: string, messages: UIMessage[]) => {
       const child = activeChildRef.current;
       if (!child || child.id !== id) return;
-      void persistChild(id, messages, {
-        parentId: child.parentId,
-        anchor: { messageId: child.messageId, quote: child.quote ?? "" },
-        contextCount: child.contextCount,
-      })
-        .then(() => refreshChildren(session.id).then(setChildSessions))
+      const { anchor, parentId } = child;
+      void saveChild(id, messages, { parentId, anchor, contextCount: child.contextCount })
+        .then(async () => {
+          if (anchor.kind === "file") {
+            const sessions = await loadByFile(anchor.fileId);
+            setFileInfo((info) => (info?.id === anchor.fileId ? { ...info, sessions } : info));
+          } else if (parentId) {
+            setChildren({ parentId, items: await loadChildren(parentId) });
+          }
+        })
         .then(() =>
           setActiveChild((current) =>
             current && current.id === id ? { ...current, messages } : current,
           ),
         );
     },
-    [persistChild, refreshChildren, session.id],
+    [saveChild, loadByFile, loadChildren],
   );
 
   /** 画板里框选的那块开子会话：图片先进输入框，提问之后才建记录。 */
@@ -270,11 +309,17 @@ function Workspace({
     draftChild(boardAnchorId(session.id), { files: [file] });
   }
 
-  /** 文件里选中的文字、框选的一块（扫描页、图片）开子会话；锚点用文件名 + 大小，重开同一份文件还能找回。 */
-  function askFromFile(extra: { quote?: string; files?: File[] }) {
-    if (!readerFile) return;
-    setReader(undefined);
-    draftChild(fileAnchorId(readerFile.name, readerFile.size), extra);
+  /** 文件里选中的文字、框选的一块（扫描页、图片）开子会话；阅读器留在下面，抽屉关掉就回到原来的位置。 */
+  async function askFromFile(extra: { quote?: string; files?: File[] }) {
+    const file = readerFile;
+    if (!file) return;
+    // 内容标识是异步算的，图快一点选完就问时还没算好，这里现算一次。
+    const anchor: ChildAnchor = {
+      kind: "file",
+      fileId: readerInfo?.id ?? (await fileId(file)),
+      name: file.name,
+    };
+    startDraft({ messages: [], contextCount: 0, anchor, ...extra });
   }
 
   /** 打开文件时收起画板：两块浮层同时出现会挡住内容。 */
@@ -282,6 +327,13 @@ function Workspace({
     setBoardOpen(false);
     setReader((current) => ({ file: picked, key: (current?.key ?? 0) + 1 }));
   }
+
+  /** 画板开出来的子会话没有对应消息，气泡不会出现在回答里，改在画板底部列出来。 */
+  const fromBoard = useCallback(
+    (item: ConversationSummary) =>
+      item.anchor?.kind === "message" && item.anchor.messageId === boardAnchorId(session.id),
+    [session.id],
+  );
 
   /** 换会话前把抽屉、子会话、画板、阅读器都收起来。 */
   function resetViews() {
@@ -340,13 +392,7 @@ function Workspace({
 
   const status = online === undefined ? "检查连接…" : online ? "已连接" : "无法连接";
   const badge = online === undefined ? "processing" : online ? "success" : "error";
-  // 画板开出来的子会话没有对应消息，气泡不会出现在正文里，改在画板底部列出来。
-  const boardSessions = childSessions.filter(
-    (item) => item.anchor?.messageId === boardAnchorId(session.id),
-  );
-  // 文件里开的子会话同理，列在阅读器标题栏。
-  const readerAnchor = readerFile ? fileAnchorId(readerFile.name, readerFile.size) : "";
-  const fileSessions = childSessions.filter((item) => item.anchor?.messageId === readerAnchor);
+  const boardSessions = childSessions.filter(fromBoard);
 
   // 子会话在抽屉和主区域之间切换时会重新挂载，所以初始消息取手里最新的那份。
   const childView = activeChild ? (
@@ -461,10 +507,10 @@ function Workspace({
         <FileViewer
           key={reader.key}
           file={reader.file}
-          sessions={fileSessions}
+          sessions={readerInfo?.sessions ?? []}
           onOpenChild={(id) => void openChild(id)}
-          onQuoteText={(text) => askFromFile({ quote: text })}
-          onQuoteImage={(cropped) => askFromFile({ files: [cropped] })}
+          onQuoteText={(text) => void askFromFile({ quote: text })}
+          onQuoteImage={(cropped) => void askFromFile({ files: [cropped] })}
           onClose={() => setReader(undefined)}
         />
       )}

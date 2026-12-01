@@ -15,7 +15,6 @@ import type { RefObject } from "react";
 import type { Capabilities } from "../lib/api";
 import type { ConversationSummary } from "../lib/history";
 import { type AnswerBlock, type ToolCall, answerBlocks, imagesOf, textOf } from "../lib/messages";
-import { type Anchor, distributeAnchors, splitAtAnchors } from "../lib/paragraphs";
 import { splitQuote } from "../lib/quote";
 import type { SpeakerState } from "../hooks/useSpeaker";
 import { Markdown } from "./Markdown";
@@ -104,76 +103,42 @@ function SiteIcon({ src }: { src?: string }) {
   );
 }
 
-/** 被引用的那段正文末尾的小气泡，点开进入子会话。 */
-function ChildChip({ child, onOpen }: { child: ConversationSummary; onOpen: (id: string) => void }) {
-  const turns = child.turns ?? 0;
-  return (
-    <button type="button" className="btw-chip" onClick={() => onOpen(child.id)}>
-      <MessageOutlined />
-      <span>{turns > 0 ? `顺便一提 · ${turns}` : "顺便一提"}</span>
-    </button>
-  );
+/** 气泡上引用的开头几个字：同一条回答上有多个子会话时靠它分辨。 */
+const CHIP_QUOTE_CHARS = 12;
+
+function chipLabel(child: ConversationSummary): string {
+  const quote =
+    child.anchor?.kind === "message" ? child.anchor.quote.replace(/\s+/g, " ").trim() : "";
+  const chars = Array.from(quote);
+  const excerpt =
+    chars.length > CHIP_QUOTE_CHARS ? `${chars.slice(0, CHIP_QUOTE_CHARS).join("")}…` : quote;
+  return `${excerpt ? `「${excerpt}」` : "顺便一提"} · ${child.turns ?? 0} 轮`;
 }
 
-/**
- * 一段正文。有子会话挂在这段话上时，按段落切开，把气泡放在引用文字所在那一段的末尾。
- */
-function AnswerText({
-  text,
-  final,
-  anchors,
+/** 回答末尾的小气泡，一个子会话一个，点开进入子会话（BTW）。 */
+function ChildChips({
   sessions,
   onOpen,
 }: {
-  text: string;
-  final: boolean;
-  anchors: Anchor[];
   sessions: ConversationSummary[];
   onOpen: (id: string) => void;
 }) {
-  if (anchors.length === 0) return <Markdown final={final}>{text}</Markdown>;
-
-  const sections = splitAtAnchors(text, anchors);
   return (
-    <>
-      {sections.map((section, index) => (
-        <div key={index} className="answer-section">
-          {section.text !== "" && <Markdown final={final}>{section.text}</Markdown>}
-          {section.childIds.map((id) => {
-            const child = sessions.find((item) => item.id === id);
-            return child ? <ChildChip key={id} child={child} onOpen={onOpen} /> : null;
-          })}
-        </div>
+    <div className="btw-chips">
+      {sessions.map((child) => (
+        <button key={child.id} type="button" className="btw-chip" onClick={() => onOpen(child.id)}>
+          <MessageOutlined />
+          <span>{chipLabel(child)}</span>
+        </button>
       ))}
-    </>
+    </div>
   );
 }
 
-function AnswerPart({
-  block,
-  streaming,
-  anchors,
-  sessions,
-  onOpenChild,
-}: {
-  block: AnswerBlock;
-  streaming: boolean;
-  /** 挂在这一块正文上的子会话。 */
-  anchors: Anchor[];
-  sessions: ConversationSummary[];
-  onOpenChild: (id: string) => void;
-}) {
+function AnswerPart({ block, streaming }: { block: AnswerBlock; streaming: boolean }) {
   switch (block.kind) {
     case "text":
-      return (
-        <AnswerText
-          text={block.text}
-          final={!block.streaming}
-          anchors={anchors}
-          sessions={sessions}
-          onOpen={onOpenChild}
-        />
-      );
+      return <Markdown final={!block.streaming}>{block.text}</Markdown>;
     case "reasoning":
       return <Thinking text={block.text} active={streaming && block.streaming} />;
     case "sources":
@@ -277,18 +242,9 @@ export function MessageList({
 
         const answer = textOf(message);
         const phase = speaking?.id === message.id ? speaking.phase : undefined;
-        // 这条消息上挂着的子会话；气泡插在引用文字所在那一段末尾。
-        const mine = childSessions.filter((child) => child.anchor?.messageId === message.id);
-        const anchors = mine.flatMap((child) =>
-          child.anchor ? [{ id: child.id, quote: child.anchor.quote }] : [],
+        const mine = childSessions.filter(
+          (child) => child.anchor?.kind === "message" && child.anchor.messageId === message.id,
         );
-        // 正文被工具、来源隔成几块时，每个气泡只能出现一次。
-        const groups = distributeAnchors(
-          blocks.flatMap((block) => (block.kind === "text" ? [block.text] : [])),
-          anchors,
-        );
-        let nextGroup = 0;
-        const blockAnchors = blocks.map((block) => (block.kind === "text" ? groups[nextGroup++] : []));
 
         return (
           <Bubble
@@ -299,15 +255,9 @@ export function MessageList({
             content={
               <div className="answer" data-message-id={message.id}>
                 {blocks.map((block, index) => (
-                  <AnswerPart
-                    key={index}
-                    block={block}
-                    streaming={streaming}
-                    anchors={blockAnchors[index]}
-                    sessions={mine}
-                    onOpenChild={onOpenChild}
-                  />
+                  <AnswerPart key={index} block={block} streaming={streaming} />
                 ))}
+                {mine.length > 0 && <ChildChips sessions={mine} onOpen={onOpenChild} />}
                 {/* 边生成边读时按钮要留着，用户才能中途停掉 */}
                 {capabilities.tts && answer && (!streaming || phase) && (
                   <div className="answer-actions">

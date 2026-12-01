@@ -2,7 +2,7 @@ import type { UIMessage } from "ai";
 import { IDBFactory } from "fake-indexeddb";
 import { describe, expect, it } from "vitest";
 
-import { type StoredConversation, deriveTitle, openHistory } from "./history";
+import { type ChildAnchor, type StoredConversation, deriveTitle, openHistory } from "./history";
 
 function message(id: string, text: string): UIMessage {
   return { id, role: "user", parts: [{ type: "text", text }] };
@@ -26,6 +26,29 @@ function conversation(
 
 function freshStore() {
   return openHistory(new IDBFactory(), `test-${Math.random()}`);
+}
+
+const FILE_ANCHOR: ChildAnchor & { kind: "file" } = {
+  kind: "file",
+  fileId: "0123456789abcdef",
+  name: "真题.pdf",
+};
+
+/** 绕过 HistoryStore，直接看某条会话在库里存了哪些消息。 */
+function storedMessageIds(db: IDBDatabase, id: string): Promise<string[]> {
+  return new Promise((resolve, reject) => {
+    const request = db.transaction("contents").objectStore("contents").get(id);
+    request.onsuccess = () => resolve((request.result.messages as UIMessage[]).map((m) => m.id));
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function openRaw(factory: IDBFactory, name: string, version?: number): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = factory.open(name, version);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
 }
 
 describe("deriveTitle", () => {
@@ -168,9 +191,8 @@ describe("openHistory", () => {
     await store.save({
       id: "btw",
       updatedAt: 2,
-      title: "顺便一提",
       parentId: "main",
-      anchor: { messageId: "a1", quote: "这里有一段被引用的话" },
+      anchor: { kind: "message", messageId: "a1", quote: "这里有一段被引用的话" },
       contextCount: 1,
       messages: [
         message("m1", "主会话"),
@@ -182,11 +204,11 @@ describe("openHistory", () => {
     expect(await store.children("main")).toEqual([
       {
         id: "btw",
-        title: "顺便一提",
+        title: "顺便问一句",
         updatedAt: 2,
         createdAt: 2,
         parentId: "main",
-        anchor: { messageId: "a1", quote: "这里有一段被引用的话" },
+        anchor: { kind: "message", messageId: "a1", quote: "这里有一段被引用的话" },
         turns: 1,
         contextCount: 1,
       },
@@ -203,9 +225,8 @@ describe("openHistory", () => {
     await store.save({
       id: "btw",
       updatedAt: 2,
-      title: "顺便一提",
       parentId: "main",
-      anchor: { messageId: "a1", quote: "引用" },
+      anchor: { kind: "message", messageId: "a1", quote: "引用" },
       contextCount: 1,
       messages: [message("m1", "主会话")],
     });
@@ -220,7 +241,7 @@ describe("openHistory", () => {
     expect(child).toMatchObject({
       id: "btw",
       parentId: "main",
-      anchor: { messageId: "a1", quote: "引用" },
+      anchor: { kind: "message", messageId: "a1", quote: "引用" },
       contextCount: 1,
       turns: 2,
     });
@@ -234,7 +255,7 @@ describe("openHistory", () => {
       id,
       updatedAt,
       parentId: "main",
-      anchor: { messageId: "a1", quote: "引用" },
+      anchor: { kind: "message", messageId: "a1", quote: "引用" } as const,
       messages: [message("m1", "主会话")],
     });
     await store.save(child("first", 2));
@@ -252,12 +273,174 @@ describe("openHistory", () => {
       id: "btw",
       updatedAt: 2,
       parentId: "main",
-      anchor: { messageId: "a1", quote: "引用" },
+      anchor: { kind: "message", messageId: "a1", quote: "引用" },
       messages: [message("m1", "主会话")],
     });
 
     await store.remove("main");
     expect(await store.children("main")).toEqual([]);
     expect(await store.load("btw")).toBeUndefined();
+  });
+
+  it("子会话只存分叉之后的消息，读出来时前面接上父会话的前缀", async () => {
+    const factory = new IDBFactory();
+    const name = "prefix";
+    const store = openHistory(factory, name);
+    const parent = [message("m1", "主会话"), message("m2", "第二问"), message("m3", "第三问")];
+    await store.save(conversation("main", 1, parent));
+    await store.save({
+      id: "btw",
+      updatedAt: 2,
+      parentId: "main",
+      anchor: { kind: "message", messageId: "m2", quote: "引用" },
+      contextCount: 2,
+      messages: [...parent.slice(0, 2), message("b1", "子会话提问")],
+    });
+
+    const db = await openRaw(factory, name);
+    expect(await storedMessageIds(db, "btw")).toEqual(["b1"]);
+    db.close();
+
+    const loaded = await store.load("btw");
+    expect(loaded?.messages.map((m) => m.id)).toEqual(["m1", "m2", "b1"]);
+    expect(loaded).toMatchObject({ contextCount: 2, turns: 1, title: "子会话提问" });
+  });
+
+  it("子会话的前缀对不上父会话时，保留完整消息，不丢数据", async () => {
+    const store = freshStore();
+    await store.save(conversation("main", 1, [message("m1", "主会话")]));
+    // 父会话里没有这么多条（还没存下来）。
+    await store.save({
+      id: "short",
+      updatedAt: 2,
+      parentId: "main",
+      anchor: { kind: "message", messageId: "m1", quote: "引用" },
+      contextCount: 2,
+      messages: [message("m1", "主会话"), message("x", "没存下来的"), message("b1", "提问")],
+    });
+    // 条数够但 id 不一致。
+    await store.save({
+      id: "other",
+      updatedAt: 3,
+      parentId: "main",
+      anchor: { kind: "message", messageId: "m1", quote: "引用" },
+      contextCount: 1,
+      messages: [message("zzz", "别的"), message("b2", "提问")],
+    });
+
+    for (const [id, ids] of [
+      ["short", ["m1", "x", "b1"]],
+      ["other", ["zzz", "b2"]],
+    ] as const) {
+      const loaded = await store.load(id);
+      expect(loaded?.contextCount).toBe(0);
+      expect(loaded?.messages.map((m) => m.id)).toEqual(ids);
+    }
+  });
+
+  it("文件子会话没有父会话：不进侧栏，按 fileId 找得回，别的文件找不到", async () => {
+    const store = freshStore();
+    await store.save(conversation("main", 1, [message("m1", "主会话")]));
+    const ask = (id: string, updatedAt: number, anchor: ChildAnchor) => ({
+      id,
+      updatedAt,
+      anchor,
+      messages: [message(`q-${id}`, `关于${id}`)],
+    });
+    await store.save(ask("f2", 3, FILE_ANCHOR));
+    await store.save(ask("f1", 2, FILE_ANCHOR));
+    await store.save(ask("g1", 4, { ...FILE_ANCHOR, fileId: "ffffffffffffffff" }));
+
+    expect((await store.list()).map((item) => item.id)).toEqual(["main"]);
+    expect((await store.byFile(FILE_ANCHOR.fileId)).map((item) => item.id)).toEqual(["f1", "f2"]);
+    expect(await store.byFile("0000000000000000")).toEqual([]);
+    expect(await store.children("main")).toEqual([]);
+    expect(await store.load("f1")).toMatchObject({
+      contextCount: 0,
+      anchor: FILE_ANCHOR,
+      turns: 1,
+    });
+  });
+
+  it("删主会话只删它的子会话，文件子会话和别的会话不受影响", async () => {
+    const store = freshStore();
+    await store.save(conversation("main", 1, [message("m1", "主会话")]));
+    await store.save(conversation("other", 2, [message("o1", "别的会话")]));
+    await store.save({
+      id: "btw",
+      updatedAt: 3,
+      parentId: "main",
+      anchor: { kind: "message", messageId: "m1", quote: "引用" },
+      contextCount: 1,
+      messages: [message("m1", "主会话"), message("b1", "提问")],
+    });
+    await store.save({ id: "file", updatedAt: 4, anchor: FILE_ANCHOR, messages: [message("f1", "文件")] });
+
+    await store.remove("main");
+
+    expect(await store.load("btw")).toBeUndefined();
+    expect(await store.load("file")).toBeDefined();
+    expect(await store.load("other")).toBeDefined();
+  });
+});
+
+describe("升级到 v2", () => {
+  /** 造一份 v1 的库：子会话完整复制了主会话的消息，锚点没有 kind。 */
+  async function legacyDatabase(): Promise<{ factory: IDBFactory; name: string }> {
+    const factory = new IDBFactory();
+    const name = "legacy";
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = factory.open(name, 1);
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore("conversations", { keyPath: "id" }).createIndex("updatedAt", "updatedAt");
+        request.result.createObjectStore("contents", { keyPath: "id" });
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const parent = [message("m1", "主会话"), message("m2", "第二问")];
+    const meta = (id: string, extra: object) => ({ id, title: id, updatedAt: 5, createdAt: 5, ...extra });
+    const transaction = db.transaction(["conversations", "contents"], "readwrite");
+    const metas = transaction.objectStore("conversations");
+    const contents = transaction.objectStore("contents");
+    metas.put(meta("main", {}));
+    contents.put({ id: "main", messages: [...parent, message("m3", "后来又问的")] });
+    metas.put(meta("btw", { parentId: "main", anchor: { messageId: "m2", quote: "引用" }, turns: 1, contextCount: 2 }));
+    contents.put({ id: "btw", messages: [...parent, message("b1", "子会话提问")] });
+    metas.put(meta("lost", { parentId: "gone", anchor: { messageId: "m2", quote: "引用" }, turns: 1, contextCount: 2 }));
+    contents.put({ id: "lost", messages: [...parent, message("b2", "父会话没了")] });
+    await new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+    db.close();
+    return { factory, name };
+  }
+
+  it("子会话只留分叉之后的消息，读出来和升级前一样", async () => {
+    const { factory, name } = await legacyDatabase();
+    const store = openHistory(factory, name);
+
+    const btw = await store.load("btw");
+    expect(btw?.messages.map((m) => m.id)).toEqual(["m1", "m2", "b1"]);
+    expect(btw).toMatchObject({
+      parentId: "main",
+      anchor: { kind: "message", messageId: "m2", quote: "引用" },
+      contextCount: 2,
+      turns: 1,
+    });
+    const db = await openRaw(factory, name);
+    expect(await storedMessageIds(db, "btw")).toEqual(["b1"]);
+    expect(await storedMessageIds(db, "main")).toEqual(["m1", "m2", "m3"]);
+    db.close();
+    expect((await store.list()).map((item) => item.id)).toEqual(["main"]);
+  });
+
+  it("父会话已经不在的子会话保留完整消息，上下文条数置 0", async () => {
+    const { factory, name } = await legacyDatabase();
+    const lost = await openHistory(factory, name).load("lost");
+
+    expect(lost?.contextCount).toBe(0);
+    expect(lost?.messages.map((m) => m.id)).toEqual(["m1", "m2", "b2"]);
   });
 });

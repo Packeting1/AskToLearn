@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fileAnchorId, fileKind, stripUnsafeLinks } from "./fileViewer";
+import { fileKind, stripUnsafeLinks } from "./fileViewer";
 
 describe("fileKind", () => {
   it("按扩展名认出 PDF、Word 和图片", () => {
@@ -13,15 +13,6 @@ describe("fileKind", () => {
     expect(fileKind("说明.txt")).toBe("other");
     expect(fileKind("旧文档.rtf")).toBe("other");
     expect(fileKind("没有扩展名")).toBe("other");
-  });
-});
-
-describe("fileAnchorId", () => {
-  it("同名同大小得到同一个 id", () => {
-    const id = fileAnchorId("真题.pdf", 1024);
-    expect(id).toBe("file:真题.pdf:1024");
-    expect(fileAnchorId("真题.pdf", 1024)).toBe(id);
-    expect(fileAnchorId("真题.pdf", 2048)).not.toBe(id);
   });
 });
 

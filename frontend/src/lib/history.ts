@@ -8,33 +8,38 @@ export interface ConversationSummary {
   updatedAt: number;
   /** 第一次保存的时间；子会话的气泡按它排，不会因为又问了一句就换位置。旧记录没有这一项，按 updatedAt 算。 */
   createdAt?: number;
-  /** 子引用会话（BTW）才有：挂在哪个主会话上。子会话不出现在侧栏列表里。 */
+  /** 子引用会话（BTW）才有：挂在哪个主会话上。有 parentId 或 anchor 的都不出现在侧栏列表里。 */
   parentId?: string;
-  /** 子会话挂在主会话的哪条消息、哪段文字上，决定气泡插在哪里。 */
+  /** 子会话的来历：挂在主会话的哪条消息上，或是从哪个文件开出来的。 */
   anchor?: ChildAnchor;
   /** 子会话问过几次（用户消息条数），气泡上显示。 */
   turns?: number;
-  /** 子会话消息里有几条是从主会话继承来的上下文，抽屉里不显示它们。 */
+  /** 子会话开始时从主会话继承了几条消息当上下文，抽屉里不显示它们。 */
   contextCount?: number;
 }
 
-export interface ChildAnchor {
-  /** 主会话里被引用的那条消息。 */
-  messageId: string;
-  /** 引用的那段文字，用来找到气泡该插在哪一段后面。 */
-  quote: string;
-}
+export type ChildAnchor =
+  | {
+      kind: "message";
+      /** 主会话里被引用的那条消息（画板开出来的用 `board:` 前缀，没有对应消息）。 */
+      messageId: string;
+      /** 引用的那段文字，气泡上显示它的开头。 */
+      quote: string;
+    }
+  /** 从文件阅读器开出来的：不属于任何主会话，靠 fileId（内容标识）找回。 */
+  | { kind: "file"; fileId: string; name: string };
 
+/** 读出来的会话带完整消息；子会话前面接着父会话的前 contextCount 条。 */
 export interface StoredConversation extends ConversationSummary {
   messages: UIMessage[];
 }
 
-/** 保存会话时给的东西：标题可以不给（首次保存时按第一条提问生成）。 */
+/** 保存会话时给的东西：标题首次保存时按第一条提问生成。 */
 export interface ConversationInput {
   id: string;
   updatedAt: number;
+  /** 子会话传前缀加自己的全部消息，由这里切掉继承的前缀再存。 */
   messages: UIMessage[];
-  title?: string;
   parentId?: string;
   anchor?: ChildAnchor;
   contextCount?: number;
@@ -43,7 +48,7 @@ export interface ConversationInput {
 const TITLE_MAX_CHARS = 30;
 
 const DB_NAME = "asktolearn";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const META_STORE = "conversations";
 const CONTENT_STORE = "contents";
 
@@ -70,6 +75,26 @@ export function deriveTitle(messages: UIMessage[]): string {
   return imagesOf(firstQuestion).length > 0 ? "图片提问" : "新对话";
 }
 
+/**
+ * 子会话只存自己的消息，前 contextCount 条从父会话取。父会话只会往后追加，所以前缀不会变；
+ * 但父会话缺失、比 contextCount 短、或消息对不上时，宁可把完整消息留在子会话里（contextCount 置 0）也不丢数据。
+ */
+function splitContext(
+  parent: UIMessage[] | undefined,
+  messages: UIMessage[],
+  contextCount: number,
+): { contextCount: number; own: UIMessage[] } {
+  const intact =
+    contextCount === 0 ||
+    (parent !== undefined &&
+      parent.length >= contextCount &&
+      messages.length >= contextCount &&
+      parent.slice(0, contextCount).every((message, index) => message.id === messages[index].id));
+  return intact
+    ? { contextCount, own: messages.slice(contextCount) }
+    : { contextCount: 0, own: messages };
+}
+
 function promisifyRequest<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
@@ -85,16 +110,58 @@ function transactionDone(transaction: IDBTransaction): Promise<void> {
   });
 }
 
+/**
+ * v1 里子会话完整复制了主会话的消息、锚点没有 kind：改成只存分叉之后的消息。
+ * 全程用回调发请求：升级事务在事件回调之外会变成 inactive，await 之后再发请求会抛 TransactionInactiveError。
+ */
+function migrateChildren(transaction: IDBTransaction): void {
+  const metas = transaction.objectStore(META_STORE);
+  const contents = transaction.objectStore(CONTENT_STORE);
+  const all = metas.getAll();
+  all.onsuccess = () => {
+    for (const meta of all.result as ConversationSummary[]) {
+      if (!meta.anchor) continue;
+      const anchor = { ...meta.anchor, kind: "message" } as ChildAnchor;
+      const content = contents.get(meta.id);
+      content.onsuccess = () => {
+        const stored = content.result as ContentRecord | undefined;
+        if (!stored) {
+          metas.put({ ...meta, anchor });
+          return;
+        }
+        if (!meta.parentId || !meta.contextCount) {
+          metas.put({ ...meta, anchor, contextCount: 0 });
+          return;
+        }
+        const parent = contents.get(meta.parentId);
+        parent.onsuccess = () => {
+          const { contextCount, own } = splitContext(
+            (parent.result as ContentRecord | undefined)?.messages,
+            stored.messages,
+            meta.contextCount ?? 0,
+          );
+          metas.put({ ...meta, anchor, contextCount });
+          contents.put({ id: meta.id, messages: own } satisfies ContentRecord);
+        };
+      };
+    }
+  };
+}
+
 function openDatabase(factory: IDBFactory, name: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = factory.open(name, DB_VERSION);
-    request.onupgradeneeded = () => {
+    request.onupgradeneeded = (event) => {
       const db = request.result;
       if (!db.objectStoreNames.contains(META_STORE)) {
         db.createObjectStore(META_STORE, { keyPath: "id" }).createIndex("updatedAt", "updatedAt");
       }
       if (!db.objectStoreNames.contains(CONTENT_STORE)) {
         db.createObjectStore(CONTENT_STORE, { keyPath: "id" });
+      }
+      // 迁移失败整个事务回滚，留在 v1，不留下改了一半的数据。
+      if (event.oldVersion >= 1 && event.oldVersion < 2 && request.transaction) {
+        migrateChildren(request.transaction);
       }
     };
     request.onsuccess = () => resolve(request.result);
@@ -114,12 +181,14 @@ export interface HistoryStore {
   list(options?: ListOptions): Promise<ConversationSummary[]>;
   /** 某个主会话下挂着的子会话（BTW），按创建时间排。 */
   children(parentId: string): Promise<ConversationSummary[]>;
+  /** 从某个文件（见 fileId）开出来的子会话，按创建时间排。 */
+  byFile(fileId: string): Promise<ConversationSummary[]>;
   load(id: string): Promise<StoredConversation | undefined>;
   /** 首次保存用第一条提问当标题；之后只更新内容和时间，用户改过的标题不会被覆盖。 */
   save(conversation: ConversationInput): Promise<void>;
   /** 只改标题，不动消息和排序。 */
   rename(id: string, title: string): Promise<void>;
-  /** 删主会话时连它下面的子会话一起删。 */
+  /** 删主会话时连它直接挂着的子会话一起删（子会话不再嵌套）。 */
   remove(id: string): Promise<void>;
   clear(): Promise<void>;
 }
@@ -134,6 +203,22 @@ export function openHistory(
   name: string = DB_NAME,
 ): HistoryStore {
   const database = openDatabase(factory, name);
+
+  /** 子会话的元数据都很小，直接全读出来筛。 */
+  async function sessionsWhere(
+    match: (meta: ConversationSummary) => boolean,
+  ): Promise<ConversationSummary[]> {
+    const db = await database;
+    const transaction = db.transaction(META_STORE, "readonly");
+    const done = transactionDone(transaction);
+    const all = (await promisifyRequest(
+      transaction.objectStore(META_STORE).getAll(),
+    )) as ConversationSummary[];
+    await done;
+    return all
+      .filter(match)
+      .sort((a, b) => (a.createdAt ?? a.updatedAt) - (b.createdAt ?? b.updatedAt));
+  }
 
   return {
     async list(options = {}) {
@@ -152,8 +237,8 @@ export function openHistory(
             return;
           }
           const meta = cursor.value as ConversationSummary;
-          // 子会话只挂在主会话的消息里，不进侧栏列表；分页也不能数它。
-          if (meta.parentId) {
+          // 子会话只在主会话的消息和文件阅读器里出现，不进侧栏列表；分页也不能数它。
+          if (meta.parentId || meta.anchor) {
             cursor.continue();
             return;
           }
@@ -171,36 +256,30 @@ export function openHistory(
       return items;
     },
 
-    async children(parentId) {
-      const db = await database;
-      const transaction = db.transaction(META_STORE, "readonly");
-      const done = transactionDone(transaction);
-      const all = (await promisifyRequest(
-        transaction.objectStore(META_STORE).getAll(),
-      )) as ConversationSummary[];
-      await done;
-      return all
-        .filter((meta) => meta.parentId === parentId)
-        .sort((a, b) => (a.createdAt ?? a.updatedAt) - (b.createdAt ?? b.updatedAt));
-    },
+    children: (parentId) => sessionsWhere((meta) => meta.parentId === parentId),
+
+    byFile: (fileId) =>
+      sessionsWhere((meta) => meta.anchor?.kind === "file" && meta.anchor.fileId === fileId),
 
     async load(id) {
       const db = await database;
       const transaction = db.transaction([META_STORE, CONTENT_STORE], "readonly");
       const done = transactionDone(transaction);
+      const contents = transaction.objectStore(CONTENT_STORE);
       const meta = (await promisifyRequest(
         transaction.objectStore(META_STORE).get(id),
       )) as ConversationSummary | undefined;
-      if (!meta) {
-        await done;
-        return undefined;
-      }
-      const content = (await promisifyRequest(
-        transaction.objectStore(CONTENT_STORE).get(id),
-      )) as ContentRecord | undefined;
+      const content = meta
+        ? ((await promisifyRequest(contents.get(id))) as ContentRecord | undefined)
+        : undefined;
+      const parent =
+        meta?.parentId && meta.contextCount
+          ? ((await promisifyRequest(contents.get(meta.parentId))) as ContentRecord | undefined)
+          : undefined;
       await done;
-      if (!content) return undefined;
-      return { ...meta, messages: content.messages };
+      if (!meta || !content) return undefined;
+      const inherited = parent?.messages.slice(0, meta.contextCount) ?? [];
+      return { ...meta, messages: [...inherited, ...content.messages] };
     },
 
     async save(conversation) {
@@ -208,29 +287,33 @@ export function openHistory(
       const transaction = db.transaction([META_STORE, CONTENT_STORE], "readwrite");
       const done = transactionDone(transaction);
       const metas = transaction.objectStore(META_STORE);
+      const contents = transaction.objectStore(CONTENT_STORE);
       const existing = (await promisifyRequest(metas.get(conversation.id))) as
         | ConversationSummary
         | undefined;
-      // 子会话前面的 contextCount 条是从主会话继承来的，不算"问过几次"。
-      const contextCount = existing?.contextCount ?? conversation.contextCount ?? 0;
-      const turns = conversation.messages
-        .slice(contextCount)
-        .filter((message) => message.role === "user").length;
+      const parentId = existing?.parentId ?? conversation.parentId;
+      const parent = parentId
+        ? ((await promisifyRequest(contents.get(parentId))) as ContentRecord | undefined)
+        : undefined;
+      const { contextCount, own } = splitContext(
+        parent?.messages,
+        conversation.messages,
+        existing?.contextCount ?? conversation.contextCount ?? 0,
+      );
       metas.put({
         id: conversation.id,
-        title:
-          existing?.title ?? conversation.title ?? deriveTitle(conversation.messages),
+        title: existing?.title ?? deriveTitle(own),
         updatedAt: conversation.updatedAt,
         createdAt: existing ? (existing.createdAt ?? existing.updatedAt) : conversation.updatedAt,
-        parentId: existing?.parentId ?? conversation.parentId,
+        parentId,
         anchor: existing?.anchor ?? conversation.anchor,
-        turns,
+        turns: own.filter((message) => message.role === "user").length,
         contextCount,
       } satisfies ConversationSummary);
-      transaction.objectStore(CONTENT_STORE).put({
+      contents.put({
         id: conversation.id,
         // 思考过程不存：它只在这一次对话里有意义，历史会话重开时也不用再看一遍。
-        messages: withoutReasoning(conversation.messages),
+        messages: withoutReasoning(own),
       } satisfies ContentRecord);
       await done;
     },
@@ -251,21 +334,11 @@ export function openHistory(
       const done = transactionDone(transaction);
       const metas = transaction.objectStore(META_STORE);
       const all = (await promisifyRequest(metas.getAll())) as ConversationSummary[];
-      // 连挂在它下面的子会话一起删，别留下看不见的孤儿。
-      const doomed = new Set([id]);
-      let grew = true;
-      while (grew) {
-        grew = false;
-        for (const meta of all) {
-          if (meta.parentId && doomed.has(meta.parentId) && !doomed.has(meta.id)) {
-            doomed.add(meta.id);
-            grew = true;
-          }
-        }
-      }
-      for (const target of doomed) {
-        metas.delete(target);
-        transaction.objectStore(CONTENT_STORE).delete(target);
+      const contents = transaction.objectStore(CONTENT_STORE);
+      for (const meta of all) {
+        if (meta.id !== id && meta.parentId !== id) continue;
+        metas.delete(meta.id);
+        contents.delete(meta.id);
       }
       await done;
     },

@@ -1,0 +1,48 @@
+.visual-card {
+  max-width: 100%;
+  margin: 12px 0;
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.visual-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 6px 4px 12px;
+  font-size: 13px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.visual-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.visual-frame {
+  display: block;
+  width: 100%;
+  border: 0;
+}
+
+.visual-failed {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.visual-invalid {
+  margin: 0;
+  padding: 24px 12px;
+  color: var(--muted);
+  text-align: center;
+}

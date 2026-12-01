@@ -1,3 +1,10 @@
+/** 主要输入方式是手指（或触控笔）：手机、平板。 */
+export function isTouchDevice(
+  win: Pick<Window, "matchMedia"> | undefined = typeof window === "undefined" ? undefined : window,
+): boolean {
+  return typeof win?.matchMedia === "function" && win.matchMedia("(pointer: coarse)").matches;
+}
+
 /** iPhone 和 iPad（iPadOS 默认把自己报告成 Mac，用触点数区分）。 */
 export function isIOSDevice(
   nav: Pick<Navigator, "userAgent" | "platform" | "maxTouchPoints"> = navigator,

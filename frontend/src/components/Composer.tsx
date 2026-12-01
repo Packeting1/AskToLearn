@@ -14,6 +14,7 @@ import {
   thinkingLabel,
 } from "../lib/prefs";
 import { outgoingMessage } from "../lib/quote";
+import { isTouchDevice } from "../lib/platform";
 import { type Recorder, startRecording } from "../lib/recorder";
 import { recordingToWav } from "../lib/wav";
 
@@ -60,6 +61,14 @@ function toPart(picture: Picture): FileUIPart {
     filename: picture.name,
     url: picture.url ?? "",
   };
+}
+
+/** 触屏上没有"按住 Shift"这回事，快捷键提示只会把一行占位字挤成好几行。 */
+function placeholderFor(sendShortcut: SendShortcut): string {
+  if (isTouchDevice()) return "输入你的问题";
+  return sendShortcut === "ctrl"
+    ? "输入你的问题，Ctrl+Enter 发送，Enter 换行"
+    : "输入你的问题，Enter 发送，Shift+Enter 换行";
 }
 
 function formatSeconds(total: number): string {
@@ -251,11 +260,7 @@ export function Composer({
       }}
       loading={busy}
       onCancel={onStop}
-      placeholder={
-        sendShortcut === "ctrl"
-          ? "输入你的问题，Ctrl+Enter 发送，Enter 换行"
-          : "输入你的问题，Enter 发送，Shift+Enter 换行"
-      }
+      placeholder={placeholderFor(sendShortcut)}
       autoSize={{ minRows: 1, maxRows: 6 }}
       header={
         <>

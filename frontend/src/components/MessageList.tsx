@@ -1,5 +1,4 @@
 import {
-  BulbOutlined,
   LinkOutlined,
   LoadingOutlined,
   MessageOutlined,
@@ -7,7 +6,7 @@ import {
   ReadOutlined,
   SoundOutlined,
 } from "@ant-design/icons";
-import { Bubble, Prompts, Sources, ThoughtChain, Welcome } from "@ant-design/x";
+import { Bubble, Sources, ThoughtChain, Welcome } from "@ant-design/x";
 import { Button, Tooltip } from "antd";
 import type { ChatStatus, UIMessage } from "ai";
 import { useState } from "react";
@@ -22,12 +21,6 @@ import type { SpeakerState } from "../hooks/useSpeaker";
 import { Markdown } from "./Markdown";
 import { Thinking } from "./Thinking";
 
-const SUGGESTIONS = [
-  "用通俗的话解释一下泰勒公式，并举一个例子",
-  "极限 lim(x→0) (sin x − x)/x³ 怎么求？",
-  "考研英语长难句分析有什么通用方法？",
-];
-
 interface MessageListProps {
   messages: UIMessage[];
   status: ChatStatus;
@@ -39,10 +32,9 @@ interface MessageListProps {
   childSessions: ConversationSummary[];
   onSpeak: (id: string, markdown: string) => void;
   onStopSpeak: () => void;
-  onSuggestion: (text: string) => void;
   onOpenChild: (id: string) => void;
-  /** 空会话时显示欢迎和三个建议问题；子会话里不显示。 */
-  showSuggestions?: boolean;
+  /** 空会话时显示欢迎语；子会话里换成一句提示。 */
+  showWelcome?: boolean;
   endRef: RefObject<HTMLDivElement | null>;
 }
 
@@ -218,22 +210,13 @@ function AnswerPart({
   }
 }
 
-function EmptyState({ onSuggestion }: { onSuggestion: (text: string) => void }) {
+function EmptyState() {
   return (
     <div className="welcome">
       <Welcome
         icon={<ReadOutlined className="welcome-icon" />}
         title="遇到不会的题目，直接问我"
         description="文字、语音、拍照都可以；回答会边生成边显示，需要时可以朗读。"
-      />
-      <Prompts
-        vertical
-        items={SUGGESTIONS.map((text, index) => ({
-          key: String(index),
-          icon: <BulbOutlined />,
-          label: text,
-        }))}
-        onItemClick={({ data }) => onSuggestion(SUGGESTIONS[Number(data.key)])}
       />
     </div>
   );
@@ -248,9 +231,8 @@ export function MessageList({
   childSessions,
   onSpeak,
   onStopSpeak,
-  onSuggestion,
   onOpenChild,
-  showSuggestions = true,
+  showWelcome = true,
   endRef,
 }: MessageListProps) {
   const last = messages[messages.length - 1];
@@ -262,10 +244,10 @@ export function MessageList({
   const waiting = busy && !lastHasContent;
 
   if (messages.length === 0) {
-    if (!showSuggestions) {
+    if (!showWelcome) {
       return <p className="btw-hint">在输入框里顺便问一句，这段对话不会影响主会话。</p>;
     }
-    return <EmptyState onSuggestion={onSuggestion} />;
+    return <EmptyState />;
   }
 
   return (

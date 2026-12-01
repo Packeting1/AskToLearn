@@ -47,8 +47,8 @@ interface ChatViewProps {
   onOpenChild?: (id: string) => void;
   /** 选中回答里的文字，新开一个子会话。 */
   onQuoteChild?: (quote: string, messageId: string) => void;
-  /** 空会话时是否显示欢迎和三个建议问题；子会话里不显示。 */
-  showSuggestions?: boolean;
+  /** 空会话时是否显示欢迎语；子会话里不显示。 */
+  showWelcome?: boolean;
   /** 把画板发给模型；主会话才传。 */
   onQuoteBoard?: () => Promise<File | undefined>;
   /** 打开时先放进输入框的图片（画板里框选出来的那块）。 */
@@ -71,7 +71,7 @@ export function ChatView({
   childSessions = [],
   onOpenChild = () => {},
   onQuoteChild,
-  showSuggestions = true,
+  showWelcome = true,
   onQuoteBoard,
   initialFiles,
   onPersist,
@@ -100,11 +100,24 @@ export function ChatView({
   useEffect(() => setRate(speechRate), [setRate, speechRate]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
   const { pending, dismiss } = useSelectionQuote(scrollRef);
 
   const busy = status === "submitted" || status === "streaming";
+
+  // 输入区浮在消息上面（毛玻璃），把它的高度告诉消息区，末尾才不会被盖住。
+  useEffect(() => {
+    const input = inputRef.current;
+    const chat = input?.parentElement;
+    if (!input || !chat) return;
+    const observer = new ResizeObserver(() => {
+      chat.style.setProperty("--input-h", `${input.offsetHeight}px`);
+    });
+    observer.observe(input);
+    return () => observer.disconnect();
+  }, []);
 
   // 贴底时跟着新内容滚动；用户往上翻看时不打断。
   useEffect(() => {
@@ -265,8 +278,9 @@ export function ChatView({
         onScroll={() => {
           const element = scrollRef.current;
           if (!element) return;
-          stickRef.current =
-            element.scrollHeight - element.scrollTop - element.clientHeight < STICK_THRESHOLD_PX;
+          // 底部留给输入区的那块空白不算"离开底部"。
+          const below = element.scrollHeight - element.scrollTop - element.clientHeight;
+          stickRef.current = below < STICK_THRESHOLD_PX + (inputRef.current?.offsetHeight ?? 0);
         }}
       >
         <div className="chat-column">
@@ -279,9 +293,8 @@ export function ChatView({
             childSessions={childSessions}
             onSpeak={readMessage}
             onStopSpeak={interruptSpeech}
-            onSuggestion={send}
             onOpenChild={onOpenChild}
-            showSuggestions={showSuggestions}
+            showWelcome={showWelcome}
             endRef={endRef}
           />
           {error && (
@@ -307,7 +320,55 @@ export function ChatView({
         </div>
       </div>
 
-      <div className="chat-input">
+      <div className="chat-input" ref={inputRef}>
+        {pending && (
+          <div
+            className={pending.docked ? "selection-toolbar docked" : "selection-toolbar"}
+            style={pending.docked ? undefined : { top: pending.top, left: pending.left }}
+            // 点工具条不能把选区弄丢，所以按下时就拦下来。
+            onPointerDown={(event) => event.preventDefault()}
+            onMouseDown={(event) => event.preventDefault()}
+          >
+            <Button
+              type="text"
+              size="small"
+              icon={<CopyOutlined />}
+              onClick={() => copySelection(pending.quote)}
+            >
+              复制
+            </Button>
+            <Button
+              type="text"
+              size="small"
+              icon={speaking?.id === SELECTION_ID ? <PauseCircleOutlined /> : <SoundOutlined />}
+              onClick={() => speakSelection(pending.quote)}
+            >
+              {speaking?.id === SELECTION_ID ? "停止" : "朗读"}
+            </Button>
+            <Button
+              type="text"
+              size="small"
+              icon={<MessageOutlined />}
+              onClick={() => takeQuote(pending.quote)}
+            >
+              引用
+            </Button>
+            {pending.messageId && onQuoteChild && (
+              <Button
+                type="text"
+                size="small"
+                icon={<BranchesOutlined />}
+                onClick={() => {
+                  const { quote: text, messageId } = pending;
+                  finishSelection();
+                  if (messageId) onQuoteChild(text, messageId);
+                }}
+              >
+                子引用
+              </Button>
+            )}
+          </div>
+        )}
         <div className="chat-column">
           <Composer
             busy={busy}
@@ -325,55 +386,6 @@ export function ChatView({
           />
         </div>
       </div>
-
-      {pending && (
-        <div
-          className="selection-toolbar"
-          style={{ top: pending.top, left: pending.left }}
-          // 点工具条不能把选区弄丢，所以按下时就拦下来。
-          onPointerDown={(event) => event.preventDefault()}
-          onMouseDown={(event) => event.preventDefault()}
-        >
-          <Button
-            type="text"
-            size="small"
-            icon={<CopyOutlined />}
-            onClick={() => copySelection(pending.quote)}
-          >
-            复制
-          </Button>
-          <Button
-            type="text"
-            size="small"
-            icon={speaking?.id === SELECTION_ID ? <PauseCircleOutlined /> : <SoundOutlined />}
-            onClick={() => speakSelection(pending.quote)}
-          >
-            {speaking?.id === SELECTION_ID ? "停止" : "朗读"}
-          </Button>
-          <Button
-            type="text"
-            size="small"
-            icon={<MessageOutlined />}
-            onClick={() => takeQuote(pending.quote)}
-          >
-            引用
-          </Button>
-          {pending.messageId && onQuoteChild && (
-            <Button
-              type="text"
-              size="small"
-              icon={<BranchesOutlined />}
-              onClick={() => {
-                const { quote: text, messageId } = pending;
-                finishSelection();
-                if (messageId) onQuoteChild(text, messageId);
-              }}
-            >
-              子引用
-            </Button>
-          )}
-        </div>
-      )}
     </div>
   );
 }

@@ -5,7 +5,7 @@ import {
   HighlightOutlined,
   MenuOutlined,
 } from "@ant-design/icons";
-import { App as AntApp, Badge, Button, ConfigProvider, Drawer, Grid, theme } from "antd";
+import { App as AntApp, Badge, Button, ConfigProvider, Drawer, theme } from "antd";
 import type { UIMessage } from "ai";
 import { useCallback, useEffect, useRef, useState } from "react";
 import "./App.css";
@@ -18,6 +18,8 @@ import { SettingsModal } from "./components/SettingsModal";
 import { useCapabilities } from "./hooks/useCapabilities";
 import { DarkModeContext, useDarkMode } from "./hooks/useDarkMode";
 import { useHistory } from "./hooks/useHistory";
+import { useViewportFit } from "./hooks/useViewportFit";
+import { useWindowWidth } from "./hooks/useWindowWidth";
 import {
   type BackendConfig,
   checkHealth,
@@ -31,9 +33,16 @@ import { fileAnchorId } from "./lib/fileViewer";
 import { type ConversationSummary, newConversationId } from "./lib/history";
 import { openLinksExternally } from "./lib/links";
 import { type Preferences, getPreferences, updatePreferences } from "./lib/prefs";
-import { isIOSDevice } from "./lib/platform";
+import { isIOSDevice, isTouchDevice } from "./lib/platform";
 
 const HEALTH_INTERVAL_MS = 15_000;
+/** 窗口至少这么宽才常驻侧栏；iPad 竖屏、台前调度的小窗口走抽屉。 */
+const SIDEBAR_MIN_WIDTH = 768;
+/** 侧栏 280 + 画板 392 之后，对话区还剩 400 左右才并排；再窄画板就浮在对话上面。 */
+const BOARD_DOCK_MIN_WIDTH = 1100;
+
+const FONT_FAMILY =
+  '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif';
 
 interface Session {
   id: string;
@@ -114,8 +123,9 @@ function Workspace({
   const online = useBackendOnline(config);
   const capabilities = useCapabilities(config, online);
   const history = useHistory();
-  const screens = Grid.useBreakpoint();
-  const wide = screens.lg ?? window.innerWidth >= 992;
+  const width = useWindowWidth();
+  const wide = width >= SIDEBAR_MIN_WIDTH;
+  const dockBoard = width >= BOARD_DOCK_MIN_WIDTH;
 
   const save = history.save;
   const deleted = useRef(new Set<string>());
@@ -370,7 +380,7 @@ function Workspace({
       onThinking={(level) =>
         onPreferences(updatePreferences({ ...preferences, thinking: level }))
       }
-      showSuggestions={false}
+      showWelcome={false}
       initialFiles={activeChild.files}
       onPersist={persistChildMessages}
     />
@@ -393,9 +403,9 @@ function Workspace({
         </Drawer>
       )}
 
-      {/* 画板浮在右边，宽屏时给主区域留出位置，免得盖住输入框。 */}
-      <main className="main" style={{ paddingRight: boardOpen && wide ? 392 : 0 }}>
-        <header className="topbar">
+      {/* 画板浮在右边，窗口够宽时给主区域留出位置，免得盖住输入框。 */}
+      <main className="main" style={{ paddingRight: boardOpen && dockBoard ? 392 : 0 }}>
+        <header className={wide ? "topbar" : "topbar topbar-compact"}>
           {!wide && (
             <Button
               type="text"
@@ -555,9 +565,12 @@ function Workspace({
   );
 }
 
+const TOUCH = isTouchDevice();
+
 export default function App() {
   const [preferences, setPreferences] = useState(getPreferences);
   const dark = useDarkMode(preferences.theme);
+  useViewportFit();
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
@@ -581,7 +594,21 @@ export default function App() {
     <ConfigProvider
       theme={{
         algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
-        token: { colorPrimary: "#2f6fed", borderRadius: 10 },
+        token: {
+          // 系统蓝、系统灰和大圆角，跟 iOS 的控件保持一致。
+          colorPrimary: dark ? "#0a84ff" : "#007aff",
+          colorBgLayout: dark ? "#000000" : "#f2f2f7",
+          colorBgContainer: dark ? "#1c1c1e" : "#ffffff",
+          colorBgElevated: dark ? "#2c2c2e" : "#ffffff",
+          fontFamily: FONT_FAMILY,
+          borderRadius: 12,
+          borderRadiusLG: 16,
+          borderRadiusSM: 8,
+          // 手指点的地方不能比 44pt 小太多。
+          ...(TOUCH
+            ? { controlHeight: 44, controlHeightSM: 36, controlHeightLG: 52, fontSize: 15 }
+            : {}),
+        },
       }}
     >
       <DarkModeContext value={dark}>

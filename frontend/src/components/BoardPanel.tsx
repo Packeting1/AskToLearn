@@ -62,6 +62,8 @@ export function BoardPanel({
   const drawing = useRef(false);
   const erasing = useRef(false);
   const selectionStart = useRef<BoardPoint | undefined>(undefined);
+  /** 用过触控笔之后，手指（手掌）碰到画板不再落笔，跟备忘录的"只用 Apple Pencil 绘画"一样。 */
+  const penSeen = useRef(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -102,15 +104,26 @@ export function BoardPanel({
     }
   }, [draft, selection, size, strokes]);
 
-  function pointOf(event: React.PointerEvent<HTMLCanvasElement>): BoardPoint {
-    const rect = event.currentTarget.getBoundingClientRect();
+  function pointAt(canvas: HTMLCanvasElement, clientX: number, clientY: number): BoardPoint {
+    const rect = canvas.getBoundingClientRect();
     return clampPoint({
-      x: (event.clientX - rect.left) / rect.width,
-      y: (event.clientY - rect.top) / rect.height,
+      x: (clientX - rect.left) / rect.width,
+      y: (clientY - rect.top) / rect.height,
     });
   }
 
+  function pointOf(event: React.PointerEvent<HTMLCanvasElement>): BoardPoint {
+    return pointAt(event.currentTarget, event.clientX, event.clientY);
+  }
+
+  /** 手掌误触：已经用过笔，又来了一个手指的指针。 */
+  function palm(event: React.PointerEvent<HTMLCanvasElement>): boolean {
+    if (event.pointerType === "pen") penSeen.current = true;
+    return event.pointerType === "touch" && penSeen.current;
+  }
+
   function handleDown(event: React.PointerEvent<HTMLCanvasElement>) {
+    if (palm(event)) return;
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
     } catch {
@@ -135,6 +148,7 @@ export function BoardPanel({
 
   function handleMove(event: React.PointerEvent<HTMLCanvasElement>) {
     if (!drawing.current && !erasing.current && !selectionStart.current) return;
+    if (palm(event)) return;
     const point = pointOf(event);
     if (erasing.current) {
       const next = eraseStrokes(strokes, point);
@@ -147,14 +161,27 @@ export function BoardPanel({
     }
     const current = draftRef.current;
     if (!current) return;
-    const last = current.points[current.points.length - 1];
-    if (last && Math.hypot(point.x - last.x, point.y - last.y) < 0.002) return;
-    const next = { ...current, points: [...current.points, point] };
+    // 触控笔每秒上报 240 个点，浏览器默认合并成每帧一个，笔迹会有棱角；把被合并的点也捡回来。
+    const canvas = event.currentTarget;
+    const raw = event.nativeEvent.getCoalescedEvents?.() ?? [];
+    const points = (raw.length > 0 ? raw : [event.nativeEvent]).map((item) =>
+      pointAt(canvas, item.clientX, item.clientY),
+    );
+    let last = current.points[current.points.length - 1];
+    const added: BoardPoint[] = [];
+    for (const next of points) {
+      if (last && Math.hypot(next.x - last.x, next.y - last.y) < 0.002) continue;
+      added.push(next);
+      last = next;
+    }
+    if (added.length === 0) return;
+    const next = { ...current, points: [...current.points, ...added] };
     draftRef.current = next;
     setDraft(next);
   }
 
   function handleUp(event: React.PointerEvent<HTMLCanvasElement>) {
+    if (palm(event)) return;
     if (erasing.current) {
       erasing.current = false;
       return;

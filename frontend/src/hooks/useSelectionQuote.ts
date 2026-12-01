@@ -1,5 +1,6 @@
 import { type RefObject, useCallback, useEffect, useState } from "react";
 
+import { isTouchDevice } from "../lib/platform";
 import { selectedQuote } from "../lib/selection";
 
 export interface PendingSelection {
@@ -10,6 +11,11 @@ export interface PendingSelection {
   /** 操作条的位置（视口坐标，居中于选区上方）。 */
   top: number;
   left: number;
+  /**
+   * 触屏上 iOS 自己会在选区旁弹出"拷贝 / 查询"菜单，再跟着选区浮一条就叠在一起了，
+   * 所以改成停靠在固定位置，位置由样式决定，top / left 不用。
+   */
+  docked: boolean;
 }
 
 /** 操作条大致宽度的一半，用来把它夹在窗口里。 */
@@ -29,6 +35,7 @@ function readSelection(container: HTMLElement | null): PendingSelection | undefi
   return {
     quote,
     messageId: answer?.dataset.messageId,
+    docked: isTouchDevice(),
     top: Math.max(8, rect.top - 46),
     left: Math.min(
       Math.max(rect.left + rect.width / 2, HALF_TOOLBAR),

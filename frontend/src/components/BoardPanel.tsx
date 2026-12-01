@@ -6,10 +6,13 @@ import {
   ScissorOutlined,
   UndoOutlined,
 } from "@ant-design/icons";
-import { Button, Flex, Segmented, Tooltip, Typography } from "antd";
+import { Button, Flex, Segmented, Switch, Tooltip, Typography } from "antd";
 import { useEffect, useRef, useState } from "react";
 
 import { useBoardHistory } from "../hooks/useBoardHistory";
+import { useBoardWatcher } from "../hooks/useBoardWatcher";
+import { boardGlance } from "../lib/api";
+import { toBase64 } from "../lib/images";
 import {
   type BoardPoint,
   type BoardRect,
@@ -18,6 +21,7 @@ import {
   type Stroke,
   type Vec,
   boardImage,
+  boardSignature,
   clampPoint,
   drawStroke,
   eraseStrokes,
@@ -35,6 +39,18 @@ interface BoardPanelProps {
   onStrokes: (strokes: Stroke[]) => void;
   /** 拿框选的那一块开子会话。 */
   onAskBoard: (file: File) => void;
+  attachBoard: boolean;
+  onAttachBoard: (value: boolean) => void;
+  /** 后端支持画板旁观才有这个开关。 */
+  canWatch: boolean;
+  watchBoard: boolean;
+  onWatchBoard: (value: boolean) => void;
+  /** 主会话正在回答：旁观不去打扰。 */
+  busy: boolean;
+  /** 带给旁观的上下文：最近一条提问。 */
+  getQuestion: () => string | undefined;
+  /** 把旁观提示连同画板图片预填进主会话输入框。 */
+  onAskNote: (file: File, note: string) => void;
   onClose: () => void;
 }
 
@@ -46,6 +62,9 @@ const TOOLS = [
 
 /** 两个采样点离得比这近（以画板宽度为单位）就当没动，免得手抖攒出一堆点。 */
 const MIN_POINT_DISTANCE = 0.002;
+/** 旁观用的图小一点，省流量；看出明显错误不需要高清。 */
+const WATCH_WIDTH = 640;
+const NOTE_FADE_MS = 60_000;
 
 /** iPadOS 备忘录那样的侧滑画板：随手写写画画，能整块或框选一块发给模型。 */
 export function BoardPanel({
@@ -54,6 +73,14 @@ export function BoardPanel({
   onOpenChild,
   onStrokes,
   onAskBoard,
+  attachBoard,
+  onAttachBoard,
+  canWatch,
+  watchBoard,
+  onWatchBoard,
+  busy,
+  getQuestion,
+  onAskNote,
   onClose,
 }: BoardPanelProps) {
   const { strokes, canUndo, canRedo, commit, undo, redo } = useBoardHistory(
@@ -228,6 +255,33 @@ export function BoardPanel({
     commit([...strokes, stroke]);
   }
 
+  const [note, setNote] = useState<string>();
+  useEffect(() => {
+    if (!note) return;
+    const timer = setTimeout(() => setNote(undefined), NOTE_FADE_MS);
+    return () => clearTimeout(timer);
+  }, [note]);
+
+  useBoardWatcher({
+    enabled: watchBoard && canWatch,
+    signature: boardSignature(strokes),
+    paused: busy,
+    glance: async () => {
+      const image = await boardImage(strokes, { width: WATCH_WIDTH });
+      if (!image) return null;
+      const data = await toBase64(image);
+      return boardGlance(`data:${image.type};base64,${data}`, getQuestion()?.slice(0, 300));
+    },
+    onNote: setNote,
+  });
+
+  async function askNote() {
+    const text = note;
+    const file = await boardImage(strokes, { width: 840 });
+    setNote(undefined);
+    if (file && text) onAskNote(file, text);
+  }
+
   async function askSelection() {
     if (!selection) return;
     const file = await boardImage(strokes, { rect: selection });
@@ -291,6 +345,23 @@ export function BoardPanel({
         </Flex>
       </header>
 
+      <div className="board-options">
+        <Tooltip title="画板有新内容时，发送消息会自动附上这块画板">
+          <label>
+            <Switch size="small" checked={attachBoard} onChange={onAttachBoard} />
+            随消息自动附带
+          </label>
+        </Tooltip>
+        {canWatch && (
+          <Tooltip title="空闲时 AI 会悄悄看一眼，发现明显错误才提示；会把画板图片发给模型">
+            <label>
+              <Switch size="small" checked={watchBoard} onChange={onWatchBoard} />
+              画板旁观
+            </label>
+          </Tooltip>
+        )}
+      </div>
+
       <div className="board-canvas-wrap">
         <canvas
           ref={canvasRef}
@@ -315,6 +386,18 @@ export function BoardPanel({
           <p className="board-empty">在这儿随手写、画。写完了回输入框按「画板」发给模型。</p>
         )}
       </div>
+
+      {note && (
+        <Flex align="center" gap={8} className="board-note" role="status">
+          <span className="board-note-text">AI 觉得：{note}</span>
+          <Button size="small" type="primary" onClick={() => void askNote()}>
+            问问 AI
+          </Button>
+          <Button size="small" type="text" onClick={() => setNote(undefined)}>
+            忽略
+          </Button>
+        </Flex>
+      )}
 
       <footer className="board-foot">
         {selection ? (

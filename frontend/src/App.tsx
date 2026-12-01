@@ -32,7 +32,7 @@ import {
   hasSavedConfig,
   updateConfig,
 } from "./lib/backend";
-import { type Stroke, boardAnchorId, boardImage } from "./lib/board";
+import { type Stroke, boardAnchorId, boardImage, boardSignature } from "./lib/board";
 import { type BoardStore, openBoardStore } from "./lib/boardStore";
 import { clientContext } from "./lib/chat";
 import type { BoardSnapshot } from "./lib/clientTools";
@@ -41,6 +41,7 @@ import { type ChildAnchor, type ConversationSummary, newConversationId } from ".
 import { toBase64 } from "./lib/images";
 import { openLinksExternally } from "./lib/links";
 import { reviewPrompt, starters } from "./lib/learning";
+import { textOf } from "./lib/messages";
 import { type BookmarkSource, addBookmark, fileSource, quizPrompt } from "./lib/notebook";
 import { type Preferences, getPreferences, updatePreferences } from "./lib/prefs";
 import { isIOSDevice, isTouchDevice } from "./lib/platform";
@@ -127,6 +128,10 @@ function Workspace({
   const [childExpanded, setChildExpanded] = useState(false);
   /** 画板（侧滑手写板）是否展开，笔迹按会话分开存。 */
   const [boardOpen, setBoardOpen] = useState(false);
+  /** 主会话正在回答；画板旁观据此不打扰。 */
+  const [answering, setAnswering] = useState(false);
+  /** 画板旁观的提示要预填进主会话输入框的内容。 */
+  const [prefill, setPrefill] = useState<{ id: number; text: string; files: File[] }>();
   // 记着笔迹属于哪个会话：换会话后、新笔迹还没读回来之前，不能拿旧会话的笔迹去画、去存。
   const [boardState, setBoardState] = useState<{
     id: string;
@@ -350,6 +355,13 @@ function Workspace({
     return image && { data: await toBase64(image), mediaType: image.type };
   };
 
+  /** 画板旁观参考的上下文：最近一条提问。 */
+  const lastQuestion = () => {
+    const messages = latest.current?.id === session.id ? latest.current.messages : session.messages;
+    const user = messages.filter((message) => message.role === "user").pop();
+    return user && textOf(user);
+  };
+
   /** 随请求带给后端的环境；画板只属于主会话，文件是正在打开的阅读器。 */
   const contextFor = (withBoard: boolean) => () =>
     clientContext({
@@ -371,6 +383,7 @@ function Workspace({
 
   /** 换会话前把抽屉、子会话、画板、阅读器都收起来。 */
   function resetViews() {
+    setPrefill(undefined);
     setDrawerOpen(false);
     setActiveChild(undefined);
     setChildExpanded(false);
@@ -610,6 +623,10 @@ function Workspace({
           onOpenChild={(id) => void openChild(id)}
           onQuoteChild={(quote, messageId) => draftChild(messageId, { quote })}
           onQuoteBoard={() => boardImage(boardStrokes, { width: 840 })}
+          boardSignature={boardSignature(boardStrokes)}
+          attachBoard={preferences.attachBoard}
+          prefill={prefill}
+          onBusyChange={setAnswering}
           onViewBoard={viewBoard}
           getClientContext={contextFor(true)}
           onPersist={persist}
@@ -623,6 +640,14 @@ function Workspace({
           onOpenChild={(id) => void openChild(id)}
           onStrokes={updateBoard}
           onAskBoard={askFromBoard}
+          attachBoard={preferences.attachBoard}
+          onAttachBoard={(value) => onPreferences(updatePreferences({ ...preferences, attachBoard: value }))}
+          canWatch={capabilities.boardGlance}
+          watchBoard={preferences.watchBoard}
+          onWatchBoard={(value) => onPreferences(updatePreferences({ ...preferences, watchBoard: value }))}
+          busy={answering}
+          getQuestion={lastQuestion}
+          onAskNote={(file, text) => setPrefill({ id: Date.now(), text, files: [file] })}
           onClose={() => setBoardOpen(false)}
         />
       )}

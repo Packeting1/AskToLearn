@@ -17,6 +17,8 @@ export interface Capabilities {
   askStudent: boolean;
   /** 后端开了记忆，"我的学习"（掌握度、画像、笔记）可用。 */
   learning: boolean;
+  /** 后端能看一眼画板、指出明显的错误（画板旁观）。 */
+  boardGlance: boolean;
 }
 
 export const NO_CAPABILITIES: Capabilities = {
@@ -29,6 +31,7 @@ export const NO_CAPABILITIES: Capabilities = {
   boardView: false,
   askStudent: false,
   learning: false,
+  boardGlance: false,
 };
 
 const backendRequest = backendFetch(getConfig);
@@ -67,6 +70,7 @@ export async function fetchCapabilities(
       boardView: body.board_view === true,
       askStudent: body.ask_student === true,
       learning: body.learning === true,
+      boardGlance: body.board_glance === true,
     };
   } catch {
     return NO_CAPABILITIES;
@@ -88,6 +92,25 @@ export async function transcribe(
   );
   const body = (await response.json()) as { text?: unknown };
   return typeof body.text === "string" ? body.text : "";
+}
+
+/** 让模型看一眼画板：没发现明显错误、超时或出错时返回 null。 */
+export async function boardGlance(
+  image: string,
+  question?: string,
+  request: FetchLike = backendRequest,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  const response = await ensureOk(
+    await request("/board/glance", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ image, question }),
+      signal,
+    }),
+  );
+  const body = (await response.json()) as { note?: unknown };
+  return typeof body.note === "string" && body.note.trim() ? body.note.trim() : null;
 }
 
 /** 合成一句话。返回的字节流边合成边到达，格式见 `WavStreamDecoder`。 */

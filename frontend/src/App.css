@@ -92,6 +92,30 @@ body {
   -webkit-touch-callout: none;
 }
 
+/* 用触控笔写字时手掌会压到画板上：整块画板都不许选中文字，也不弹 iOS 的长按菜单，
+   否则掌压会开始一个选择手势，把正在画的笔的 pointer 事件打断（笔迹断掉）。
+   输入框要保留正常的选字，单独放开。 */
+.board-panel,
+.board-panel * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.board-panel textarea,
+.board-panel input {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+/* 手掌落在工具条上时也不要让它开启滚动 / 缩放手势。画布自己处理多指滚动。 */
+.board-head,
+.board-options,
+.board-foot {
+  touch-action: none;
+}
+
 /* 键盘开着时 Home 条被盖住，不用再给它留位置。 */
 :root[data-keyboard="open"] {
   --safe-bottom: 0px;

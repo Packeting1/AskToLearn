@@ -13,6 +13,7 @@ from asktolearn.api import (
     admin,
     analysis,
     bank,
+    bank_exams,
     board,
     capabilities,
     chat,
@@ -82,6 +83,7 @@ def create_app(
     app.include_router(survey.router)
     app.include_router(board.router)
     app.include_router(bank.router)
+    app.include_router(bank_exams.router)
     app.include_router(admin.page)
     app.include_router(admin.router)
     app.mount("/admin/assets", StaticFiles(directory=admin.STATIC_DIR), name="admin-assets")

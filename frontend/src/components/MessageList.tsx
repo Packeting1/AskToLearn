@@ -2,6 +2,7 @@ import {
   BulbOutlined,
   LinkOutlined,
   LoadingOutlined,
+  MessageOutlined,
   PauseCircleOutlined,
   ReadOutlined,
   SoundOutlined,
@@ -13,7 +14,9 @@ import { useState } from "react";
 import type { RefObject } from "react";
 
 import type { Capabilities } from "../lib/api";
+import type { ConversationSummary } from "../lib/history";
 import { type AnswerBlock, type ToolCall, answerBlocks, imagesOf, textOf } from "../lib/messages";
+import { type Anchor, splitAtAnchors } from "../lib/paragraphs";
 import { splitQuote } from "../lib/quote";
 import type { SpeakerState } from "../hooks/useSpeaker";
 import { Markdown } from "./Markdown";
@@ -32,9 +35,12 @@ interface MessageListProps {
   speaking: SpeakerState | null;
   /** 是否显示模型的思考过程（设置里可以关）。 */
   showThinking: boolean;
+  /** 当前会话上挂着的子引用会话（BTW）。 */
+  childSessions: ConversationSummary[];
   onSpeak: (id: string, markdown: string) => void;
   onStopSpeak: () => void;
   onSuggestion: (text: string) => void;
+  onOpenChild: (id: string) => void;
   endRef: RefObject<HTMLDivElement | null>;
 }
 
@@ -102,16 +108,83 @@ function SiteIcon({ src }: { src?: string }) {
   );
 }
 
-function AnswerPart({ block, streaming }: { block: AnswerBlock; streaming: boolean }) {
+/** 被引用的那段正文末尾的小气泡，点开进入子会话。 */
+function ChildChip({ child, onOpen }: { child: ConversationSummary; onOpen: (id: string) => void }) {
+  const turns = child.turns ?? 0;
+  return (
+    <button type="button" className="btw-chip" onClick={() => onOpen(child.id)}>
+      <MessageOutlined />
+      <span>{turns > 0 ? `顺便一提 · ${turns}` : "顺便一提"}</span>
+    </button>
+  );
+}
+
+/**
+ * 一段正文。有子会话挂在这段话上时，按段落切开，把气泡放在引用文字所在那一段的末尾。
+ */
+function AnswerText({
+  text,
+  final,
+  anchors,
+  sessions,
+  onOpen,
+}: {
+  text: string;
+  final: boolean;
+  anchors: Anchor[];
+  sessions: ConversationSummary[];
+  onOpen: (id: string) => void;
+}) {
+  if (anchors.length === 0) return <Markdown final={final}>{text}</Markdown>;
+
+  const sections = splitAtAnchors(text, anchors);
+  return (
+    <>
+      {sections.map((section, index) => (
+        <div key={index} className="answer-section">
+          {section.text !== "" && <Markdown final={final}>{section.text}</Markdown>}
+          {section.childIds.map((id) => {
+            const child = sessions.find((item) => item.id === id);
+            return child ? <ChildChip key={id} child={child} onOpen={onOpen} /> : null;
+          })}
+        </div>
+      ))}
+    </>
+  );
+}
+
+function AnswerPart({
+  block,
+  streaming,
+  anchors,
+  sessions,
+  onOpenChild,
+}: {
+  block: AnswerBlock;
+  streaming: boolean;
+  /** 这条消息上挂着的子会话。 */
+  anchors: Anchor[];
+  sessions: ConversationSummary[];
+  onOpenChild: (id: string) => void;
+}) {
   switch (block.kind) {
     case "text":
-      return <Markdown final={!block.streaming}>{block.text}</Markdown>;
+      return (
+        <AnswerText
+          text={block.text}
+          final={!block.streaming}
+          anchors={anchors}
+          sessions={sessions}
+          onOpen={onOpenChild}
+        />
+      );
     case "reasoning":
       return <Thinking text={block.text} active={streaming && block.streaming} />;
     case "sources":
       return (
         <Sources
           className="answer-sources"
+          defaultExpanded={false}
           title={`参考了 ${block.items.length} 个网页`}
           items={block.items.map((item) => ({
             key: item.key,
@@ -170,9 +243,11 @@ export function MessageList({
   capabilities,
   speaking,
   showThinking,
+  childSessions,
   onSpeak,
   onStopSpeak,
   onSuggestion,
+  onOpenChild,
   endRef,
 }: MessageListProps) {
   const last = messages[messages.length - 1];
@@ -210,6 +285,11 @@ export function MessageList({
 
         const answer = textOf(message);
         const phase = speaking?.id === message.id ? speaking.phase : undefined;
+        // 这条消息上挂着的子会话；气泡插在引用文字所在那一段末尾。
+        const mine = childSessions.filter((child) => child.anchor?.messageId === message.id);
+        const anchors = mine.flatMap((child) =>
+          child.anchor ? [{ id: child.id, quote: child.anchor.quote }] : [],
+        );
 
         return (
           <Bubble
@@ -218,9 +298,16 @@ export function MessageList({
             placement="start"
             variant="borderless"
             content={
-              <div className="answer">
+              <div className="answer" data-message-id={message.id}>
                 {blocks.map((block, index) => (
-                  <AnswerPart key={index} block={block} streaming={streaming} />
+                  <AnswerPart
+                    key={index}
+                    block={block}
+                    streaming={streaming}
+                    anchors={anchors}
+                    sessions={mine}
+                    onOpenChild={onOpenChild}
+                  />
                 ))}
                 {/* 边生成边读时按钮要留着，用户才能中途停掉 */}
                 {capabilities.tts && answer && (!streaming || phase) && (

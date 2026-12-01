@@ -375,13 +375,52 @@ body {
   white-space: pre-wrap;
 }
 
-/* 选中文字后的引用入口固定在输入框上方，避免盖住正在看的内容。 */
-.quote-fab {
+/* 选中正文后的操作条，浮在选区上方，不挡住正在看的内容。 */
+.selection-toolbar {
   position: fixed;
-  right: 24px;
-  bottom: 128px;
   z-index: 20;
-  box-shadow: 0 6px 16px rgb(0 0 0 / 18%);
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+  transform: translateX(-50%);
+}
+
+.selection-toolbar .ant-btn {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+/* 被引用正文末尾的小气泡：点开进入子会话（BTW）。 */
+.btw-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 0 8px;
+  padding: 2px 10px;
+  font-size: 12px;
+  color: var(--ant-color-primary);
+  cursor: pointer;
+  background: var(--quote);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.btw-chip:hover {
+  border-color: var(--ant-color-primary);
+}
+
+.answer-section + .answer-section {
+  margin-top: 4px;
+}
+
+/* 抽屉里的会话要撑满，否则输入框飘在中间。 */
+.btw-drawer .ant-drawer-body > .chat {
+  min-height: 0;
 }
 
 /* 朗读按钮做成描边圆角按钮，图标在小字号下也能看清。 */

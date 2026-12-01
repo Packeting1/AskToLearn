@@ -88,6 +88,7 @@ export function useHistory() {
   );
 
   const load = useCallback((id: string) => store.load(id), [store]);
+  const has = useCallback((id: string) => store.has(id).catch(() => false), [store]);
 
   /** 主会话下挂着的子引用会话（BTW）。 */
   const children = useCallback((parentId: string) => store.children(parentId), [store]);
@@ -160,6 +161,7 @@ export function useHistory() {
     loadMore,
     save,
     load,
+    has,
     children,
     byFile,
     saveChild,

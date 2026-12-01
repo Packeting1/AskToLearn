@@ -4,6 +4,7 @@ import {
   MessageOutlined,
   PauseCircleOutlined,
   SoundOutlined,
+  StarOutlined,
 } from "@ant-design/icons";
 import { App as AntApp, Button } from "antd";
 
@@ -19,6 +20,7 @@ interface SelectionToolbarProps {
   onRead?: (text: string) => void;
   onQuote?: (text: string) => void;
   onBranch?: (text: string) => void;
+  onBookmark?: (text: string) => void;
   branchLabel?: string;
 }
 
@@ -30,6 +32,7 @@ export function SelectionToolbar({
   onRead,
   onQuote,
   onBranch,
+  onBookmark,
   branchLabel = "子引用",
 }: SelectionToolbarProps) {
   const { message } = AntApp.useApp();
@@ -71,6 +74,11 @@ export function SelectionToolbar({
       {onQuote && (
         <Button type="text" size="small" icon={<MessageOutlined />} onClick={act(onQuote)}>
           引用
+        </Button>
+      )}
+      {onBookmark && (
+        <Button type="text" size="small" icon={<StarOutlined />} onClick={act(onBookmark)}>
+          收藏
         </Button>
       )}
       {onBranch && (

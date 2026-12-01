@@ -183,6 +183,8 @@ export interface HistoryStore {
   children(parentId: string): Promise<ConversationSummary[]>;
   /** 从某个文件（见 fileId）开出来的子会话，按创建时间排。 */
   byFile(fileId: string): Promise<ConversationSummary[]>;
+  /** 本机有没有这个会话（主会话或子会话），不读消息内容。 */
+  has(id: string): Promise<boolean>;
   load(id: string): Promise<StoredConversation | undefined>;
   /** 首次保存用第一条提问当标题；之后只更新内容和时间，用户改过的标题不会被覆盖。 */
   save(conversation: ConversationInput): Promise<void>;
@@ -260,6 +262,15 @@ export function openHistory(
 
     byFile: (fileId) =>
       sessionsWhere((meta) => meta.anchor?.kind === "file" && meta.anchor.fileId === fileId),
+
+    async has(id) {
+      const db = await database;
+      const transaction = db.transaction(META_STORE, "readonly");
+      const done = transactionDone(transaction);
+      const key = await promisifyRequest(transaction.objectStore(META_STORE).getKey(id));
+      await done;
+      return key !== undefined;
+    },
 
     async load(id) {
       const db = await database;

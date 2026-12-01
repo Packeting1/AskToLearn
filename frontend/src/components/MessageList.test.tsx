@@ -47,6 +47,7 @@ function render(
     childSessions?: ConversationSummary[];
     onOpenChild?: (id: string) => void;
     showWelcome?: boolean;
+    scrollToMessageId?: string;
     starters?: { label: string; text: string }[];
     onStart?: (text: string) => void;
   } = {},
@@ -67,6 +68,7 @@ function render(
         onStopSpeak={() => {}}
         onOpenChild={options.onOpenChild ?? (() => {})}
         showWelcome={options.showWelcome}
+        scrollToMessageId={options.scrollToMessageId}
         starters={options.starters}
         onStart={options.onStart}
         endRef={{ current: null }}
@@ -89,6 +91,31 @@ describe("MessageList", () => {
 
     // 能预览时图片上才有遮罩。
     expect(container.querySelector(".ant-image-cover")).not.toBeNull();
+  });
+
+  it("scrollToMessageId 滚到那条回答并短暂高亮，找不到就不动", () => {
+    vi.useFakeTimers();
+    const scrolled: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push((this as HTMLElement).dataset.messageId ?? "");
+    };
+    const messages = [
+      user("u1", "问"),
+      assistant("a1", [{ type: "text", text: "甲", state: "done" }]),
+      assistant("a2", [{ type: "text", text: "乙", state: "done" }]),
+    ];
+
+    const container = render(messages, { scrollToMessageId: "a1" });
+    expect(scrolled).toEqual(["a1"]);
+    expect(container.querySelector('[data-message-id="a1"]')?.classList.contains("answer-flash")).toBe(true);
+    expect(container.querySelector('[data-message-id="a2"]')?.classList.contains("answer-flash")).toBe(false);
+
+    act(() => vi.advanceTimersByTime(2000));
+    expect(container.querySelector(".answer-flash")).toBeNull();
+
+    render(messages, { scrollToMessageId: "nope" });
+    expect(scrolled).toEqual(["a1"]);
+    vi.useRealTimers();
   });
 
   it("思考、工具、来源、正文按模型输出的顺序排开", () => {

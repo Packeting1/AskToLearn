@@ -15,6 +15,7 @@ import { ConversationPanel } from "./components/ConversationPanel";
 import { ChatView } from "./components/ChatView";
 import { FileViewer } from "./components/FileViewer";
 import { LearningPanel } from "./components/LearningPanel";
+import { NotebookPanel } from "./components/NotebookPanel";
 import { SettingsModal } from "./components/SettingsModal";
 import { useCapabilities } from "./hooks/useCapabilities";
 import { DarkModeContext, useDarkMode } from "./hooks/useDarkMode";
@@ -40,8 +41,10 @@ import { type ChildAnchor, type ConversationSummary, newConversationId } from ".
 import { toBase64 } from "./lib/images";
 import { openLinksExternally } from "./lib/links";
 import { reviewPrompt, starters } from "./lib/learning";
+import { type BookmarkSource, addBookmark, fileSource, quizPrompt } from "./lib/notebook";
 import { type Preferences, getPreferences, updatePreferences } from "./lib/prefs";
 import { isIOSDevice, isTouchDevice } from "./lib/platform";
+import { limitQuote } from "./lib/quote";
 
 const HEALTH_INTERVAL_MS = 15_000;
 /** 窗口至少这么宽才常驻侧栏；iPad 竖屏、台前调度的小窗口走抽屉。 */
@@ -57,6 +60,10 @@ interface Session {
   messages: UIMessage[];
   /** 新建后自动发出的第一条提问（开始复习）。 */
   autoSend?: string;
+  /** 新建后先放进输入框的引用（不自动发送）。 */
+  quote?: string;
+  /** 打开后滚到这条消息（从笔记本跳回来源）。 */
+  scrollTo?: string;
 }
 
 /** 正在打开的子会话；有值时右侧抽屉（或放大后的主区域）显示它。 */
@@ -113,6 +120,8 @@ function Workspace({
   }));
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [learningOpen, setLearningOpen] = useState(false);
+  const [notebookOpen, setNotebookOpen] = useState(false);
+  const { message } = AntApp.useApp();
   const [activeChild, setActiveChild] = useState<ActiveChild>();
   /** 子会话放大到主区域显示。 */
   const [childExpanded, setChildExpanded] = useState(false);
@@ -151,7 +160,7 @@ function Workspace({
   const capabilities = useCapabilities(config, online);
   const { summary, refresh: refreshLearning } = useLearningSummary(capabilities.learning, config);
   const history = useHistory();
-  const { children: loadChildren, byFile: loadByFile, saveChild } = history;
+  const { children: loadChildren, byFile: loadByFile, saveChild, has: hasConversation } = history;
   /** 当前主会话上挂着的子引用会话（BTW），显示成回答末尾的小气泡。 */
   const { items: childSessions, refresh: refreshChildren } = useChildSessions(
     session.id,
@@ -366,9 +375,39 @@ function Workspace({
     setReader(undefined);
   }
 
-  function startNew(autoSend?: string) {
-    setSession({ id: newConversationId(), messages: [], autoSend });
+  function startNew(autoSend?: string, quote?: string) {
+    setSession({ id: newConversationId(), messages: [], autoSend, quote });
     resetViews();
+  }
+
+  /** 收藏选中的文字；来源记下会话和消息，笔记本里才能跳回来。 */
+  async function bookmark(text: string, source: BookmarkSource) {
+    try {
+      await addBookmark(text, source);
+      void message.success("已收藏");
+    } catch (error) {
+      void message.error(error instanceof Error ? error.message : "收藏失败");
+    }
+  }
+
+  /** 来源会话在本机时切过去并滚到那条消息；子会话（BTW）照常开抽屉。 */
+  async function openSource(source: BookmarkSource) {
+    const stored = await history.load(source.conversation_id);
+    if (!stored) return;
+    setNotebookOpen(false);
+    if (stored.anchor) {
+      await openChild(stored.id);
+      return;
+    }
+    resetViews();
+    setSession({ id: stored.id, messages: stored.messages, scrollTo: source.message_id ?? undefined });
+  }
+
+  /** 读文件时的选区没有会话可回，来源记成这份文件。 */
+  async function bookmarkFromFile(text: string) {
+    if (!readerFile) return;
+    const id = readerInfo?.id ?? (await fileId(readerFile));
+    await bookmark(text, fileSource(id, readerFile.name));
   }
 
   async function openConversation(id: string) {
@@ -416,6 +455,16 @@ function Workspace({
             }
           : undefined
       }
+      onOpenNotebook={
+        capabilities.learning
+          ? () => {
+              setDrawerOpen(false);
+              // 清掉上一次的跳转目标，再点同一条来源才会重新滚动。
+              setSession((current) => ({ ...current, scrollTo: undefined }));
+              setNotebookOpen(true);
+            }
+          : undefined
+      }
       onOpenSettings={() => {
         setDrawerOpen(false);
         setSettingsOpen(true);
@@ -446,6 +495,16 @@ function Workspace({
       }
       showWelcome={false}
       initialFiles={activeChild.files}
+      onBookmark={
+        capabilities.learning
+          ? (text, messageId) =>
+              void bookmark(text, {
+                conversation_id: activeChild.id,
+                message_id: messageId ?? null,
+                title: activeChild.anchor.kind === "file" ? activeChild.anchor.name : `${title} · 顺便一提`,
+              })
+          : undefined
+      }
       getClientContext={contextFor(false)}
       onPersist={persistChildMessages}
     />
@@ -519,6 +578,18 @@ function Workspace({
             onPreferences(updatePreferences({ ...preferences, thinking: level }))
           }
           autoSend={session.autoSend}
+          initialQuote={session.quote}
+          scrollToMessageId={session.scrollTo}
+          onBookmark={
+            capabilities.learning
+              ? (text, messageId) =>
+                  void bookmark(text, {
+                    conversation_id: session.id,
+                    message_id: messageId ?? null,
+                    title,
+                  })
+              : undefined
+          }
           starters={starters(capabilities, summary.dueNames, summary.hasConfusion, summary.dueCount)}
           childSessions={childSessions}
           onOpenChild={(id) => void openChild(id)}
@@ -549,6 +620,7 @@ function Workspace({
           onOpenChild={(id) => void openChild(id)}
           onQuoteText={(text) => void askFromFile({ quote: text })}
           onQuoteImage={(cropped) => void askFromFile({ files: [cropped] })}
+          onBookmark={capabilities.learning ? (text) => void bookmarkFromFile(text) : undefined}
           onClose={() => setReader(undefined)}
           onPage={(page) => setReaderPage({ key: readerKey, page })}
         />
@@ -611,6 +683,23 @@ function Workspace({
       >
         {childView}
       </Drawer>
+
+      {capabilities.learning && (
+        <NotebookPanel
+          open={notebookOpen}
+          onClose={() => setNotebookOpen(false)}
+          onAsk={(text) => {
+            setNotebookOpen(false);
+            startNew(undefined, limitQuote(text));
+          }}
+          onQuiz={(text) => {
+            setNotebookOpen(false);
+            startNew(quizPrompt(text));
+          }}
+          onOpenSource={(source) => void openSource(source)}
+          hasConversation={hasConversation}
+        />
+      )}
 
       {capabilities.learning && (
         <LearningPanel

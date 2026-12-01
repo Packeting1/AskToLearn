@@ -1,4 +1,5 @@
 import {
+  BookOutlined,
   DeleteOutlined,
   EditOutlined,
   LineChartOutlined,
@@ -25,6 +26,8 @@ interface ConversationPanelProps {
   onLoadMore: () => void;
   /** 后端开了记忆才显示"我的学习"；`dueCount` 是到期待复习的知识点数，显示成徽标。 */
   learning?: { dueCount: number; onOpen: () => void };
+  /** 同一个开关下的"笔记本"（收藏的摘录）。 */
+  onOpenNotebook?: () => void;
 }
 
 export function ConversationPanel({
@@ -39,6 +42,7 @@ export function ConversationPanel({
   onOpenSettings,
   onLoadMore,
   learning,
+  onOpenNotebook,
 }: ConversationPanelProps) {
   const { modal } = AntApp.useApp();
   const listRef = useRef<HTMLDivElement>(null);
@@ -152,6 +156,11 @@ export function ConversationPanel({
           <Button type="text" block icon={<LineChartOutlined />} onClick={learning.onOpen}>
             我的学习
             <Badge count={learning.dueCount} overflowCount={99} size="small" className="learning-badge" />
+          </Button>
+        )}
+        {onOpenNotebook && (
+          <Button type="text" block icon={<BookOutlined />} onClick={onOpenNotebook}>
+            笔记本
           </Button>
         )}
         <Button type="text" block icon={<SettingOutlined />} onClick={onOpenSettings}>

@@ -1097,6 +1097,72 @@ h4.learning-subhead {
   border-bottom: 0.5px solid var(--border);
 }
 
+/* 笔记本 */
+.notebook-drawer .ant-input-search {
+  margin-bottom: 8px;
+}
+
+.bookmark-list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.bookmark {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 0;
+  border-bottom: 0.5px solid var(--border);
+}
+
+.bookmark-text {
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--ant-color-primary);
+  overflow-wrap: anywhere;
+}
+
+.bookmark-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.bookmark-source.ant-btn {
+  height: auto;
+  min-height: 44px;
+  padding: 0;
+  font-size: 12px;
+}
+
+.bookmark-source.missing {
+  opacity: 0.6;
+}
+
+.bookmark-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+@media (pointer: coarse) {
+  .bookmark-actions .ant-btn {
+    min-height: 44px;
+  }
+}
+
+.answer {
+  border-radius: 12px;
+  transition: background-color 0.4s;
+}
+
+.answer-flash {
+  background-color: var(--ant-color-primary-bg);
+}
+
 .learner-label {
   flex: none;
   width: 8em;

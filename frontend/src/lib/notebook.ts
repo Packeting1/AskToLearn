@@ -1,0 +1,68 @@
+import { type FetchLike, backendFetch, getConfig } from "./backend";
+import { call } from "./learning";
+import { composeQuestion, limitQuote } from "./quote";
+
+export interface BookmarkSource {
+  conversation_id: string;
+  message_id: string | null;
+  title: string;
+}
+
+export interface Bookmark {
+  id: number;
+  text: string;
+  note: string;
+  source: BookmarkSource | null;
+  created_at: string;
+}
+
+/** 和后端备注的长度上限一致，超了后端会拒绝。 */
+export const NOTE_MAX = 500;
+
+const FILE_PREFIX = "file:";
+const backendRequest = backendFetch(getConfig);
+
+/** 文件里的选区没有对应的会话：来源记成文件，不能跳回。 */
+export function fileSource(fileId: string, name: string): BookmarkSource {
+  return { conversation_id: FILE_PREFIX + fileId, message_id: null, title: name };
+}
+
+export function isFileSource(source: BookmarkSource): boolean {
+  return source.conversation_id.startsWith(FILE_PREFIX);
+}
+
+export async function fetchNotebook(
+  query = "",
+  signal?: AbortSignal,
+  request: FetchLike = backendRequest,
+): Promise<Bookmark[]> {
+  const path = query ? `/notebook?q=${encodeURIComponent(query)}` : "/notebook";
+  const body = (await (await call(request, path, "GET", undefined, signal)).json()) as {
+    items: Bookmark[];
+  };
+  return body.items;
+}
+
+export async function addBookmark(
+  text: string,
+  source: BookmarkSource,
+  request: FetchLike = backendRequest,
+) {
+  await call(request, "/notebook", "POST", { text, source });
+}
+
+export async function saveBookmarkNote(id: number, note: string, request: FetchLike = backendRequest) {
+  await call(request, `/notebook/${id}`, "PATCH", { note });
+}
+
+export async function deleteBookmark(id: number, request: FetchLike = backendRequest) {
+  await call(request, `/notebook/${id}`, "DELETE");
+}
+
+export async function clearNotebook(request: FetchLike = backendRequest) {
+  await call(request, "/notebook", "DELETE");
+}
+
+export function quizPrompt(text: string): string {
+  return composeQuestion(limitQuote(text), "围绕这段内容出一道题。");
+}

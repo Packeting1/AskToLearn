@@ -83,6 +83,8 @@ describe("openHistory", () => {
       messages,
     });
     expect(await store.load("missing")).toBeUndefined();
+    expect(await store.has("c1")).toBe(true);
+    expect(await store.has("missing")).toBe(false);
   });
 
   it("列表按最近使用排序，且不读出消息内容", async () => {

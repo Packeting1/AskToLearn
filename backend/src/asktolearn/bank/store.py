@@ -5,7 +5,9 @@
 """
 
 import contextlib
+import hashlib
 import json
+import re
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
@@ -13,6 +15,7 @@ from typing import Any
 
 from asktolearn.bank.models import (
     AnswerShare,
+    Attempt,
     BankStats,
     ImportedPaper,
     ImportedQuestion,
@@ -21,6 +24,7 @@ from asktolearn.bank.models import (
     PaperRow,
     PublicQuestion,
     Question,
+    RubricRow,
     SectionRow,
     StatGroup,
     StatSample,
@@ -216,6 +220,10 @@ def _filters(
         where.append("q.stem LIKE ? ESCAPE '\\'")
         params.append(f"%{_like(query)}%")
     return " AND ".join(where), params
+
+
+# 答案图片的文件名：客户端给的 attempt_id 只能留下这些字符。
+_SAFE_NAME = re.compile(r"[^A-Za-z0-9_-]+")
 
 
 class BankStore:
@@ -580,6 +588,115 @@ class BankStore:
                 (*fields.values(), question_id),
             )
         return self.question(question_id)
+
+    # ---- 作答与评分表 ----
+
+    def save_attempt(self, attempt: Attempt, *, overwrite: bool = False) -> bool:
+        """记一次作答，返回是否新写入。
+
+        `/bank/attempts` 用默认的「已存在就不动」保证同一次作答重发不覆盖；
+        批改要把得分补进同一行，才用 `overwrite`。
+        """
+        values = (
+            attempt.id,
+            attempt.question_id,
+            attempt.mode,
+            attempt.exam_id,
+            None if attempt.choice is None else json.dumps(attempt.choice),
+            attempt.text,
+            attempt.image_path,
+            attempt.elapsed_ms,
+            int(attempt.viewed_answer),
+            None if attempt.correct is None else int(attempt.correct),
+            attempt.score,
+            attempt.max_score,
+            None if attempt.grade is None else json.dumps(attempt.grade, ensure_ascii=False),
+            attempt.created_at,
+        )
+        statement = (
+            "INSERT INTO attempts (id, question_id, mode, exam_id, choice, text, image_path,"
+            " elapsed_ms, viewed_answer, correct, score, max_score, grade, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        )
+        if overwrite:
+            statement += (
+                " ON CONFLICT (id) DO UPDATE SET correct = excluded.correct,"
+                " score = excluded.score, max_score = excluded.max_score,"
+                " grade = excluded.grade, image_path = excluded.image_path,"
+                " text = COALESCE(excluded.text, attempts.text),"
+                " elapsed_ms = COALESCE(excluded.elapsed_ms, attempts.elapsed_ms),"
+                " viewed_answer = excluded.viewed_answer"
+            )
+        else:
+            statement += " ON CONFLICT (id) DO NOTHING"
+        with contextlib.closing(self._connect()) as connection, connection:
+            return connection.execute(statement, values).rowcount > 0
+
+    def attempt(self, attempt_id: str) -> Attempt | None:
+        with contextlib.closing(self._connect()) as connection:
+            row = connection.execute(
+                "SELECT id, question_id, mode, exam_id, choice, text, image_path, elapsed_ms,"
+                " viewed_answer, correct, score, max_score, grade, created_at"
+                " FROM attempts WHERE id = ?",
+                (attempt_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        choice = (
+            None
+            if row[4] is None
+            else [index for index in map(as_int, as_list(_json(row[4]))) if index is not None]
+        )
+        return Attempt(
+            id=str(row[0]),
+            question_id=str(row[1]),
+            mode=str(row[2]),
+            exam_id=row[3],
+            choice=choice,
+            text=row[5],
+            image_path=row[6],
+            elapsed_ms=row[7],
+            viewed_answer=bool(row[8]),
+            correct=None if row[9] is None else bool(row[9]),
+            score=row[10],
+            max_score=row[11],
+            grade=as_object(_json(row[12])) or None,
+            created_at=str(row[13]),
+        )
+
+    def save_answer_image(self, attempt_id: str, data: bytes, suffix: str) -> str:
+        """学生答案的图片存进素材目录的 answers/，返回相对路径。
+
+        文件名从 attempt_id 派生并清掉不安全字符：id 是客户端给的，不能借它写到素材目录外面。
+        """
+        stem = _SAFE_NAME.sub("-", attempt_id)[:60].strip("-") or "answer"
+        relative = f"answers/{stem}-{hashlib.sha1(attempt_id.encode()).hexdigest()[:8]}.{suffix}"
+        target = self.assets / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        return relative
+
+    def rubric(self, question_id: str) -> RubricRow | None:
+        with contextlib.closing(self._connect()) as connection:
+            row = connection.execute(
+                "SELECT question_id, rubric, source, created_at FROM rubrics WHERE question_id = ?",
+                (question_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return RubricRow(str(row[0]), as_object(_json(row[1])), str(row[2]), str(row[3]))
+
+    def save_rubric(self, question_id: str, rubric: dict[str, Any], source: str) -> RubricRow:
+        now = _now()
+        with contextlib.closing(self._connect()) as connection, connection:
+            connection.execute(
+                "INSERT INTO rubrics (question_id, rubric, source, created_at)"
+                " VALUES (?, ?, ?, ?) ON CONFLICT (question_id) DO UPDATE SET"
+                " rubric = excluded.rubric, source = excluded.source,"
+                " created_at = excluded.created_at",
+                (question_id, json.dumps(rubric, ensure_ascii=False), source, now),
+            )
+        return RubricRow(question_id, rubric, source, now)
 
     # ---- 素材 ----
 

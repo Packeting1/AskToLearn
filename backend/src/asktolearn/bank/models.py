@@ -235,6 +235,34 @@ class BankStats:
 
 
 @dataclass(frozen=True)
+class Attempt:
+    """一次作答。`choice` 是选择题的下标数组，`grade` 是批改结果（文本题才有）。"""
+
+    id: str
+    question_id: str
+    mode: str
+    choice: list[int] | None
+    text: str | None
+    image_path: str | None
+    elapsed_ms: int | None
+    viewed_answer: bool
+    correct: bool | None
+    score: float | None
+    max_score: float | None
+    grade: dict[str, Any] | None
+    created_at: str
+    exam_id: str | None = None
+
+
+@dataclass(frozen=True)
+class RubricRow:
+    question_id: str
+    rubric: dict[str, Any]
+    source: str  # ai / fallback / manual
+    created_at: str
+
+
+@dataclass(frozen=True)
 class PaperCounts:
     """导入报告用：一份试卷的题数、题型分布、缺答案数和素材数。"""
 

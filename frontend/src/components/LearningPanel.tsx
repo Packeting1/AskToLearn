@@ -1,0 +1,205 @@
+import { Alert, App as AntApp, Button, Drawer, Empty, Progress, Spin } from "antd";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import {
+  type Concept,
+  type LearningView,
+  MAX_BOX,
+  type Note,
+  accuracyPercent,
+  deleteConcept,
+  dueLabel,
+  fetchLearning,
+  fetchNotes,
+} from "../lib/learning";
+import { DeleteButton } from "./LearningControls";
+import { LearnerProfile } from "./LearnerProfile";
+
+interface LearningPanelProps {
+  open: boolean;
+  onClose: () => void;
+  /** 带着到期的知识点名开一个新对话。 */
+  onReview: (dueNames: string[]) => void;
+  /** 面板里改了东西（删了知识点、笔记），外面的摘要要跟着刷新。 */
+  onChanged: () => void;
+}
+
+function ConceptRow({
+  concept,
+  onDelete,
+}: {
+  concept: Concept;
+  onDelete: (name: string) => void;
+}) {
+  const percent = accuracyPercent(concept);
+  return (
+    <li className="concept-row">
+      <div className="concept-main">
+        <span className="concept-name">{concept.display}</span>
+        <span className="concept-meta">
+          盒子 {concept.box}/{MAX_BOX} · {dueLabel(concept.due_at)}
+        </span>
+        <Progress
+          percent={percent}
+          size="small"
+          format={() => `${concept.correct}/${concept.attempts}`}
+          status={percent < 60 ? "exception" : "normal"}
+        />
+      </div>
+      <DeleteButton
+        label={`删除知识点：${concept.display}`}
+        title="删除这个知识点？"
+        onConfirm={() => onDelete(concept.name)}
+      />
+    </li>
+  );
+}
+
+function ConceptGroup({
+  title,
+  items,
+  onDelete,
+}: {
+  title: string;
+  items: Concept[];
+  onDelete: (name: string) => void;
+}) {
+  if (items.length === 0) return null;
+  return (
+    <div className="concept-group">
+      <h4 className="learning-subhead">{title}</h4>
+      <ul className="learner-list">
+        {items.map((concept) => (
+          <ConceptRow key={concept.name} concept={concept} onDelete={onDelete} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** 一个知识点只出现在最靠前的一组里：薄弱 > 到期 > 最近。 */
+function groupConcepts(view: LearningView) {
+  const seen = new Set<string>();
+  const fresh = (items: Concept[]) => {
+    const result = items.filter((concept) => !seen.has(concept.name));
+    result.forEach((concept) => seen.add(concept.name));
+    return result;
+  };
+  return { weak: fresh(view.weak), due: fresh(view.due), recent: fresh(view.recent) };
+}
+
+function Overview({ view }: { view: LearningView }) {
+  const { stats, exam_days_left: examDays } = view;
+  const percent = accuracyPercent(stats);
+  return (
+    <>
+      {examDays !== null && examDays >= 0 && (
+        <p className="exam-countdown">距考试还有 {examDays} 天</p>
+      )}
+      <div className="learning-stats">
+        <div>
+          <strong>{stats.attempts === 0 ? "—" : `${percent}%`}</strong>
+          <span>作答正确率</span>
+        </div>
+        <div>
+          <strong>{stats.concepts}</strong>
+          <span>知识点</span>
+        </div>
+        <div>
+          <strong>{view.due.length}</strong>
+          <span>到期复习</span>
+        </div>
+      </div>
+    </>
+  );
+}
+
+export function LearningPanel({ open, onClose, onReview, onChanged }: LearningPanelProps) {
+  const { message } = AntApp.useApp();
+  const [data, setData] = useState<{ view: LearningView; notes: Note[] }>();
+  const [failed, setFailed] = useState(false);
+  const controller = useRef<AbortController>(undefined);
+
+  const reload = useCallback(() => {
+    controller.current?.abort();
+    const current = new AbortController();
+    controller.current = current;
+    return Promise.all([fetchLearning(current.signal), fetchNotes(current.signal)]).then(
+      ([view, notes]) => {
+        if (current.signal.aborted) return;
+        setData({ view, notes });
+        setFailed(false);
+      },
+      () => {
+        if (!current.signal.aborted) setFailed(true);
+      },
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    void reload();
+    return () => controller.current?.abort();
+  }, [open, reload]);
+
+  const change = useCallback(
+    async (action: () => Promise<unknown>) => {
+      try {
+        await action();
+      } catch (error) {
+        void message.error(error instanceof Error ? error.message : "操作失败");
+      }
+      // 失败也刷新：可能是别处已经删掉了，界面要和后端一致。
+      await reload();
+      onChanged();
+    },
+    [message, reload, onChanged],
+  );
+
+  const view = data?.view;
+  const groups = view && groupConcepts(view);
+  const dueNames = view?.due.map((concept) => concept.display) ?? [];
+  const removeConcept = (name: string) => void change(() => deleteConcept(name));
+
+  return (
+    <Drawer
+      open={open}
+      onClose={onClose}
+      placement="right"
+      size="min(480px, 100vw)"
+      title="我的学习"
+      className="learning-drawer"
+      extra={
+        <Button type="primary" disabled={dueNames.length === 0} onClick={() => onReview(dueNames)}>
+          开始复习{dueNames.length > 0 && ` (${dueNames.length})`}
+        </Button>
+      }
+    >
+      {!view || !groups ? (
+        failed ? (
+          <Alert type="error" showIcon title="无法读取学习数据，请确认后端已启动并开启了记忆功能。" />
+        ) : (
+          <Spin className="learning-loading" />
+        )
+      ) : (
+        <>
+          {failed && <Alert type="warning" showIcon title="刷新失败，显示的是上一次的数据。" />}
+          {view.stats.concepts === 0 ? (
+            <Empty
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description="做几道题，这里就会出现你的掌握情况"
+            />
+          ) : (
+            <section className="learning-section">
+              <Overview view={view} />
+              <ConceptGroup title="薄弱" items={groups.weak} onDelete={removeConcept} />
+              <ConceptGroup title="到期" items={groups.due} onDelete={removeConcept} />
+              <ConceptGroup title="最近" items={groups.recent} onDelete={removeConcept} />
+            </section>
+          )}
+          <LearnerProfile profile={view.profile} notes={data.notes} change={change} />
+        </>
+      )}
+    </Drawer>
+  );
+}

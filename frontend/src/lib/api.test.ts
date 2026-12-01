@@ -14,13 +14,28 @@ function respond(init: ConstructorParameters<typeof Response>) {
 describe("fetchCapabilities", () => {
   it("读取后端启用的功能", async () => {
     const { request } = respond([
-      JSON.stringify({ vision: true, stt: false, tts: true, thinking: true }),
+      JSON.stringify({
+        vision: true,
+        stt: false,
+        tts: true,
+        thinking: true,
+        quiz: true,
+        visual: false,
+        board_view: true,
+        ask_student: true,
+        learning: true,
+      }),
     ]);
     expect(await fetchCapabilities(request)).toEqual({
       vision: true,
       stt: false,
       tts: true,
       thinking: true,
+      quiz: true,
+      visual: false,
+      boardView: true,
+      askStudent: true,
+      learning: true,
     });
   });
 

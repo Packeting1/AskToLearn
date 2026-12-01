@@ -2,7 +2,15 @@ import { CheckCircleFilled, CloseCircleFilled } from "@ant-design/icons";
 import { Button, Collapse, Empty, Tag } from "antd";
 import { useRef, useState } from "react";
 
-import { type Mistake, answerMistake, deleteMistake, mistakePrompt } from "../lib/mistakes";
+import {
+  type Mistake,
+  answerMistake,
+  deleteMistake,
+  findQuestionId,
+  isTextMistake,
+  mistakePrompt,
+  textOf,
+} from "../lib/mistakes";
 import { DeleteButton } from "./LearningControls";
 import { Markdown } from "./Markdown";
 
@@ -12,6 +20,8 @@ interface MistakeReviewProps {
   mistakes: Mistake[];
   change: (action: () => Promise<unknown>) => Promise<void>;
   onAsk: (text: string) => void;
+  /** 主观题错题的「再批一次」：打开题库里这道题的批改页。 */
+  onRegrade?: (questionId: string, text: string) => void;
 }
 
 function MistakeCard({
@@ -19,15 +29,20 @@ function MistakeCard({
   onAnswered,
   change,
   onAsk,
+  onRegrade,
 }: {
   mistake: Mistake;
   onAnswered: (id: string) => void;
   change: MistakeReviewProps["change"];
   onAsk: (text: string) => void;
+  onRegrade?: MistakeReviewProps["onRegrade"];
 }) {
   const [redo, setRedo] = useState(false);
   const [picked, setPicked] = useState<number>();
+  const [error, setError] = useState<string>();
+  const [regrading, setRegrading] = useState(false);
   const shownAt = useRef(0);
+  const textMistake = isTextMistake(mistake);
 
   function start() {
     shownAt.current = performance.now();
@@ -42,17 +57,42 @@ function MistakeCard({
     void change(() => answerMistake(mistake.id, choice, Math.round(at - shownAt.current)));
   }
 
+  async function regrade() {
+    if (!onRegrade || regrading) return;
+    setRegrading(true);
+    setError(undefined);
+    try {
+      const questionId = await findQuestionId(mistake.question);
+      if (questionId) onRegrade(questionId, textOf(mistake.choice));
+      else setError("题库里找不到这道题，可能题库换过了。");
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "题目没取到，检查后端连接。");
+    } finally {
+      setRegrading(false);
+    }
+  }
+
   const revealed = redo && picked !== undefined;
   return (
     <li className="mistake-card">
       <div className="mistake-question">
         <Markdown final>{mistake.question}</Markdown>
       </div>
-      {redo ? (
+      {textMistake ? (
+        <ul className="mistake-answers">
+          <li className="mistake-wrong">
+            我的答案：
+            <Markdown final>{textOf(mistake.choice) || "（只交了图片）"}</Markdown>
+          </li>
+          <li className="mistake-right">
+            参考答案：<Markdown final>{textOf(mistake.answer)}</Markdown>
+          </li>
+        </ul>
+      ) : redo ? (
         <div className="quiz-options" role="group" aria-label="选项">
           {mistake.options.map((option, index) => {
-            const correct = revealed && index === mistake.answer;
-            const wrong = revealed && index === picked && index !== mistake.answer;
+            const correct = revealed && index === (mistake.answer as number);
+            const wrong = revealed && index === picked && index !== (mistake.answer as number);
             return (
               <button
                 key={index}
@@ -74,10 +114,10 @@ function MistakeCard({
       ) : (
         <ul className="mistake-answers">
           <li className="mistake-wrong">
-            你当时选的：{LETTERS[mistake.choice]}. {mistake.options[mistake.choice]}
+            你当时选的：{LETTERS[mistake.choice as number]}. {mistake.options[mistake.choice as number]}
           </li>
           <li className="mistake-right">
-            正确答案：{LETTERS[mistake.answer]}. {mistake.options[mistake.answer]}
+            正确答案：{LETTERS[mistake.answer as number]}. {mistake.options[mistake.answer as number]}
           </li>
         </ul>
       )}
@@ -86,11 +126,17 @@ function MistakeCard({
           <Markdown final>{mistake.explanation}</Markdown>
         </div>
       )}
+      {error && <p className="bank-note">{error}</p>}
       <div className="mistake-actions">
         {mistake.resolved_at && <Tag color="success">已攻克</Tag>}
-        {(!redo || revealed) && (
+        {!textMistake && (!redo || revealed) && (
           <Button size="small" onClick={start}>
             再做一遍
+          </Button>
+        )}
+        {textMistake && onRegrade && (
+          <Button size="small" loading={regrading} onClick={() => void regrade()}>
+            再批一次
           </Button>
         )}
         <Button size="small" onClick={() => onAsk(mistakePrompt(mistake))}>
@@ -128,7 +174,7 @@ function ConceptMistakes({
 }
 
 /** 错题本：未攻克在前；刚在这里做过的题留在原位，免得答对后解析一闪就没了。 */
-export function MistakeReview({ mistakes, change, onAsk }: MistakeReviewProps) {
+export function MistakeReview({ mistakes, change, onAsk, onRegrade }: MistakeReviewProps) {
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const isOpen = (mistake: Mistake) => mistake.resolved_at === null || touched.has(mistake.id);
   const open = mistakes.filter(isOpen);
@@ -136,6 +182,7 @@ export function MistakeReview({ mistakes, change, onAsk }: MistakeReviewProps) {
   const shared = {
     change,
     onAsk,
+    onRegrade,
     onAnswered: (id: string) => setTouched((current) => new Set(current).add(id)),
   };
 

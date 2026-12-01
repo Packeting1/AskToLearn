@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { type Mistake, answerMistake, deleteMistake, fetchMistakes, mistakePrompt } from "./mistakes";
+import {
+  type Mistake,
+  answerMistake,
+  deleteMistake,
+  fetchMistakes,
+  findQuestionId,
+  isTextMistake,
+  mistakePrompt,
+  textOf,
+} from "./mistakes";
 
 function respond(body: BodyInit | null = null, init?: ResponseInit) {
   const calls: { url: string; init?: RequestInit }[] = [];
@@ -54,5 +63,52 @@ describe("错题本接口", () => {
     expect(prompt).toContain(mistake.question);
     expect(prompt).toContain("A. 0\nB. 1\nC. 不存在");
     expect(prompt).toContain("我选的是 A，正确答案是 B");
+  });
+});
+
+const textMistake: Mistake = {
+  id: "grade:a1",
+  concept: "矛盾论",
+  question: "结合材料，说明为什么……",
+  options: [],
+  answer: { text: "参考答案原文" },
+  choice: { text: "我的作答文字" },
+  explanation: "批改总结：缺结合材料。",
+  at: "2026-12-02T08:00:00+00:00",
+  resolved_at: null,
+};
+
+describe("主观题错题", () => {
+  it("没有选项、答案是文本时按主观题处理", () => {
+    expect(isTextMistake(textMistake)).toBe(true);
+    expect(isTextMistake(mistake)).toBe(false);
+    expect(textOf(textMistake.answer)).toBe("参考答案原文");
+    expect(textOf(mistake.answer)).toBe("");
+  });
+
+  it("问 AI 的提问换成我的答案与参考答案", () => {
+    const prompt = mistakePrompt(textMistake);
+    expect(prompt).toContain(textMistake.question);
+    expect(prompt).toContain("我的答案：我的作答文字");
+    expect(prompt).toContain("参考答案：参考答案原文");
+    expect(prompt).toContain("按采分点");
+  });
+
+  it("按题干开头在题库里找回题目 id，优先完整匹配", async () => {
+    const { request, calls } = respond(
+      JSON.stringify({
+        questions: [
+          { id: "other", stem: "结合材料，说明为什么……的另一版" },
+          { id: "politics-2024-34", stem: "结合材料，说明为什么……" },
+        ],
+      }),
+    );
+    expect(await findQuestionId(textMistake.question, request)).toBe("politics-2024-34");
+    expect(decodeURIComponent(calls[0].url)).toContain("q=结合材料，说明为什么");
+  });
+
+  it("找不到题时返回 undefined", async () => {
+    const { request } = respond(JSON.stringify({ questions: [] }));
+    expect(await findQuestionId(textMistake.question, request)).toBeUndefined();
   });
 });

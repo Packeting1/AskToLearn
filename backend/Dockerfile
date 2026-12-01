@@ -20,13 +20,11 @@ WORKDIR /app
 
 # 先只装依赖：依赖不变时，改代码不会重新下载。
 COPY pyproject.toml uv.lock ./
-RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --no-install-project
+RUN uv sync --locked --no-dev --no-install-project
 
 # --no-editable 把项目装进 site-packages（配置页的静态文件也在包里），运行阶段不需要源码。
 COPY src ./src
-RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --no-editable
+RUN uv sync --locked --no-dev --no-editable
 
 
 FROM python:${PYTHON_VERSION}-slim

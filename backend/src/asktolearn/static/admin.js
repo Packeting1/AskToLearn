@@ -471,6 +471,66 @@ async function loadReview() {
 document.getElementById("bank-refresh").addEventListener("click", loadBank);
 document.getElementById("bank-load-review").addEventListener("click", loadReview);
 
+const rubricStatus = document.getElementById("rubric-status");
+const rubricQuestion = document.getElementById("rubric-question");
+const rubricJson = document.getElementById("rubric-json");
+
+function rubricPath() {
+  const id = rubricQuestion.value.trim();
+  if (!id) throw new Error("先填题目 id");
+  return "/rubrics/" + encodeURIComponent(id);
+}
+
+async function loadRubric() {
+  rubricStatus.className = "hint";
+  rubricStatus.textContent = "读取中…";
+  try {
+    const data = await bankRequest("GET", rubricPath());
+    rubricJson.value = JSON.stringify(data.rubric, null, 2);
+    rubricStatus.className = "ok";
+    rubricStatus.textContent =
+      "来源：" + data.source + "，更新于 " + (data.created_at || "未知时间");
+  } catch (error) {
+    rubricStatus.className = "fail";
+    rubricStatus.textContent = error.message;
+  }
+}
+
+async function saveRubric(regenerate) {
+  rubricStatus.className = "hint";
+  rubricStatus.textContent = regenerate ? "正在重新生成（最多 45 秒）…" : "保存中…";
+  let body;
+  if (regenerate) {
+    body = { regenerate: true };
+  } else {
+    let rubric;
+    try {
+      rubric = JSON.parse(rubricJson.value);
+    } catch {
+      rubricStatus.className = "fail";
+      rubricStatus.textContent = "评分表不是合法的 JSON";
+      return;
+    }
+    body = { rubric };
+  }
+  try {
+    const data = await bankRequest("PUT", rubricPath(), body);
+    rubricJson.value = JSON.stringify(data.rubric, null, 2);
+    rubricStatus.className = "ok";
+    rubricStatus.textContent =
+      "已保存，来源：" + data.source + "，更新于 " + (data.created_at || "未知时间");
+  } catch (error) {
+    rubricStatus.className = "fail";
+    rubricStatus.textContent = error.message;
+  }
+}
+
+document.getElementById("rubric-load").addEventListener("click", loadRubric);
+document.getElementById("rubric-save").addEventListener("click", () => saveRubric(false));
+document.getElementById("rubric-regenerate").addEventListener("click", () => {
+  if (confirm("重新生成会用模型覆盖当前评分表（人工改过的也会被覆盖），继续？")) saveRubric(true);
+});
+
 loadBank();
 load();
 

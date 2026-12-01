@@ -1,0 +1,53 @@
+"""FastAPI 应用工厂。"""
+
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+
+import httpx
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+
+from asktolearn.api import admin, capabilities, chat, health, speech
+from asktolearn.config import Settings, get_settings
+from asktolearn.runtime import build_services, load_settings
+from asktolearn.services.speech import SpeechToText, TextToSpeech
+
+# 识别和合成都在远程机器上跑模型，首次加载模型时会比较慢。
+_SPEECH_TIMEOUT = httpx.Timeout(120.0, connect=10.0)
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    stt: SpeechToText | None = None,
+    tts: TextToSpeech | None = None,
+) -> FastAPI:
+    """`stt` 和 `tts` 用于测试时替换远程服务；未传入时按配置创建。"""
+    settings = load_settings(settings or get_settings())
+    client = httpx.AsyncClient(timeout=_SPEECH_TIMEOUT)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
+        yield
+        await client.aclose()
+
+    app = FastAPI(title="AskToLearn", lifespan=lifespan)
+    app.state.http_client = client
+    # 配置页保存设置时整体替换，请求处理中的旧对象不受影响。
+    app.state.services = build_services(settings, client, stt=stt, tts=tts)
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_methods=["GET", "POST"],
+        allow_headers=["authorization", "content-type"],
+    )
+    app.include_router(health.router)
+    app.include_router(capabilities.router)
+    app.include_router(chat.router)
+    app.include_router(speech.router)
+    app.include_router(admin.page)
+    app.include_router(admin.router)
+    app.mount("/admin/assets", StaticFiles(directory=admin.STATIC_DIR), name="admin-assets")
+    return app

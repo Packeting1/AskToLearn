@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.pyright/
+build/
+dist/
+*.spec
+
+# 密钥与本地配置
+.env
+.env.*
+!.env.example
+
+# 前端 / Tauri
+node_modules/
+frontend/dist/
+frontend/src-tauri/target/
+frontend/src-tauri/gen/
+frontend/src-tauri/binaries/
+
+# 本地数据与编辑器
+# 配置页保存的设置，含 API Key
+backend/data/
+*.sqlite3
+*.db
+.agent-memory/
+.vscode/
+.idea/

@@ -1,0 +1,78 @@
+import { describe, expect, it } from "vitest";
+
+import { NO_CAPABILITIES, fetchCapabilities, synthesize, transcribe } from "./api";
+
+function respond(init: ConstructorParameters<typeof Response>) {
+  const calls: { url: string; init?: RequestInit }[] = [];
+  const request = (input: RequestInfo | URL, requestInit?: RequestInit) => {
+    calls.push({ url: String(input), init: requestInit });
+    return Promise.resolve(new Response(...init));
+  };
+  return { request, calls };
+}
+
+describe("fetchCapabilities", () => {
+  it("读取后端启用的功能", async () => {
+    const { request } = respond([JSON.stringify({ vision: true, stt: false, tts: true })]);
+    expect(await fetchCapabilities(request)).toEqual({ vision: true, stt: false, tts: true });
+  });
+
+  it("后端返回错误或不可达时视为没有任何功能", async () => {
+    const unauthorized = respond(["{}", { status: 401 }]);
+    expect(await fetchCapabilities(unauthorized.request)).toEqual(NO_CAPABILITIES);
+
+    const down = () => Promise.reject(new TypeError("Failed to fetch"));
+    expect(await fetchCapabilities(down)).toEqual(NO_CAPABILITIES);
+  });
+
+  it("字段缺失或类型不对时按不支持处理", async () => {
+    const { request } = respond([JSON.stringify({ vision: "yes" })]);
+    expect(await fetchCapabilities(request)).toEqual(NO_CAPABILITIES);
+  });
+});
+
+describe("transcribe", () => {
+  it("直接以音频内容作为请求体上传，返回识别文字", async () => {
+    const { request, calls } = respond([JSON.stringify({ text: "极限是什么" })]);
+    const wav = new Blob([new Uint8Array([1, 2, 3])], { type: "audio/wav" });
+
+    expect(await transcribe(wav, request)).toBe("极限是什么");
+    expect(calls[0].url).toBe("/stt");
+    expect(calls[0].init?.method).toBe("POST");
+    expect(calls[0].init?.body).toBe(wav);
+    expect(new Headers(calls[0].init?.headers).get("Content-Type")).toBe("audio/wav");
+  });
+
+  it("把后端给出的错误原因带给用户", async () => {
+    const { request } = respond([
+      JSON.stringify({ detail: "无法连接语音识别服务" }),
+      { status: 502 },
+    ]);
+    await expect(transcribe(new Blob(["x"]), request)).rejects.toThrow("无法连接语音识别服务");
+  });
+
+  it("错误响应不是预期格式时给出通用提示", async () => {
+    const { request } = respond(["gateway down", { status: 503 }]);
+    await expect(transcribe(new Blob(["x"]), request)).rejects.toThrow("HTTP 503");
+  });
+});
+
+describe("synthesize", () => {
+  it("发送文本并返回音频数据", async () => {
+    const { request, calls } = respond([new Uint8Array([9, 9]), { headers: { "Content-Type": "audio/wav" } }]);
+
+    const audio = await synthesize("你好", undefined, request);
+
+    expect(audio.size).toBe(2);
+    expect(calls[0].url).toBe("/tts");
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ text: "你好" });
+  });
+
+  it("后端没有配置朗读服务时抛出后端的提示", async () => {
+    const { request } = respond([
+      JSON.stringify({ detail: "后端没有配置语音合成服务" }),
+      { status: 501 },
+    ]);
+    await expect(synthesize("你好", undefined, request)).rejects.toThrow("没有配置语音合成服务");
+  });
+});

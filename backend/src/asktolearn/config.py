@@ -1,0 +1,136 @@
+"""应用配置。基线来自环境变量（前缀 ASKTOLEARN_）或 backend/.env，
+配置页保存的值写入 `config_file`，启动时覆盖基线（见 asktolearn.runtime）。"""
+
+import ipaddress
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import SecretStr, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# 仅用于离线开发 UI：不访问任何模型，返回固定文本。
+OFFLINE_MODEL = "test"
+
+# Tauri WebView 在各平台上的页面来源，加上 `pnpm tauri dev` 使用的 Vite 地址。
+_TAURI_ORIGINS = [
+    "http://tauri.localhost",
+    "https://tauri.localhost",
+    "tauri://localhost",
+    "http://localhost:1420",
+    "http://127.0.0.1:1420",
+]
+
+
+def is_loopback(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="ASKTOLEARN_", env_file=".env", extra="ignore")
+
+    host: str = "127.0.0.1"
+    port: int = 8000
+
+    # 配置页（/admin）保存的设置。相对路径以启动目录为基准，和 .env 一样。
+    config_file: Path | None = Path("data/config.json")
+
+    # 设置了 llm_base_url 时，llm_model 是该 OpenAI 兼容接口上的模型名（如 DeepSeek、通义）。
+    # 未设置时，llm_model 按 Pydantic AI 的模型标识解析（如 "openai:gpt-5"），
+    # 密钥来自该厂商的标准环境变量。
+    llm_model: str = OFFLINE_MODEL
+    llm_base_url: str | None = None
+    llm_api_key: SecretStr | None = None
+
+    # OpenAI 兼容接口的方言。"deepseek" 用于 DeepSeek 系列模型（包括经 OpenCode 等网关访问）：
+    # 思考内容在 reasoning_content 字段里，并且才能用 llm_thinking 控制思考强度。
+    # llm_base_url 不设置时，"deepseek" 连接 DeepSeek 官方接口。
+    llm_provider: Literal["openai", "deepseek"] = "openai"
+    # 思考强度。不设置时使用模型默认值（DeepSeek V4 默认开启思考）。
+    llm_thinking: Literal["off", "low", "high", "max"] | None = None
+    # 部分网关只放行带自己标识的客户端，例如 OpenCode Go 要求自定义 User-Agent，
+    # 并要求每个对话带一个稳定的 x-opencode-session。
+    # 不设置则使用 SDK 默认的 User-Agent，不发送会话头。
+    llm_user_agent: str | None = None
+    # 设置后，每次请求把对话 id 放进这个名字的请求头（如 "x-opencode-session"）。
+    llm_session_header: str | None = None
+
+    # 模型是否支持图片输入。设为 false 时，带图片的提问会被明确拒绝。
+    llm_vision: bool = True
+    # 单次 /chat 请求体上限。图片以 data URI 随消息历史一起发送，历史越长体积越大。
+    max_chat_request_bytes: int = 32 * 1024 * 1024
+
+    # 语音识别（STT）：OpenAI 兼容的 `{base_url}/audio/transcriptions`，
+    # 如 mlx-audio 运行 Qwen3-ASR。base_url 和 model 都设置才启用。
+    stt_base_url: str | None = None
+    stt_model: str | None = None
+    stt_api_key: SecretStr | None = None
+    stt_language: str | None = None
+    max_audio_bytes: int = 25 * 1024 * 1024
+
+    # 语音合成（TTS）：OpenAI 兼容的 `{base_url}/audio/speech`，如 mlx-audio 运行 Qwen3-TTS。
+    # 下面带“可选”的字段只有设置了才会发给服务端，避免严格校验参数的服务拒绝请求。
+    tts_base_url: str | None = None
+    tts_model: str | None = None
+    tts_api_key: SecretStr | None = None
+    tts_voice: str | None = None
+    tts_lang_code: str | None = None
+    tts_speed: float | None = None
+    tts_instruct: str | None = None
+    tts_response_format: str = "wav"
+    # 声音克隆（如 mlx-audio 的 fish-audio-drama-3）：这是**语音服务所在机器上**的参考音频路径，
+    # 不是本机路径；ref_text 必须是这段音频里说的原话。
+    tts_ref_audio: str | None = None
+    tts_ref_text: str | None = None
+
+    # 非本机访问后端时必须设置，客户端通过 `Authorization: Bearer <token>` 提供。
+    access_token: SecretStr | None = None
+    cors_origins: list[str] = _TAURI_ORIGINS
+
+    @field_validator("config_file", mode="before")
+    @classmethod
+    def _empty_config_file_disables_saving(cls, value: object) -> object:
+        # 环境变量写成空值时，Path("") 会变成当前目录。
+        return None if value == "" else value
+
+    @model_validator(mode="after")
+    def _require_token_when_exposed(self) -> "Settings":
+        if not is_loopback(self.host) and self.access_token is None:
+            raise ValueError(
+                "host 不是回环地址时必须设置 ASKTOLEARN_ACCESS_TOKEN，"
+                "否则任何能访问该端口的人都可以使用你的模型额度。"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _thinking_needs_deepseek_provider(self) -> "Settings":
+        # 其他方言下该设置不会发给模型，静默忽略会让人以为已经生效。
+        if self.llm_thinking is not None and self.llm_provider != "deepseek":
+            raise ValueError("思考强度（thinking）只在 provider=deepseek 时有效。")
+        return self
+
+    @model_validator(mode="after")
+    def _speech_services_are_complete(self) -> "Settings":
+        for name, base_url, model in (
+            ("STT", self.stt_base_url, self.stt_model),
+            ("TTS", self.tts_base_url, self.tts_model),
+        ):
+            if (base_url is None) != (model is None):
+                raise ValueError(f"{name} 的 base_url 和 model 必须同时设置或同时留空。")
+        return self
+
+    @model_validator(mode="after")
+    def _ref_text_needs_ref_audio(self) -> "Settings":
+        if self.tts_ref_text is not None and self.tts_ref_audio is None:
+            raise ValueError("TTS 设置了 ref_text 就必须同时设置 ref_audio。")
+        return self
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

@@ -1,0 +1,272 @@
+"""配置页：在浏览器里查看、修改并测试后端配置。保存后立即生效，无需重启。
+
+页面本身是静态文件，不含任何设置；设置通过 /admin/api 读写，密钥只会写入、不会返回。
+"""
+
+import asyncio
+import base64
+import io
+import time
+import uuid
+import wave
+from pathlib import Path
+from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic_ai.messages import ModelResponse, ThinkingPart
+
+from asktolearn.agents.tutor import build_model_settings
+from asktolearn.api.auth import require_access_token
+from asktolearn.api.deps import get_app_settings, get_services
+from asktolearn.config import OFFLINE_MODEL, Settings, is_loopback
+from asktolearn.runtime import (
+    SECRET_FIELDS,
+    VALUE_FIELDS,
+    ConfigError,
+    Services,
+    build_services,
+    save_overrides,
+    with_overrides,
+)
+from asktolearn.services.speech import SpeechServiceError
+
+STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+
+_LLM_TIMEOUT_SECONDS = 90
+_DEFAULT_TTS_TEXT = "你好，这是一次语音合成测试。"
+
+# 页面只加载同源的脚本和样式，也不允许被其他网页嵌入。
+_PAGE_HEADERS = {
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": (
+        "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+        "media-src data:; img-src 'self' data:; base-uri 'none'; form-action 'none'; "
+        "frame-ancestors 'none'"
+    ),
+}
+
+page = APIRouter()
+
+
+@page.get("/admin", include_in_schema=False)
+async def admin_page() -> HTMLResponse:
+    html = (STATIC_DIR / "admin.html").read_text(encoding="utf-8")
+    return HTMLResponse(html, headers=_PAGE_HEADERS)
+
+
+async def require_same_site(
+    request: Request, settings: Annotated[Settings, Depends(get_app_settings)]
+) -> None:
+    """挡住别的网页借浏览器访问本机配置接口：跨站请求和 DNS 重绑定。"""
+    host = request.headers.get("host", "")
+    origin = request.headers.get("origin")
+    if origin is not None and urlsplit(origin).netloc != host:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "配置页只能从它自己的页面访问")
+    # 没有访问令牌时，唯一的保护是“只有本机能连上”；重绑定的域名会带着别的 Host 头。
+    if settings.access_token is None and not is_loopback(urlsplit(f"//{host}").hostname or ""):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "没有设置访问令牌时，配置页只能用本机地址访问"
+        )
+
+
+router = APIRouter(
+    prefix="/admin/api",
+    dependencies=[Depends(require_access_token), Depends(require_same_site)],
+)
+
+
+class ConfigView(BaseModel):
+    values: dict[str, Any]
+    # 只告诉页面密钥是否已设置，从不返回密钥本身。
+    secrets_set: dict[str, bool]
+    config_file: str | None
+
+
+class ConfigPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # 没出现的项保持当前值；空字符串表示清空（恢复为默认值）。
+    values: dict[str, Any] = Field(default_factory=dict)
+    # 没出现的密钥保持不变；空字符串表示清除；其他值表示替换。
+    secrets: dict[str, str] = Field(default_factory=dict)
+
+
+class ProbePayload(ConfigPayload):
+    # 朗读测试用的文字，不填则用默认的一句话。
+    text: str | None = Field(default=None, max_length=200)
+
+
+class ProbeResult(BaseModel):
+    ok: bool
+    message: str
+    detail: str | None = None
+    latency_ms: int | None = None
+    thinking: bool | None = None
+    transcript: str | None = None
+    audio_base64: str | None = None
+    media_type: str | None = None
+
+
+def _view(settings: Settings) -> ConfigView:
+    return ConfigView(
+        values={name: getattr(settings, name) for name in VALUE_FIELDS},
+        secrets_set={name: getattr(settings, name) is not None for name in SECRET_FIELDS},
+        config_file=str(settings.config_file.resolve()) if settings.config_file else None,
+    )
+
+
+def _default(name: str) -> Any:
+    return Settings.model_fields[name].default
+
+
+def _candidate(current: Settings, payload: ConfigPayload) -> Settings:
+    updates: dict[str, Any] = {}
+    for name, value in payload.values.items():
+        if name not in VALUE_FIELDS:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"不能修改的设置项：{name}")
+        if isinstance(value, str):
+            value = value.strip()
+        updates[name] = _default(name) if value is None or value == "" else value
+    for name, secret in payload.secrets.items():
+        if name not in SECRET_FIELDS:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"不是密钥设置项：{name}")
+        updates[name] = secret.strip() or None
+    try:
+        return with_overrides(current, updates)
+    except ConfigError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+
+
+def _build(candidate: Settings, request: Request) -> Services:
+    try:
+        return build_services(candidate, request.app.state.http_client)
+    except ConfigError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+
+
+@router.get("/config")
+async def read_config(services: Annotated[Services, Depends(get_services)]) -> ConfigView:
+    return _view(services.settings)
+
+
+@router.put("/config")
+async def save_config(
+    payload: ConfigPayload,
+    request: Request,
+    services: Annotated[Services, Depends(get_services)],
+) -> ConfigView:
+    candidate = _candidate(services.settings, payload)
+    rebuilt = _build(candidate, request)
+    try:
+        save_overrides(candidate.config_file, candidate)
+    except ConfigError as error:
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, str(error)) from error
+    request.app.state.services = rebuilt
+    return _view(candidate)
+
+
+def _silent_wav(seconds: int = 1, rate: int = 16000) -> bytes:
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(rate)
+        wav.writeframes(b"\x00\x00" * rate * seconds)
+    return buffer.getvalue()
+
+
+def _elapsed_ms(started: float) -> int:
+    return round((time.perf_counter() - started) * 1000)
+
+
+async def _probe_llm(services: Services) -> ProbeResult:
+    settings = services.settings
+    if settings.llm_model == OFFLINE_MODEL:
+        return ProbeResult(ok=True, message="当前是离线测试模型，没有连接真实模型。")
+    session = str(uuid.uuid4())
+    started = time.perf_counter()
+    try:
+        async with asyncio.timeout(_LLM_TIMEOUT_SECONDS):
+            result = await services.tutor_agent.run(
+                "请只回复“好”这一个字。",
+                model_settings=build_model_settings(settings, session),
+            )
+    except TimeoutError:
+        return ProbeResult(ok=False, message=f"模型在 {_LLM_TIMEOUT_SECONDS} 秒内没有回复")
+    except Exception as error:  # 各厂商 SDK 的异常类型不同，这里只负责把原因展示出来
+        return ProbeResult(
+            ok=False, message="模型请求失败", detail=f"{type(error).__name__}: {error}"
+        )
+    thinking = any(
+        isinstance(part, ThinkingPart)
+        for message in result.new_messages()
+        if isinstance(message, ModelResponse)
+        for part in message.parts
+    )
+    return ProbeResult(
+        ok=True,
+        message=f"模型可用，回复：{result.output.strip()[:80]}",
+        latency_ms=_elapsed_ms(started),
+        thinking=thinking,
+    )
+
+
+async def _probe_stt(services: Services) -> ProbeResult:
+    if services.stt is None:
+        return ProbeResult(ok=False, message="没有配置语音识别：地址和模型都是空的")
+    started = time.perf_counter()
+    try:
+        transcript = await services.stt.transcribe(_silent_wav(), content_type="audio/wav")
+    except SpeechServiceError as error:
+        return ProbeResult(ok=False, message=str(error), detail=error.detail)
+    return ProbeResult(
+        ok=True,
+        message="语音识别服务可用（用一秒静音测试）",
+        latency_ms=_elapsed_ms(started),
+        transcript=transcript,
+    )
+
+
+async def _probe_tts(services: Services, text: str | None) -> ProbeResult:
+    if services.tts is None:
+        return ProbeResult(ok=False, message="没有配置语音合成：地址和模型都是空的")
+    started = time.perf_counter()
+    try:
+        audio = await services.tts.synthesize(text or _DEFAULT_TTS_TEXT)
+    except SpeechServiceError as error:
+        return ProbeResult(ok=False, message=str(error), detail=error.detail)
+    return ProbeResult(
+        ok=True,
+        message=f"语音合成服务可用，返回 {len(audio.data) / 1024:.0f} KB 音频",
+        latency_ms=_elapsed_ms(started),
+        audio_base64=base64.b64encode(audio.data).decode("ascii"),
+        media_type=audio.media_type,
+    )
+
+
+@router.post("/test/{target}")
+async def test_config(
+    target: Literal["llm", "stt", "tts"],
+    payload: ProbePayload,
+    request: Request,
+    services: Annotated[Services, Depends(get_services)],
+) -> ProbeResult:
+    """用页面上还没保存的设置试一次，不改变正在使用的配置。
+
+    只采用被测服务的那一组设置，别的服务写了一半不应该让这次测试失败。
+    """
+    prefix = f"{target}_"
+    draft = ProbePayload(
+        values={k: v for k, v in payload.values.items() if k.startswith(prefix)},
+        secrets={k: v for k, v in payload.secrets.items() if k.startswith(prefix)},
+        text=payload.text,
+    )
+    candidate = _build(_candidate(services.settings, draft), request)
+    if target == "llm":
+        return await _probe_llm(candidate)
+    if target == "stt":
+        return await _probe_stt(candidate)
+    return await _probe_tts(candidate, payload.text)

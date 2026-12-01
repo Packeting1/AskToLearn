@@ -1,17 +1,19 @@
 import {
   BulbOutlined,
+  LinkOutlined,
   LoadingOutlined,
   PauseCircleOutlined,
   ReadOutlined,
   SoundOutlined,
 } from "@ant-design/icons";
-import { Bubble, Prompts, Sources, Welcome } from "@ant-design/x";
+import { Bubble, Prompts, Sources, ThoughtChain, Welcome } from "@ant-design/x";
 import { Button, Tooltip } from "antd";
 import type { ChatStatus, UIMessage } from "ai";
+import { useState } from "react";
 import type { RefObject } from "react";
 
 import type { Capabilities } from "../lib/api";
-import { hasReasoning, hasText, imagesOf, sourcesOf, textOf } from "../lib/messages";
+import { type AnswerBlock, type ToolCall, answerBlocks, imagesOf, textOf } from "../lib/messages";
 import { splitQuote } from "../lib/quote";
 import type { SpeakerState } from "../hooks/useSpeaker";
 import { Markdown } from "./Markdown";
@@ -54,6 +56,93 @@ function UserContent({ message }: { message: UIMessage }) {
   );
 }
 
+const TOOL_TITLES: Record<string, string> = {
+  web_search: "联网搜索",
+  web_fetch: "打开网页",
+};
+
+/** 工具调用里最值得看的一句：搜索词或网址。 */
+function toolSubject(tool: ToolCall): string | undefined {
+  const { input } = tool;
+  if (input === null || typeof input !== "object") return undefined;
+  for (const key of ["query", "url", "q"]) {
+    const value = (input as Record<string, unknown>)[key];
+    if (typeof value === "string" && value !== "") return value;
+  }
+  return undefined;
+}
+
+function brief(value: unknown): string {
+  const text = typeof value === "string" ? value : JSON.stringify(value);
+  const line = (text ?? "").replace(/\s+/g, " ").trim();
+  return line.length > 600 ? `${line.slice(0, 600)}…` : line;
+}
+
+/** 展开思维链节点时看到的东西：发出去的参数，和拿回来的结果。 */
+function toolDetail(tool: ToolCall): string {
+  const lines: string[] = [];
+  if (tool.input !== undefined) lines.push(`输入：${brief(tool.input)}`);
+  if (tool.errorText) lines.push(`出错：${tool.errorText}`);
+  else if (tool.output !== undefined) lines.push(`结果：${brief(tool.output)}`);
+  return lines.join("\n");
+}
+
+function toolStatus(tool: ToolCall): "loading" | "success" | "error" {
+  if (tool.state === "output-error") return "error";
+  if (tool.state === "output-available") return "success";
+  return "loading";
+}
+
+/** 站点的 favicon，加载不出来就退回一个通用链接图标。 */
+function SiteIcon({ src }: { src?: string }) {
+  const [broken, setBroken] = useState(false);
+  if (!src || broken) return <LinkOutlined />;
+  return (
+    <img className="source-icon" src={src} alt="" loading="lazy" onError={() => setBroken(true)} />
+  );
+}
+
+function AnswerPart({ block, streaming }: { block: AnswerBlock; streaming: boolean }) {
+  switch (block.kind) {
+    case "text":
+      return <Markdown final={!block.streaming}>{block.text}</Markdown>;
+    case "reasoning":
+      return <Thinking text={block.text} active={streaming && block.streaming} />;
+    case "sources":
+      return (
+        <Sources
+          className="answer-sources"
+          title={`参考了 ${block.items.length} 个网页`}
+          items={block.items.map((item) => ({
+            key: item.key,
+            title: item.title,
+            url: item.url,
+            icon: <SiteIcon src={item.icon} />,
+          }))}
+        />
+      );
+    case "tools":
+      return (
+        <ThoughtChain
+          className="answer-tools"
+          items={block.items.map((tool) => {
+            const detail = toolDetail(tool);
+            const status = toolStatus(tool);
+            return {
+              key: tool.key,
+              title: TOOL_TITLES[tool.name] ?? tool.name,
+              description: toolSubject(tool),
+              status,
+              blink: status === "loading",
+              collapsible: detail !== "",
+              content: <pre className="tool-detail">{detail}</pre>,
+            };
+          })}
+        />
+      );
+  }
+}
+
 function EmptyState({ onSuggestion }: { onSuggestion: (text: string) => void }) {
   return (
     <div className="welcome">
@@ -89,9 +178,9 @@ export function MessageList({
   const last = messages[messages.length - 1];
   const busy = status === "submitted" || status === "streaming";
   // 模型先"思考"再回答。思考内容开着显示时，它自己就是进度提示；
-  // 没开、或者思考内容还没到时，这段时间助手消息还没有文字，只显示"思考中…"。
-  const lastHasContent =
-    last?.role === "assistant" && (hasText(last) || (showThinking && hasReasoning(last)));
+  // 没开、或者还什么都没到的时候，助手消息还没有可显示的内容，只显示"思考中…"。
+  const lastBlocks = last?.role === "assistant" ? answerBlocks(last) : [];
+  const lastHasContent = lastBlocks.some((block) => block.kind !== "reasoning" || showThinking);
   const waiting = busy && !lastHasContent;
 
   if (messages.length === 0) return <EmptyState onSuggestion={onSuggestion} />;
@@ -99,9 +188,6 @@ export function MessageList({
   return (
     <div className="message-list">
       {messages.map((message) => {
-        const showsReasoning = showThinking && hasReasoning(message);
-        if (message.role === "assistant" && !hasText(message) && !showsReasoning) return null;
-
         if (message.role === "user") {
           return (
             <Bubble
@@ -116,8 +202,13 @@ export function MessageList({
         }
 
         const streaming = status === "streaming" && message.id === last?.id;
+        // 思考、工具、来源、正文按模型输出的顺序排开，别都堆到消息末尾。
+        const blocks = answerBlocks(message).filter(
+          (block) => block.kind !== "reasoning" || showThinking,
+        );
+        if (blocks.length === 0) return null;
+
         const answer = textOf(message);
-        const sources = sourcesOf(message);
         const phase = speaking?.id === message.id ? speaking.phase : undefined;
 
         return (
@@ -128,24 +219,9 @@ export function MessageList({
             variant="borderless"
             content={
               <div className="answer">
-                {message.parts.map((part, index) => {
-                  if (part.type === "text") {
-                    return (
-                      <Markdown key={index} final={part.state !== "streaming"}>
-                        {part.text}
-                      </Markdown>
-                    );
-                  }
-                  if (part.type === "reasoning" && showThinking && part.text !== "") {
-                    // 只有这条消息还在生成时，"streaming"才算数：历史里中途保存的残留状态不该一直转圈。
-                    const active = streaming && part.state === "streaming";
-                    return <Thinking key={index} text={part.text} active={active} />;
-                  }
-                  return null;
-                })}
-                {sources.length > 0 && (
-                  <Sources title={`参考了 ${sources.length} 个网页`} items={sources} />
-                )}
+                {blocks.map((block, index) => (
+                  <AnswerPart key={index} block={block} streaming={streaming} />
+                ))}
                 {/* 边生成边读时按钮要留着，用户才能中途停掉 */}
                 {capabilities.tts && answer && (!streaming || phase) && (
                   <div className="answer-actions">

@@ -1,0 +1,105 @@
+.mm-scroll {
+  padding: 12px;
+  overflow: auto;
+}
+
+.mm-zoomed {
+  max-height: 80vh;
+  padding: 24px;
+}
+
+.mm-branch {
+  display: flex;
+  align-items: center;
+  width: max-content;
+}
+
+/* 连线：每个子节点自带到竖线的横线和一段竖线，首尾两个只画半段。 */
+.mm-kids {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  margin-left: 20px;
+}
+
+.mm-kids::before {
+  position: absolute;
+  top: 50%;
+  left: -20px;
+  width: 20px;
+  border-top: 1px solid var(--border);
+  content: "";
+}
+
+.mm-kid {
+  position: relative;
+  padding: 4px 0 4px 20px;
+}
+
+.mm-kid::before {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 20px;
+  border-top: 1px solid var(--border);
+  content: "";
+}
+
+.mm-kid::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-left: 1px solid var(--border);
+  content: "";
+}
+
+.mm-kid:first-child::after {
+  top: 50%;
+}
+
+.mm-kid:last-child::after {
+  bottom: 50%;
+}
+
+.mm-kid:only-child::after {
+  display: none;
+}
+
+.mm-pill {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 36px;
+  max-width: 280px;
+  padding: 4px 14px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--ant-color-text);
+  text-align: left;
+  cursor: pointer;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+}
+
+.mm-level-0 {
+  font-weight: 600;
+  color: #fff;
+  background: var(--user-bubble);
+  border-color: var(--user-bubble);
+}
+
+.mm-level-1 {
+  border-color: var(--user-bubble);
+}
+
+.mm-count {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.mm-level-0 .mm-count {
+  color: inherit;
+}

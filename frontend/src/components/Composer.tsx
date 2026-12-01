@@ -1,4 +1,4 @@
-import { BulbOutlined, HighlightOutlined, PictureOutlined } from "@ant-design/icons";
+import { BulbOutlined, HighlightOutlined, PictureOutlined, ReadOutlined } from "@ant-design/icons";
 import { Attachments, type AttachmentsProps, Sender } from "@ant-design/x";
 import { Button, Flex, type GetRef, Segmented, Tooltip, Typography, Upload } from "antd";
 import type { FileUIPart } from "ai";
@@ -8,9 +8,12 @@ import { type Capabilities, transcribe } from "../lib/api";
 import { describeError, describeMicError } from "../lib/errors";
 import { MAX_IMAGES, prepareImage } from "../lib/images";
 import {
+  DETAIL_OPTIONS,
+  type DetailLevel,
   type SendShortcut,
   THINKING_OPTIONS,
   type ThinkingLevel,
+  detailLabel,
   thinkingLabel,
 } from "../lib/prefs";
 import { outgoingMessage } from "../lib/quote";
@@ -30,6 +33,8 @@ interface ComposerProps {
   sendShortcut: SendShortcut;
   thinking: ThinkingLevel;
   onThinkingChange: (level: ThinkingLevel) => void;
+  detail: DetailLevel;
+  onDetailChange: (level: DetailLevel) => void;
   onQuoteChange: (quote: string | undefined) => void;
   onSend: (text: string, images: FileUIPart[]) => void;
   onStop: () => void;
@@ -82,6 +87,8 @@ export function Composer({
   sendShortcut,
   thinking,
   onThinkingChange,
+  detail,
+  onDetailChange,
   onQuoteChange,
   onSend,
   onStop,
@@ -95,6 +102,7 @@ export function Composer({
   const [seconds, setSeconds] = useState(0);
   const [notice, setNotice] = useState<string>();
   const [thinkingOpen, setThinkingOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(false);
   /** 还在压缩的图片数；压缩完才能发送，否则这张图会漏在这条消息外面。 */
   const [preparing, setPreparing] = useState(0);
   const recorderRef = useRef<Recorder | null>(null);
@@ -291,6 +299,21 @@ export function Composer({
               />
             </Sender.Header>
           )}
+          <Sender.Header
+            title={`讲解细度：${detailLabel(detail)}`}
+            open={detailOpen}
+            onOpenChange={setDetailOpen}
+          >
+            <Segmented
+              block
+              value={detail}
+              options={DETAIL_OPTIONS}
+              onChange={(value) => {
+                onDetailChange(value as DetailLevel);
+                setDetailOpen(false);
+              }}
+            />
+          </Sender.Header>
           {capabilities.vision && (
             <Sender.Header
               title={`图片 ${images.length}/${MAX_IMAGES}`}
@@ -323,8 +346,18 @@ export function Composer({
         </>
       }
       prefix={
-        (capabilities.thinking || capabilities.vision || onQuoteBoard) && (
+        (
           <Flex align="center" gap={4}>
+            <Tooltip title="下一次提问的讲解细度：速览只给结论，详解写出每一步">
+              <Button
+                type="text"
+                aria-label="讲解细度"
+                icon={<ReadOutlined />}
+                onClick={() => setDetailOpen((open) => !open)}
+              >
+                {detailLabel(detail)}
+              </Button>
+            </Tooltip>
             {capabilities.thinking && (
               <Tooltip title="下一次提问的思考强度，越深越准，出第一个字也越慢">
                 <Button

@@ -17,6 +17,19 @@ export function thinkingLabel(level: ThinkingLevel): string {
   return THINKING_OPTIONS.find((option) => option.value === level)?.label ?? "默认";
 }
 
+/** 一次讲解的细度；`standard` 不告诉后端，用它默认的风格。 */
+export type DetailLevel = "brief" | "standard" | "deep";
+
+export const DETAIL_OPTIONS: { value: DetailLevel; label: string }[] = [
+  { value: "brief", label: "速览" },
+  { value: "standard", label: "标准" },
+  { value: "deep", label: "详解" },
+];
+
+export function detailLabel(level: DetailLevel): string {
+  return DETAIL_OPTIONS.find((option) => option.value === level)?.label ?? "标准";
+}
+
 export interface Preferences {
   /** 回答边生成边自动朗读（需要后端启用了朗读）。 */
   autoRead: boolean;
@@ -29,6 +42,8 @@ export interface Preferences {
   showThinking: boolean;
   /** 提问时想要的思考强度，随每条消息发给后端。 */
   thinking: ThinkingLevel;
+  /** 讲解细度，随每条消息经 client_context 发给后端。 */
+  detail: DetailLevel;
 }
 
 export const SPEECH_RATE_MIN = 0.5;
@@ -42,6 +57,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   speechRate: 1,
   showThinking: true,
   thinking: "default",
+  detail: "standard",
 };
 
 const STORAGE_KEY = "asktolearn.preferences";
@@ -51,6 +67,10 @@ type WritableStorage = Pick<Storage, "setItem">;
 
 function asThinkingLevel(value: unknown): ThinkingLevel {
   return THINKING_OPTIONS.find((option) => option.value === value)?.value ?? "default";
+}
+
+function asDetailLevel(value: unknown): DetailLevel {
+  return DETAIL_OPTIONS.find((option) => option.value === value)?.value ?? "standard";
 }
 
 function clampRate(value: number): number {
@@ -79,6 +99,7 @@ export function loadPreferences(storage: ReadableStorage): Preferences {
           : DEFAULT_PREFERENCES.speechRate,
       showThinking: value.showThinking !== false,
       thinking: asThinkingLevel(value.thinking),
+      detail: asDetailLevel(value.detail),
     };
   } catch {
     return DEFAULT_PREFERENCES;
@@ -94,6 +115,7 @@ export function savePreferences(storage: WritableStorage, preferences: Preferenc
     speechRate: clampRate(preferences.speechRate),
     showThinking: preferences.showThinking !== false,
     thinking: asThinkingLevel(preferences.thinking),
+    detail: asDetailLevel(preferences.detail),
   };
   try {
     storage.setItem(STORAGE_KEY, JSON.stringify(normalized));

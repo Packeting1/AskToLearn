@@ -145,6 +145,7 @@ describe("answerBlocks 里的卡片与客户端工具", () => {
       tool("web_fetch", "t2", "output-available"),
       tool("ask_student", "s1", "input-available"),
       tool("show_visual", "v1", "output-available"),
+      tool("show_mindmap", "m1", "output-available"),
     ]);
 
     expect(answerBlocks(message).map((block) => block.kind)).toEqual([
@@ -153,9 +154,10 @@ describe("answerBlocks 里的卡片与客户端工具", () => {
       "tools",
       "card",
       "card",
+      "card",
     ]);
     const cards = answerBlocks(message).flatMap((block) => (block.kind === "card" ? [block.tool.name] : []));
-    expect(cards).toEqual(["ask_question", "ask_student", "show_visual"]);
+    expect(cards).toEqual(["ask_question", "ask_student", "show_visual", "show_mindmap"]);
   });
 
   it("看画板和记忆类工具仍然进思维链", () => {

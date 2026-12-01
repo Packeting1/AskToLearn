@@ -1,5 +1,7 @@
 /** 前端执行或展示的工具（出题、询问、看画板、图示）的入参和结果。后端的约定见 AGENTS.md「出题与主动了解」。 */
 
+import { type MindNode, parseOutline } from "./mindmap";
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -75,6 +77,19 @@ export function parseVisual(input: unknown): Visual | undefined {
     html: input.html,
     height: typeof input.height === "number" ? input.height : DEFAULT_VISUAL_HEIGHT,
   };
+}
+
+export interface Mindmap {
+  title: string;
+  root: MindNode;
+}
+
+/** 大纲还没到齐或解析不出来时返回 undefined，卡片显示"导图内容无效"。 */
+export function parseMindmap(input: unknown): Mindmap | undefined {
+  if (!isRecord(input) || typeof input.outline !== "string") return undefined;
+  const root = parseOutline(input.outline);
+  if (!root) return undefined;
+  return { title: typeof input.title === "string" && input.title !== "" ? input.title : "思维导图", root };
 }
 
 export type AskOutput = { choice?: number; text?: string } | { skipped: true };

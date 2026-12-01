@@ -46,7 +46,7 @@ export type AnswerBlock =
   | { kind: "card"; tool: ToolCall };
 
 /** 单独成块的工具。 */
-const CARD_TOOLS = new Set(["ask_question", "ask_student", "show_visual"]);
+const CARD_TOOLS = new Set(["ask_question", "ask_student", "show_visual", "show_mindmap"]);
 /** 前端执行、把结果交回后端的工具：结果到齐后要让模型接着往下说。 */
 const CLIENT_TOOLS = new Set(["ask_question", "ask_student", "view_board"]);
 /** 要学生作答的工具。 */

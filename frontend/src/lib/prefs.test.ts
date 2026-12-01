@@ -31,10 +31,22 @@ describe("preferences", () => {
       speechRate: 1.25,
       showThinking: false,
       thinking: "max",
+      detail: "deep",
     });
     expect(loadPreferences(storage)).toEqual(saved);
     expect(saved.speechRate).toBe(1.25);
     expect(loadPreferences(storage).thinking).toBe("max");
+    expect(loadPreferences(storage).detail).toBe("deep");
+  });
+
+  it("讲解细度只接受认识的档位，默认标准", () => {
+    expect(DEFAULT_PREFERENCES.detail).toBe("standard");
+    expect(loadPreferences(memoryStorage('{"detail":"brief"}')).detail).toBe("brief");
+    expect(loadPreferences(memoryStorage('{"detail":"長"}')).detail).toBe("standard");
+    expect(loadPreferences(memoryStorage('{"detail":1}')).detail).toBe("standard");
+    expect(savePreferences(memoryStorage(), { ...DEFAULT_PREFERENCES, detail: "x" as never }).detail).toBe(
+      "standard",
+    );
   });
 
   it("思考强度只接受认识的档位，其余按默认处理", () => {

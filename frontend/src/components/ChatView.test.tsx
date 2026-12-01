@@ -1,97 +1,296 @@
 // @vitest-environment happy-dom
-import type { UIMessageChunk } from "ai";
+import type { UIMessage } from "ai";
 import { StrictMode, act } from "react";
-import { createRoot } from "react-dom/client";
+import { type Root, createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NO_CAPABILITIES } from "../lib/api";
+import { clientContext } from "../lib/chat";
+import type { BoardSnapshot } from "../lib/clientTools";
 import { ChatView } from "./ChatView";
-
-const sent = vi.hoisted(() => [] as unknown[][]);
-
-vi.mock("../lib/chat", () => ({
-  thinkingOptions: () => undefined,
-  transport: {
-    sendMessages: ({ messages }: { messages: unknown[] }) => {
-      sent.push(messages);
-      return Promise.resolve(
-        new ReadableStream<UIMessageChunk>({
-          start(controller) {
-            controller.enqueue({ type: "start" });
-            controller.enqueue({ type: "finish" });
-            controller.close();
-          },
-        }),
-      );
-    },
-    reconnectToStream: () => Promise.resolve(null),
-  },
-}));
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+type Chunk = Record<string, unknown>;
+
+const quiz = {
+  question: "1+1 等于几？",
+  options: ["1", "2", "3"],
+  answer: 1,
+  explanation: "加法。",
+  concept: "加法",
+};
+
+function stream(chunks: Chunk[]): Response {
+  const body = [{ type: "start", messageId: "m1" }, { type: "start-step" }, ...chunks, { type: "finish-step" }, { type: "finish" }]
+    .map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`)
+    .join("");
+  return new Response(`${body}data: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+}
+
+function toolCall(name: string, id: string, input: unknown): Chunk[] {
+  return [
+    { type: "tool-input-start", toolCallId: id, toolName: name },
+    { type: "tool-input-available", toolCallId: id, toolName: name, input },
+  ];
+}
+
+const text = (value: string): Chunk[] => [
+  { type: "text-start", id: "t" },
+  { type: "text-delta", id: "t", delta: value },
+  { type: "text-end", id: "t" },
+];
+
+let host: HTMLElement;
+let root: Root;
+let replies: Response[];
+let fetchMock: ReturnType<typeof vi.fn>;
+
 beforeEach(() => {
-  sent.length = 0;
-  Element.prototype.scrollIntoView = () => {};
+  replies = [];
+  fetchMock = vi.fn(async () => replies.shift() ?? stream(text("好")));
+  vi.stubGlobal("fetch", fetchMock);
+  Element.prototype.scrollIntoView ??= () => {};
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
 });
 
 afterEach(() => {
-  document.body.replaceChildren();
+  act(() => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
 });
 
-function mount(props: { autoSend?: string; starters?: { label: string; text: string }[] }) {
-  const container = document.createElement("div");
-  document.body.append(container);
-  act(() => {
-    createRoot(container).render(
-      <StrictMode>
-        <ChatView
-          sessionId="s1"
-          initialMessages={[]}
-          capabilities={NO_CAPABILITIES}
-          autoRead={false}
-          speechRate={1}
-          sendShortcut="enter"
-          showThinking
-          thinking="default"
-          onThinking={() => {}}
-          onPersist={() => {}}
-          {...props}
-        />
-      </StrictMode>,
-    );
-  });
-  return container;
+function render(props: Partial<Parameters<typeof ChatView>[0]> = {}, strict = false) {
+  const view = (
+    <ChatView
+      sessionId="c1"
+      initialMessages={[]}
+      capabilities={NO_CAPABILITIES}
+      autoRead={false}
+      speechRate={1}
+      sendShortcut="enter"
+      showThinking={false}
+      thinking="default"
+      onThinking={() => {}}
+      onPersist={() => {}}
+      getClientContext={() => clientContext({ file: { name: "真题.pdf" } })}
+      {...props}
+    />
+  );
+  act(() => root.render(strict ? <StrictMode>{view}</StrictMode> : view));
 }
 
-const settle = () =>
-  act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 20));
+interface Sent {
+  messages: UIMessage[];
+  client_context?: { file: { name: string } | null };
+}
+
+const requests = () =>
+  (fetchMock.mock.calls as [string, RequestInit][]).map(([, init]) => JSON.parse(String(init.body)) as Sent);
+
+async function settle(count: number) {
+  await act(async () => {
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(count));
+    // 等流读完、状态回到 ready。
+    await vi.waitFor(() => expect(host.querySelector(".ant-bubble-loading")).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  });
+}
+
+async function ask(question: string) {
+  const field = host.querySelector("textarea") as HTMLTextAreaElement;
+  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+  act(() => {
+    setter?.call(field, question);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  act(() => {
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+}
+
+const pending = (name: string, id: string, input: unknown): UIMessage => ({
+  id: "a0",
+  role: "assistant",
+  parts: [{ type: `tool-${name}`, toolCallId: id, state: "input-available", input } as UIMessage["parts"][number]],
+});
+
+const lastPart = (sent: Sent) => {
+  const { parts } = sent.messages[sent.messages.length - 1];
+  return parts[parts.length - 1] as Record<string, unknown>;
+};
+
+describe("ChatView 的出题与续跑", () => {
+  it("现场出的题：作答后自动再发一次请求，带 choice 和耗时，两次请求都带 client_context", async () => {
+    replies.push(stream(toolCall("ask_question", "q1", quiz)));
+    render();
+    await ask("考我一道题");
+    await settle(1);
+    expect(host.querySelectorAll(".quiz-option")).toHaveLength(2 + 1);
+
+    act(() => (host.querySelectorAll(".quiz-option")[0] as HTMLElement).click());
+    await settle(2);
+
+    const [first, second] = requests();
+    expect(first.client_context?.file).toEqual({ name: "真题.pdf" });
+    expect(second.client_context?.file).toEqual({ name: "真题.pdf" });
+    expect(lastPart(second)).toMatchObject({
+      toolCallId: "q1",
+      state: "output-available",
+      output: { choice: 0, elapsed_ms: expect.any(Number) },
+    });
+    expect(host.querySelector(".quiz-option.is-correct")).not.toBeNull();
   });
 
-const userTexts = () =>
-  sent.map((messages) =>
-    JSON.stringify((messages[messages.length - 1] as { parts: { text?: string }[] }).parts[0].text),
-  );
+  it("重开历史会话后才作答的题：能续跑，但不报耗时", async () => {
+    render({ initialMessages: [pending("ask_question", "q1", quiz)] });
+    act(() => (host.querySelectorAll(".quiz-option")[1] as HTMLElement).click());
+    await settle(1);
 
-describe("ChatView", () => {
+    expect(lastPart(requests()[0])).toMatchObject({ output: { choice: 1 } });
+    expect(lastPart(requests()[0]).output).not.toHaveProperty("elapsed_ms");
+  });
+
+  it("跳过也触发续跑", async () => {
+    render({ initialMessages: [pending("ask_question", "q1", quiz)] });
+    act(() => ([...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "跳过") as HTMLElement).click());
+    await settle(1);
+    expect(lastPart(requests()[0]).output).toEqual({ skipped: true });
+  });
+
+  it("没作答就发新消息：把题标成跳过，只发这一次请求", async () => {
+    render({ initialMessages: [pending("ask_question", "q1", quiz)] });
+    await ask("换个话题");
+    await settle(1);
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 80)));
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [sent] = requests();
+    expect(sent.messages).toHaveLength(2);
+    expect(sent.messages[0].parts[0]).toMatchObject({ state: "output-available", output: { skipped: true } });
+    expect(sent.messages[1]).toMatchObject({ role: "user" });
+    expect(host.textContent).toContain("已跳过");
+  });
+
+  it("show_visual 刚展示完不触发续跑", async () => {
+    replies.push(
+      stream([
+        ...toolCall("show_visual", "v1", { title: "图", html: "<p/>", height: 300 }),
+        { type: "tool-output-available", toolCallId: "v1", output: "已展示" },
+      ]),
+    );
+    render();
+    await ask("画个图");
+    await settle(1);
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 80)));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("续跑后模型一个字也没回，同一个结果不会再触发请求", async () => {
+    replies.push(stream(toolCall("ask_question", "q1", quiz)), stream([]));
+    render();
+    await ask("考我");
+    await settle(1);
+    act(() => (host.querySelectorAll(".quiz-option")[1] as HTMLElement).click());
+    await settle(2);
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("ChatView 的询问卡片", () => {
+  const ask_student = { question: "你准备考哪里？", options: ["北大", "清华"], allow_text: false };
+
+  it("停靠在输入框上方，答完后卡片消失、消息里留一行小字，并续跑", async () => {
+    render({ initialMessages: [pending("ask_student", "s1", ask_student)] });
+    const card = host.querySelector(".chat-input .ask-card");
+    expect(card).not.toBeNull();
+    expect(card?.nextElementSibling?.querySelector("textarea")).not.toBeNull();
+    expect(host.querySelector(".message-list .ask-card")).toBeNull();
+
+    // antd 会在两个汉字的按钮文字中间补空格。
+    act(() => ([...card!.querySelectorAll("button")].find((b) => b.textContent?.replace(/\s/g, "") === "清华") as HTMLElement).click());
+    await settle(1);
+
+    expect(lastPart(requests()[0])).toMatchObject({ toolCallId: "s1", output: { choice: 1 } });
+    expect(host.querySelector(".ask-card")).toBeNull();
+    expect(host.querySelector(".ask-note")?.textContent).toBe("AI 问了：你准备考哪里？；你答：清华");
+  });
+
+  it("学生直接发新消息就是跳过：卡片消失，只发一次请求", async () => {
+    render({ initialMessages: [pending("ask_student", "s1", ask_student)] });
+    await ask("先帮我看道题");
+    await settle(1);
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 80)));
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(requests()[0].messages[0].parts[0]).toMatchObject({ output: { skipped: true } });
+    expect(host.querySelector(".ask-card")).toBeNull();
+  });
+
+  it("子会话里继承来的上下文不弹询问卡", () => {
+    render({ initialMessages: [pending("ask_student", "s1", ask_student)], contextCount: 1 });
+    expect(host.querySelector(".ask-card")).toBeNull();
+  });
+});
+
+describe("ChatView 的 view_board", () => {
+  const snapshot: BoardSnapshot = { data: "QUJD", mediaType: "image/png" };
+
+  it("画板有内容：把图作为 binary 结果交回，并续跑", async () => {
+    replies.push(stream(toolCall("view_board", "b1", {})));
+    const onViewBoard = vi.fn(async () => snapshot);
+    render({ onViewBoard });
+    await ask("我做完了，看看");
+    await settle(2);
+
+    expect(onViewBoard).toHaveBeenCalledOnce();
+    expect(lastPart(requests()[1])).toMatchObject({
+      toolCallId: "b1",
+      state: "output-available",
+      output: { kind: "binary", media_type: "image/png", data: "QUJD" },
+    });
+    expect(host.textContent).toContain("查看画板");
+    expect(host.textContent).not.toContain("QUJD");
+  });
+
+  it.each([
+    ["画板是空的", async () => undefined],
+    ["没有画板（子会话）", undefined],
+    ["导出失败", async () => Promise.reject(new Error("坏了"))],
+  ])("%s：交回 empty", async (_, onViewBoard) => {
+    replies.push(stream(toolCall("view_board", "b1", {})));
+    render({ onViewBoard });
+    await ask("看看");
+    await settle(2);
+    expect(lastPart(requests()[1]).output).toEqual({ empty: true });
+  });
+});
+
+describe("ChatView 的自动发送与起手按钮", () => {
   it("autoSend 在 StrictMode 下也只发一次，发的是那段文字", async () => {
-    mount({ autoSend: "复习一下" });
-    await settle();
-    expect(userTexts()).toEqual(['"复习一下"']);
+    render({ autoSend: "复习一下" }, true);
+    await settle(1);
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 80)));
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(requests()[0].messages.at(-1)?.parts[0]).toMatchObject({ text: "复习一下" });
   });
 
   it("没有 autoSend 就什么都不发", async () => {
-    mount({});
-    await settle();
-    expect(sent).toHaveLength(0);
+    render({}, true);
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 80)));
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("点欢迎页的起手按钮等于发送对应文字", async () => {
-    const container = mount({ starters: [{ label: "考我一道题", text: "考我一道题。" }] });
-    const button = [...container.querySelectorAll("button")].find((b) => b.textContent === "考我一道题");
+    render({ starters: [{ label: "考我一道题", text: "考我一道题。" }] });
+    const button = [...host.querySelectorAll("button")].find((b) => b.textContent === "考我一道题");
     act(() => button?.click());
-    await settle();
-    expect(userTexts()).toEqual(['"考我一道题。"']);
+    await settle(1);
+
+    expect(requests()[0].messages.at(-1)?.parts[0]).toMatchObject({ text: "考我一道题。" });
   });
 });

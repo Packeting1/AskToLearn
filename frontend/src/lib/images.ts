@@ -25,6 +25,11 @@ function readAsDataUrl(blob: Blob): Promise<string> {
   });
 }
 
+/** 不带 data: 前缀的 base64，客户端工具的结果里用。 */
+export async function toBase64(blob: Blob): Promise<string> {
+  return (await readAsDataUrl(blob)).split(",")[1] ?? "";
+}
+
 /**
  * 统一缩小并转成 JPEG：手机照片动辄几 MB，而且图片会随每一轮对话的历史重复发送。
  * 透明背景先铺白，否则转 JPEG 后会变黑。

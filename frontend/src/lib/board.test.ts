@@ -285,6 +285,17 @@ describe("openBoardStore", () => {
     expect(await store.load("b")).toHaveLength(1);
   });
 
+  it("记得画板最后一次保存的时间，没存过的是 undefined", async () => {
+    const store = await openBoardStore(new IDBFactory());
+    expect(await store.updatedAt("a")).toBeUndefined();
+
+    const before = Date.now();
+    await store.save("a", strokes);
+    expect(await store.updatedAt("a")).toBeGreaterThanOrEqual(before);
+    await store.clear("a");
+    expect(await store.updatedAt("a")).toBeUndefined();
+  });
+
   it("读到没有版本号的旧记录时迁移，保存后再读不会再迁一遍", async () => {
     const factory = new IDBFactory();
     const legacy = await new Promise<IDBDatabase>((resolve, reject) => {

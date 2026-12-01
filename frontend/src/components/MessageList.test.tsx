@@ -203,7 +203,13 @@ describe("MessageList", () => {
       user("u1", "问"),
       assistant("a1", [
         { type: "tool-ask_question", toolCallId: "q1", state: "input-available", input: quiz },
-        { type: "tool-show_visual", toolCallId: "v1", state: "output-available", input: {}, output: "ok" },
+        {
+          type: "tool-show_visual",
+          toolCallId: "v1",
+          state: "output-available",
+          input: { title: "图", html: "<p>x</p>", height: 300 },
+          output: "ok",
+        },
         { type: "tool-ask_student", toolCallId: "s1", state: "input-available", input: ask },
       ] as UIMessage["parts"]),
       assistant("a2", [
@@ -217,12 +223,28 @@ describe("MessageList", () => {
     const first = container.querySelector('[data-message-id="a1"]') as HTMLElement;
     expect(first.querySelectorAll(".quiz-card")).toHaveLength(1);
     expect(first.querySelector(".ask-note")).toBeNull();
-    expect(first.querySelectorAll(".answer-tools")).toHaveLength(1);
+    expect(first.querySelectorAll(".answer-tools")).toHaveLength(0);
+    expect(first.querySelector("iframe.visual-frame")?.getAttribute("sandbox")).toBe("allow-scripts");
     expect(container.querySelector('[data-message-id="a2"] .ask-note')?.textContent).toBe(
       "AI 问了：考哪里？；你答：北大",
     );
     // 只有一个还没答的询问：整条消息什么都没有，不留空气泡。
     expect(container.querySelector('[data-message-id="a3"]')).toBeNull();
+  });
+
+  it("图示：入参还在流式时显示「正在画图…」，内容缺失或无效时不建 iframe", () => {
+    const container = render([
+      user("u1", "问"),
+      assistant("a1", [
+        { type: "tool-show_visual", toolCallId: "v1", state: "input-streaming", input: { title: "图" } },
+        { type: "tool-show_visual", toolCallId: "v2", state: "input-available", input: { title: "坏图" } },
+      ] as UIMessage["parts"]),
+    ]);
+
+    const answer = container.querySelector('[data-message-id="a1"]') as HTMLElement;
+    expect(answer.querySelector(".visual-pending")?.textContent).toBe("正在画图…");
+    expect(answer.querySelector("iframe")).toBeNull();
+    expect(answer.querySelector(".visual-invalid")?.textContent).toBe("图形内容无效");
   });
 
   it("看画板和记忆工具进思维链，展开只看到一句话，不打印图片数据", () => {

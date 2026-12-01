@@ -1,4 +1,6 @@
 .visual-card {
+  /* 气泡宽度由内容撑开，只有一张图时 iframe 的 100% 会缩成一条，和题卡一样给个下限。 */
+  min-width: min(440px, calc(100vw - 120px));
   max-width: 100%;
   margin: 12px 0;
   overflow: hidden;

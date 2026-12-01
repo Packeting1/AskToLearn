@@ -1,4 +1,4 @@
-/** 前端执行的工具（出题、询问、看画板）的入参和结果。后端的约定见 AGENTS.md「出题与主动了解」。 */
+/** 前端执行或展示的工具（出题、询问、看画板、图示）的入参和结果。后端的约定见 AGENTS.md「出题与主动了解」。 */
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -57,6 +57,24 @@ export function parseAsk(input: unknown): Ask | undefined {
   const options = stringList(input.options ?? [], 0, 5);
   if (!options) return undefined;
   return { question: input.question, options, allowText: input.allow_text === true };
+}
+
+export interface Visual {
+  title: string;
+  html: string;
+  height: number;
+}
+
+const DEFAULT_VISUAL_HEIGHT = 320;
+
+/** 流式没到齐时 html 还不是字符串；组件对空内容会显示"图形内容无效"。 */
+export function parseVisual(input: unknown): Visual | undefined {
+  if (!isRecord(input) || typeof input.html !== "string") return undefined;
+  return {
+    title: typeof input.title === "string" && input.title !== "" ? input.title : "图示",
+    html: input.html,
+    height: typeof input.height === "number" ? input.height : DEFAULT_VISUAL_HEIGHT,
+  };
 }
 
 export type AskOutput = { choice?: number; text?: string } | { skipped: true };

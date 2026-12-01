@@ -7,7 +7,7 @@ import {
   SoundOutlined,
 } from "@ant-design/icons";
 import { Bubble, Sources, ThoughtChain, Welcome } from "@ant-design/x";
-import { Button, Tooltip } from "antd";
+import { Button, Image, Tooltip } from "antd";
 import type { ChatStatus, UIMessage } from "ai";
 import { useState } from "react";
 import type { RefObject } from "react";
@@ -44,11 +44,13 @@ function UserContent({ message }: { message: UIMessage }) {
   return (
     <div className="question">
       {images.length > 0 && (
-        <div className="question-images">
-          {images.map((image, index) => (
-            <img key={index} src={image.url} alt={image.filename ?? "图片"} />
-          ))}
-        </div>
+        <Image.PreviewGroup>
+          <div className="question-images">
+            {images.map((image, index) => (
+              <Image key={index} src={image.url} alt={image.filename ?? "图片"} />
+            ))}
+          </div>
+        </Image.PreviewGroup>
       )}
       {quote && <blockquote className="question-quote">{quote}</blockquote>}
       {question && <div className="question-text">{question}</div>}

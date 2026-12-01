@@ -27,6 +27,8 @@ class Capabilities(BaseModel):
     ask_student: bool
     # 画板旁观（POST /board/glance）也要模型能看图。
     board_glance: bool
+    # 历年真题：题库文件存在且已经导入过试卷。
+    bank: bool
 
 
 @router.get("/capabilities")
@@ -42,4 +44,5 @@ async def capabilities(services: Annotated[Services, Depends(get_services)]) -> 
         board_view=services.settings.llm_vision,
         ask_student=True,
         board_glance=services.settings.llm_vision,
+        bank=services.bank is not None and services.bank.ready(),
     )

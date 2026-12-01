@@ -1192,6 +1192,54 @@ h4.learning-subhead {
   padding: 6px 0;
 }
 
+.mistake-card {
+  padding: 8px 0;
+  border-bottom: 0.5px solid var(--border);
+}
+
+.mistake-answers {
+  padding: 0;
+  margin: 4px 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.mistake-wrong {
+  color: var(--ant-color-error);
+}
+
+.mistake-right {
+  color: var(--ant-color-success);
+}
+
+.mistake-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+
+.plan-row[data-done="true"] .inline-edit {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.plan-day {
+  flex: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.plan-replan {
+  margin: 8px 0 0;
+}
+
+.note-add .plan-date {
+  flex: none;
+  width: 140px;
+}
+
 .concept-name {
   font-weight: 600;
 }

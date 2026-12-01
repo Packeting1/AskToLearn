@@ -27,12 +27,24 @@ function mount(enabled: boolean) {
 
 const flush = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
 
-function backend(dueNames: string[], kinds: string[], dueTotal?: number) {
-  fetchMock.mockImplementation(async (input: string) =>
-    String(input).endsWith("/learning")
-      ? Response.json({ due: dueNames.map((display) => ({ display })), due_total: dueTotal })
-      : Response.json({ notes: kinds.map((kind) => ({ kind })) }),
-  );
+function backend(
+  dueNames: string[],
+  kinds: string[],
+  opts: { exam?: boolean; plan?: number; dueTotal?: number } = {},
+) {
+  fetchMock.mockImplementation(async (input: string) => {
+    const url = String(input);
+    if (url.endsWith("/learning")) {
+      const profile = [{ key: "exam_date", value: opts.exam ? "2027-12-20" : null }];
+      return Response.json({
+        due: dueNames.map((display) => ({ display })),
+        due_total: opts.dueTotal,
+        profile,
+      });
+    }
+    if (url.includes("/plan")) return Response.json({ items: Array(opts.plan ?? 0).fill({}) });
+    return Response.json({ notes: kinds.map((kind) => ({ kind })) });
+  });
 }
 
 beforeEach(() => {
@@ -50,12 +62,22 @@ describe("useLearningSummary", () => {
     backend(["A", "B"], ["habit", "confusion"]);
     mount(true);
     await flush();
-    expect(latest.summary).toEqual({ dueNames: ["A", "B"], dueCount: 2, hasConfusion: true });
+    expect(latest.summary).toEqual({
+      dueNames: ["A", "B"],
+      dueCount: 2,
+      hasConfusion: true,
+      needsPlan: false,
+    });
 
     backend(["A"], ["habit"]);
     act(() => void window.dispatchEvent(new Event("focus")));
     await flush();
-    expect(latest.summary).toEqual({ dueNames: ["A"], dueCount: 1, hasConfusion: false });
+    expect(latest.summary).toEqual({
+      dueNames: ["A"],
+      dueCount: 1,
+      hasConfusion: false,
+      needsPlan: false,
+    });
 
     backend([], []);
     act(() => latest.refresh());
@@ -70,14 +92,36 @@ describe("useLearningSummary", () => {
     fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
     act(() => latest.refresh());
     await flush();
-    expect(latest.summary).toEqual({ dueNames: [], dueCount: 0, hasConfusion: false });
+    expect(latest.summary).toEqual({
+      dueNames: [],
+      dueCount: 0,
+      hasConfusion: false,
+      needsPlan: false,
+    });
   });
 
   it("到期数用后端给的总数，名字仍只有列表里的几个", async () => {
-    backend(["A", "B"], [], 57);
+    backend(["A", "B"], [], { dueTotal: 57 });
     mount(true);
     await flush();
     expect(latest.summary).toMatchObject({ dueNames: ["A", "B"], dueCount: 57 });
+  });
+
+  it("有考试日期且计划为空才需要制定计划", async () => {
+    backend([], [], { exam: true });
+    mount(true);
+    await flush();
+    expect(latest.summary.needsPlan).toBe(true);
+
+    backend([], [], { exam: true, plan: 2 });
+    act(() => latest.refresh());
+    await flush();
+    expect(latest.summary.needsPlan).toBe(false);
+
+    backend([], [], { exam: false });
+    act(() => latest.refresh());
+    await flush();
+    expect(latest.summary.needsPlan).toBe(false);
   });
 
   it("没开记忆时不发任何请求", async () => {

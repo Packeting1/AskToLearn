@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { BackendConfig } from "../lib/backend";
 import { dueTotal, fetchLearning, fetchNotes } from "../lib/learning";
+import { fetchPlan } from "../lib/plan";
 
 export interface LearningSummary {
   /** 到期待复习的知识点名（最多 20 个）。 */
@@ -10,9 +11,11 @@ export interface LearningSummary {
   dueCount: number;
   /** 笔记里有没有"卡点"。 */
   hasConfusion: boolean;
+  /** 画像里有考试日期、计划却还是空的：欢迎页该提议制定计划。 */
+  needsPlan: boolean;
 }
 
-const EMPTY: LearningSummary = { dueNames: [], dueCount: 0, hasConfusion: false };
+const EMPTY: LearningSummary = { dueNames: [], dueCount: 0, hasConfusion: false, needsPlan: false };
 
 /**
  * 侧栏徽标和欢迎页起手按钮用的一点摘要。开着时在挂载、窗口重新获得焦点时取一次，
@@ -27,13 +30,16 @@ export function useLearningSummary(enabled: boolean, config: BackendConfig) {
     controller.current?.abort();
     const current = new AbortController();
     controller.current = current;
-    Promise.all([fetchLearning(current.signal), fetchNotes(current.signal)])
-      .then(([view, notes]) => {
+    Promise.all([fetchLearning(current.signal), fetchNotes(current.signal), fetchPlan(current.signal)])
+      .then(([view, notes, plan]) => {
         if (current.signal.aborted) return;
         setSummary({
           dueNames: view.due.map((concept) => concept.display),
           dueCount: dueTotal(view),
           hasConfusion: notes.some((note) => note.kind === "confusion"),
+          needsPlan:
+            view.profile.some((item) => item.key === "exam_date" && item.value) &&
+            plan.items.length === 0,
         });
       })
       .catch(() => {

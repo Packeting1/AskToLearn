@@ -33,9 +33,10 @@ const concept: Concept = {
   attempts: 4,
   correct: 3,
   streak: 1,
-  box: 2,
   last_at: "2026-12-01T08:00:00+00:00",
   due_at: "2026-12-03T08:00:00+00:00",
+  stability: 3.2,
+  retrievability: 0.87,
 };
 
 describe("学习与记忆接口", () => {
@@ -131,12 +132,13 @@ describe("starters", () => {
   const on = { ...NO_CAPABILITIES, learning: true, quiz: true };
   const labels = (...args: Parameters<typeof starters>) => starters(...args).map((s) => s.label);
 
-  it("按条件给出最多三个按钮", () => {
-    expect(labels(on, ["A", "B"], true)).toEqual([
+  it("按优先级给出最多三个按钮：复习 > 制定计划 > 考题 > 没搞懂的", () => {
+    expect(labels(on, ["A", "B"], true, 2, true)).toEqual([
       "复习到期的 2 个知识点",
+      "制定学习计划",
       "考我一道题",
-      "讲讲我没搞懂的",
     ]);
+    expect(labels(on, [], true, 0, true)).toEqual(["制定学习计划", "考我一道题", "讲讲我没搞懂的"]);
   });
 
   it("按钮上的数字用到期总数，不是列表里的名字个数", () => {
@@ -149,7 +151,7 @@ describe("starters", () => {
   });
 
   it("后端没开记忆时，到期和卡点按钮都不出现", () => {
-    expect(labels({ ...on, learning: false }, ["A"], true)).toEqual(["考我一道题"]);
-    expect(starters(NO_CAPABILITIES, ["A"], true)).toEqual([]);
+    expect(labels({ ...on, learning: false }, ["A"], true, 1, true)).toEqual(["考我一道题"]);
+    expect(starters(NO_CAPABILITIES, ["A"], true, 1, true)).toEqual([]);
   });
 });

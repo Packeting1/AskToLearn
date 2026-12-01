@@ -1,10 +1,9 @@
-import { Alert, App as AntApp, Button, Drawer, Empty, Progress, Spin } from "antd";
+import { Alert, App as AntApp, Button, Drawer, Empty, Progress, Spin, Tabs } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   type Concept,
   type LearningView,
-  MAX_BOX,
   type Note,
   accuracyPercent,
   deleteConcept,
@@ -13,14 +12,20 @@ import {
   fetchLearning,
   fetchNotes,
 } from "../lib/learning";
+import { type MistakeList, fetchMistakes } from "../lib/mistakes";
+import { type PlanView as PlanData, fetchPlan, todayOpenCount } from "../lib/plan";
 import { DeleteButton } from "./LearningControls";
 import { LearnerProfile } from "./LearnerProfile";
+import { MistakeReview } from "./MistakeReview";
+import { PlanView } from "./PlanView";
 
 interface LearningPanelProps {
   open: boolean;
   onClose: () => void;
   /** 带着到期的知识点名开一个新对话。 */
   onReview: (dueNames: string[]) => void;
+  /** 带着这句话开一个新对话并直接发送。 */
+  onAsk: (text: string) => void;
   /** 面板里改了东西（删了知识点、笔记），外面的摘要要跟着刷新。 */
   onChanged: () => void;
 }
@@ -38,7 +43,7 @@ function ConceptRow({
       <div className="concept-main">
         <span className="concept-name">{concept.display}</span>
         <span className="concept-meta">
-          盒子 {concept.box}/{MAX_BOX} · {dueLabel(concept.due_at)}
+          记得约 {Math.round(concept.retrievability * 100)}% · {dueLabel(concept.due_at)}
         </span>
         <Progress
           percent={percent}
@@ -115,9 +120,14 @@ function Overview({ view }: { view: LearningView }) {
   );
 }
 
-export function LearningPanel({ open, onClose, onReview, onChanged }: LearningPanelProps) {
+export function LearningPanel({ open, onClose, onReview, onAsk, onChanged }: LearningPanelProps) {
   const { message } = AntApp.useApp();
-  const [data, setData] = useState<{ view: LearningView; notes: Note[] }>();
+  const [data, setData] = useState<{
+    view: LearningView;
+    notes: Note[];
+    mistakes: MistakeList;
+    plan: PlanData;
+  }>();
   const [failed, setFailed] = useState(false);
   const controller = useRef<AbortController>(undefined);
 
@@ -125,10 +135,15 @@ export function LearningPanel({ open, onClose, onReview, onChanged }: LearningPa
     controller.current?.abort();
     const current = new AbortController();
     controller.current = current;
-    return Promise.all([fetchLearning(current.signal), fetchNotes(current.signal)]).then(
-      ([view, notes]) => {
+    return Promise.all([
+      fetchLearning(current.signal),
+      fetchNotes(current.signal),
+      fetchMistakes(current.signal),
+      fetchPlan(current.signal),
+    ]).then(
+      ([view, notes, mistakes, plan]) => {
         if (current.signal.aborted) return;
-        setData({ view, notes });
+        setData({ view, notes, mistakes, plan });
         setFailed(false);
       },
       () => {
@@ -161,6 +176,7 @@ export function LearningPanel({ open, onClose, onReview, onChanged }: LearningPa
   const groups = view && groupConcepts(view);
   const dueNames = view?.due.map((concept) => concept.display) ?? [];
   const dueCount = view ? dueTotal(view) : 0;
+  const openToday = data ? todayOpenCount(data.plan.items, data.plan.today) : 0;
   const removeConcept = (name: string) => void change(() => deleteConcept(name));
 
   return (
@@ -186,20 +202,42 @@ export function LearningPanel({ open, onClose, onReview, onChanged }: LearningPa
       ) : (
         <>
           {failed && <Alert type="warning" showIcon title="刷新失败，显示的是上一次的数据。" />}
-          {view.stats.concepts === 0 ? (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description="做几道题，这里就会出现你的掌握情况"
-            />
-          ) : (
-            <section className="learning-section">
-              <Overview view={view} />
-              <ConceptGroup title="薄弱" items={groups.weak} onDelete={removeConcept} />
-              <ConceptGroup title="到期" items={groups.due} onDelete={removeConcept} />
-              <ConceptGroup title="最近" items={groups.recent} onDelete={removeConcept} />
-            </section>
-          )}
-          <LearnerProfile profile={view.profile} notes={data.notes} change={change} />
+          <Tabs
+            items={[
+              {
+                key: "learning",
+                label: "学情",
+                children: (
+                  <>
+                    {view.stats.concepts === 0 ? (
+                      <Empty
+                        image={Empty.PRESENTED_IMAGE_SIMPLE}
+                        description="做几道题，这里就会出现你的掌握情况"
+                      />
+                    ) : (
+                      <section className="learning-section">
+                        <Overview view={view} />
+                        <ConceptGroup title="薄弱" items={groups.weak} onDelete={removeConcept} />
+                        <ConceptGroup title="到期" items={groups.due} onDelete={removeConcept} />
+                        <ConceptGroup title="最近" items={groups.recent} onDelete={removeConcept} />
+                      </section>
+                    )}
+                    <LearnerProfile profile={view.profile} notes={data.notes} change={change} />
+                  </>
+                ),
+              },
+              {
+                key: "mistakes",
+                label: `错题本${data.mistakes.open_total > 0 ? ` (${data.mistakes.open_total})` : ""}`,
+                children: <MistakeReview mistakes={data.mistakes.mistakes} change={change} onAsk={onAsk} />,
+              },
+              {
+                key: "plan",
+                label: `计划${openToday > 0 ? ` (${openToday})` : ""}`,
+                children: <PlanView plan={data.plan} change={change} onAsk={onAsk} />,
+              },
+            ]}
+          />
         </>
       )}
     </Drawer>

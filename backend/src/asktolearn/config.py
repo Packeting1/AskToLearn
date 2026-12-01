@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # 仅用于离线开发 UI：不访问任何模型，返回固定文本。
@@ -69,6 +69,14 @@ class Settings(BaseSettings):
     # 单次 /chat 请求体上限。图片以 data URI 随消息历史一起发送，历史越长体积越大。
     max_chat_request_bytes: int = 32 * 1024 * 1024
 
+    # 长对话压缩（Compaction）：历史估算超过 llm_context_tokens * compaction_ratio 时，
+    # 把较早的轮次交给模型总结成一段"前情提要"，只保留最近几轮（见 services/compaction.py）。
+    # 默认关闭：摘要会丢掉早期的细节，要先用真实的长对话试过再打开。
+    compaction_enabled: bool = False
+    compaction_ratio: float = Field(default=0.6, gt=0, le=1)
+    # 模型的上下文窗口。按实际模型填：估小了会在压缩前就超长报错，估大了压得太晚、太频繁。
+    llm_context_tokens: int = Field(default=128_000, gt=0)
+
     # 语音识别（STT）：OpenAI 兼容的 `{base_url}/audio/transcriptions`，
     # 如 mlx-audio 运行 Qwen3-ASR。base_url 和 model 都设置才启用。
     stt_base_url: str | None = None
@@ -97,6 +105,14 @@ class Settings(BaseSettings):
     web_search_api_key: SecretStr | None = None
     web_fetch: bool = False
 
+    # 长期记忆：模型可以把值得记住的事（常错的知识点、目标院校、答题偏好）存下来，
+    # 下次会话开始时追加到提示词里。默认关闭，行为和以前完全一样。
+    # memory_path 是 SQLite 文件，和 config_file 一样相对启动目录；留空表示不存。
+    memory_enabled: bool = False
+    memory_path: Path | None = Path("data/memory.db")
+    # 条数上限，超了淘汰最旧的。
+    memory_max_notes: int = Field(default=50, ge=1, le=1000)
+
     # 非本机访问后端时必须设置，客户端通过 `Authorization: Bearer <token>` 提供。
     access_token: SecretStr | None = None
     cors_origins: list[str] = _TAURI_ORIGINS
@@ -105,6 +121,12 @@ class Settings(BaseSettings):
     @classmethod
     def _empty_config_file_disables_saving(cls, value: object) -> object:
         # 环境变量写成空值时，Path("") 会变成当前目录。
+        return None if value == "" else value
+
+    @field_validator("memory_path", mode="before")
+    @classmethod
+    def _empty_memory_path_disables_memory(cls, value: object) -> object:
+        # 同上：留空表示不写记忆文件，而不是写到当前目录。
         return None if value == "" else value
 
     @model_validator(mode="after")
@@ -143,6 +165,13 @@ class Settings(BaseSettings):
     def _ref_text_needs_ref_audio(self) -> "Settings":
         if self.tts_ref_text is not None and self.tts_ref_audio is None:
             raise ValueError("TTS 设置了 ref_text 就必须同时设置 ref_audio。")
+        return self
+
+    @model_validator(mode="after")
+    def _memory_needs_a_file(self) -> "Settings":
+        # 静默不存会让人以为记忆坏了。
+        if self.memory_enabled and self.memory_path is None:
+            raise ValueError("开启了记忆（memory_enabled）就必须设置 memory_path。")
         return self
 
 

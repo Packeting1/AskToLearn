@@ -5,9 +5,9 @@
 ## 当前状态
 
 - 路线：先做 **Windows 桌面端**，之后做 **iPad 端**。iPad 端在桌面端稳定前不开始，但设计上必须为它留好接口（见"iPad 约束"）。
-- 已完成：后端和前端脚手架；文字提问 → 流式回答（含 markstream-react 的 Markdown、代码块和 LaTeX 公式渲染）的完整链路；后端访问令牌；前端可配置后端地址；图片提问（选择 / 粘贴，客户端压缩）；语音输入（录音 → 后端 `/stt` → 填入输入框）；回答朗读（边生成边分句合成，`/tts` 流式返回 WAV 分块）；联网搜索和网页抓取（配置页里开关，回答下面显示来源）；输入框里按条调整思考强度（`/chat` 请求体带 `thinking`，只有 deepseek 方言支持）；`/capabilities` 让前端只显示后端已配置的功能；后端配置页 `/admin`（在浏览器里改配置、测试连通性，保存即热更新）。
-- 已完成（界面）：用 antd 6 + `@ant-design/x` 2 重做前端——会话侧栏与历史会话（存本机 IndexedDB，设置和新对话入口都在侧栏里）、设置页左侧分类导航、思考过程可展开查看（设置里可关）、回答按模型输出的顺序分块（思考 / 工具链 / 来源 / 正文，来源带站点图标）、工具调用用 `ThoughtChain` 展示、选中文字的操作条（复制 / 朗读 / 引用 / 子引用）、子引用（BTW：先开草稿，提问后才在正文里以小气泡挂回去，可放大铺满窗口再返回主会话）、画板（侧滑手写板，笔迹按会话存本机；输入框「画板」把整块发给模型，框选一块可以单独开子会话）、代码块高亮、Mermaid 图表、浅色/深色（默认跟随系统）；朗读边生成边读，公式转成中文念，播放速度可调（变速不变调）。
-- 未完成：SQLite 存储、Harness 的 Memory 与 Compaction、sidecar 打包（目前桌面端需要手动先启动后端）、令牌的安全存储（目前存在前端 localStorage）、软件内打开 Word / PDF / 图片文件并开会话。
+- 已完成：后端和前端脚手架；文字提问 → 流式回答（含 markstream-react 的 Markdown、代码块和 LaTeX 公式渲染）的完整链路；后端访问令牌；前端可配置后端地址；图片提问（选择 / 粘贴，客户端压缩）；语音输入（录音 → 后端 `/stt` → 填入输入框）；回答朗读（边生成边分句合成，`/tts` 流式返回 WAV 分块）；联网搜索和网页抓取（配置页里开关，回答下面显示来源）；输入框里按条调整思考强度（`/chat` 请求体带 `thinking`，只有 deepseek 方言支持）；`/capabilities` 让前端只显示后端已配置的功能；后端配置页 `/admin`（在浏览器里改配置、测试连通性，保存即热更新）；长期记忆（默认关闭，模型用 `remember` 工具记、每轮把最近 20 条 / 1k 字注入提示词，`/memory` 可以查看和删）；长对话压缩（默认关闭，`/chat` 之前把较早的轮次摘要成一段「前情提要」，失败就原样发送）。
+- 已完成（界面）：用 antd 6 + `@ant-design/x` 2 重做前端——会话侧栏与历史会话（存本机 IndexedDB，设置和新对话入口都在侧栏里）、设置页左侧分类导航、思考过程可展开查看（设置里可关）、回答按模型输出的顺序分块（思考 / 工具链 / 来源 / 正文，来源带站点图标）、工具调用用 `ThoughtChain` 展示、选中文字的操作条（复制 / 朗读 / 引用 / 子引用）、子引用（BTW：先开草稿，提问后才在正文里以小气泡挂回去，可放大铺满窗口再返回主会话）、画板（侧滑手写板，笔迹按会话存本机；输入框「画板」把整块发给模型，框选一块可以单独开子会话）、文件阅读器（顶栏「文件」打开 PDF / Word(.docx) / 图片，选中文字或框选一块开子会话）、代码块高亮、Mermaid 图表、浅色/深色（默认跟随系统）；朗读边生成边读，公式转成中文念，播放速度可调（变速不变调）。
+- 未完成：Harness 的 Guardrails 与 Planning、sidecar 打包（目前桌面端需要手动先启动后端）、令牌的安全存储（目前存在前端 localStorage）、记忆的界面管理（现在只有 `/memory` 接口和环境变量开关）、压缩的滚动摘要（前缀一变就会重新总结一次）。
 - 已决定：LLM 用 OpenCode Go（用户订阅）上的 DeepSeek V4.1 Flash，**思考不关闭**；厂商和模型只在后端配置；iPad 端只填后端地址；STT / TTS 用远程部署的 OpenAI 兼容服务（mlx-audio，地址在部署时用环境变量或配置页填，形如 `http://<语音服务器>:<端口>/v1`）：STT 是 `mlx-community/Qwen3-ASR-1.7B-8bit`，TTS 是 `mlx-community/fish-audio-drama-3-4bit`（用参考音频克隆音色）。
 - 默认模型是离线的 `test`：返回固定文本，用来调试界面。连接真实模型和语音服务在配置页 `/admin` 里填，或见 `backend/.env.example`。STT / TTS 已写入 `backend/data/config.json`，LLM 的 API Key 还没填。
 - **语音服务器**：开发机（开着 Mihomo TUN + fake-ip）连不上它，但部署好的后端连得上。2026-12-01 对已部署的后端实测：TTS（带声音克隆参数）返回 44.1 kHz 单声道 WAV，把这段 WAV 回灌 STT 得到原句，往返一致。开发机上要测语音，连已部署的后端，或用假服务。
@@ -63,9 +63,9 @@ AskToLearn/
 │  │  ├─ runtime.py      # Services（可热更新的 agent/stt/tts 集合）、配置文件读写、设置叠加与校验
 │  │  ├─ __main__.py     # `uv run asktolearn` 入口
 │  │  ├─ static/         # 配置页的 admin.html / admin.css / admin.js（原生 JS，无构建步骤）
-│  │  ├─ api/            # 路由：chat（含图片校验）、speech（/stt /tts）、capabilities、health、admin（配置页），以及 auth（令牌）、deps
-│  │  ├─ agents/         # Pydantic AI Agent（tutor.py：指令与模型构建；web.py：联网搜索 / 抓取网页）
-│  │  ├─ services/       # speech.py：STT/TTS 的 Protocol 与 OpenAI 兼容实现
+│  │  ├─ api/            # 路由：chat（含图片校验、按需压缩历史）、speech（/stt /tts）、memory（长期记忆的增删查）、capabilities、health、admin（配置页），以及 auth（令牌）、deps
+│  │  ├─ agents/         # Pydantic AI Agent（tutor.py：指令、记忆注入与 remember 工具、模型构建；web.py：联网搜索 / 抓取网页）
+│  │  ├─ services/       # speech.py：STT/TTS 的 Protocol 与 OpenAI 兼容实现；memory.py：SQLite 长期记忆；compaction.py：长对话摘要压缩
 │  │  └─ storage/        # （计划）SQLite 访问
 │  ├─ data/              # 运行时生成（已 gitignore）：config.json 是配置页保存的设置，含 API Key
 │  └─ tests/
@@ -73,12 +73,12 @@ AskToLearn/
    ├─ src/
    │  ├─ App.tsx         # 外壳：主题与深色模式、侧栏/抽屉、设置、会话切换
    │  ├─ components/     # ChatView（单个会话：useChat、朗读、自动保存）、MessageList（Bubble / Welcome / Prompts / Sources / ThoughtChain）、Thinking（思考过程）、
-   │  │                  # Composer（Sender：引用、图片、录音、画板）、ConversationPanel（会话列表）、BoardPanel（侧滑手写画板）、SettingsModal、Markdown
+   │  │                  # Composer（Sender：引用、图片、录音、画板）、ConversationPanel（会话列表）、BoardPanel（侧滑手写画板）、FileViewer（PDF / Word / 图片阅读器）、SettingsModal、Markdown
    │  ├─ hooks/          # useCapabilities、useSpeaker、useHistory、useSelectionQuote、useDarkMode（含 DarkModeContext）
    │  └─ lib/            # backend.ts（地址、令牌、请求封装）、chat.ts（useChat 的 transport）、api.ts（/stt /tts /capabilities）、
    │                     # images.ts（压缩）、recorder.ts 与 wav.ts（录音 → 16 kHz WAV；流式解码 TTS 的 WAV 分块）、
    │                     # speechStream.ts / speech.ts / mathSpeech.ts（朗读分句、清洗、公式转中文）、player.ts 与 stretch.ts（WebAudio 排队播放、变速不变调）、
-   │                     # messages.ts（按输出顺序把消息拆成 思考 / 工具 / 来源 / 正文 几块、取文字/图片）、paragraphs.ts（按段落切分，把子引用气泡挂到被引用的那一段末尾）、history.ts（IndexedDB 历史与子会话）、prefs.ts（偏好）、quote.ts（引用拼接）、selection.ts（选中文字 → 引用）、links.ts（桌面端外链走系统浏览器）、board.ts 与 boardStore.ts（画板笔迹的几何计算与 IndexedDB 存储）
+   │                     # messages.ts（按输出顺序把消息拆成 思考 / 工具 / 来源 / 正文 几块、取文字/图片）、paragraphs.ts（按段落切分，把子引用气泡挂到被引用的那一段末尾）、history.ts（IndexedDB 历史与子会话）、prefs.ts（偏好）、quote.ts（引用拼接）、selection.ts（选中文字 → 引用）、links.ts（桌面端外链走系统浏览器）、board.ts 与 boardStore.ts（画板笔迹的几何计算与 IndexedDB 存储）、fileViewer.ts（文件类型判断、文件锚点、框选裁剪）、pdf.ts（按需加载 pdf.js 与 worker）、clipboard.ts（复制与退路）
    └─ src-tauri/         # Rust 壳（sidecar 配置：计划）
 ```
 
@@ -134,7 +134,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 
 - 多阶段构建：构建阶段用 `uv sync --locked --no-dev --no-editable` 把项目装进 `.venv`（配置页的静态文件在包里），运行阶段只复制 `.venv`。依赖层和代码层分开，改代码不重新下载依赖。基础镜像是 `python:<PYTHON_VERSION>-slim`（`ARG PYTHON_VERSION`，默认 3.14，和 `backend/.python-version` 保持一致）和 `ghcr.io/astral-sh/uv:0.12`；两个阶段的 Python 路径必须一致，`.venv` 才能原样复制。
 - 容器里 `ASKTOLEARN_HOST=0.0.0.0`，所以**必须设 `ASKTOLEARN_ACCESS_TOKEN`**，否则后端按设计拒绝启动（这是预期行为，不是 bug）。
-- 配置页保存的设置在 `/data/config.json`（`ASKTOLEARN_CONFIG_FILE`），里面有 API Key。要持久化就挂载卷：用命名卷最省事；挂载宿主机目录时要让 uid 10001 可写（`chown 10001:10001 <目录>`），否则保存会报"无法保存配置"。容器以非 root 用户（uid 10001）运行。
+- 配置页保存的设置在 `/data/config.json`（`ASKTOLEARN_CONFIG_FILE`），里面有 API Key。要持久化就挂载卷：用命名卷最省事；挂载宿主机目录时要让 uid 10001 可写（`chown 10001:10001 <目录>`），否则保存会报"无法保存配置"。容器以非 root 用户（uid 10001）运行。开了长期记忆的话，记忆库（`ASKTOLEARN_MEMORY_PATH`，默认相对启动目录的 `data/memory.db`）也要放进同一个卷，最好显式设成 `/data/memory.db`。
 - 其他设置（LLM、STT、TTS）可以用 `-e` 或 `--env-file .env` 传环境变量，也可以启动后在 `/admin` 里填。`.dockerignore` 排除了 `.env`、`data/`、`tests/` 和 `.venv`，密钥不会被打进镜像；不要去掉这几项。
 - `HEALTHCHECK` 请求 `/health`。镜像里没有 curl，用的是 Python。
 - 依赖里的编译包（uvloop、pydantic-core、httptools 等）在 `uv.lock` 里都有 CPython 3.14 的 manylinux 轮子，x86_64 和 aarch64 都有，所以 slim 镜像里不需要编译器。升级 Python 版本或依赖后，重新检查这一点。
@@ -162,7 +162,9 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - **Harness 的使用范围：**
   - 允许：`Memory`（跨会话记住薄弱点和进度）、Compaction（长对话压缩）、Guardrails（限制回答范围）、Planning（复杂题分步规划，按需）。
   - 禁止：`Coder`、`Shell`、`FileSystem`、`LocalWorkspace` 等能读写文件或执行命令的能力。这是面向学生的应用，AI 不应能触及用户的机器。
-  - `Memory` 的命名空间由后端按用户解析，不由模型提供。
+  - `Memory` 的命名空间由后端解析：现在是单用户安装，一套记忆；将来一个后端服务多个学生时，再按用户分开存。
+- 长期记忆已经实现（`services/memory.py`、`agents/tutor.py`、`api/memory.py`）：SQLite 表 `notes(id, text, created_at)`，文本归一化后去重、超过 `max_notes` 淘汰最旧的。`ASKTOLEARN_MEMORY_ENABLED`（默认关）、`ASKTOLEARN_MEMORY_PATH`（默认 `data/memory.db`，和配置文件一样相对启动目录）、`ASKTOLEARN_MEMORY_MAX_NOTES`（默认 50）。开启后：agent 多一个 `remember` 工具让模型自己记（常错的知识点、目标院校、答题偏好）；`instructions` 改成可调用对象，每轮从库里读最近 20 条 / 1k 字注入"你记得的关于这个学生的事"，并提示以学生这一轮说的为准。读库失败只丢记忆，不能影响这次回答。`/memory` 的 GET / POST / DELETE 走同一个访问令牌，关闭时统一 501；**CORS 必须放行 DELETE**（`app.py` 的 `allow_methods`），否则浏览器和桌面端都发不出去。
+- 长对话压缩已经实现（`services/compaction.py`、`api/chat.py`）：`ASKTOLEARN_COMPACTION_ENABLED`（默认关）、`ASKTOLEARN_COMPACTION_RATIO`（默认 0.6）、`ASKTOLEARN_LLM_CONTEXT_TOKENS`（默认 128000）。`/chat` 派发之前先估算 token（中文按 1 字 1 token、其他按 4 字符 1 token、图片算 1000），超过窗口的 60% 就把较早的轮次交给同一个模型总结，替换成一条 `[前情提要]` 的 user 消息，末尾保留 6 条且不把一轮拆开。摘要按「对话 id + 被压缩内容的指纹」缓存在进程内（128 条 LRU），模型报错或超过 60 秒就原样发送，压缩失败绝不能让 `/chat` 失败。注入点是 `_CompactingAdapter.from_request`：只改 `adapter.run_input.messages`，摘要不回写前端历史，所以前端不用知道这件事。已知不足：被压缩区间一变就要重新总结（首字会慢一次），也没有持久化的滚动摘要。
 - 教学行为（系统指令的目标）：
   - 解答分步骤，指出涉及的知识点。
   - 数学公式用 LaTeX，前端负责渲染。
@@ -198,6 +200,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 输入框（`components/Composer.tsx`）图片还在压缩时不能发送（否则这张图会漏在这条消息外面）；申请麦克风权限期间再点录音不会再开一个录音，等授权时组件卸载的话录音立刻取消。输入框只用 `Sender` 的官方槽位，不自己画控件：引用放 `Sender.Header`；图片放另一个 `Sender.Header`，里面是 `Attachments`（`forceRender`，收起时文件选择框也要在）。`Attachments` 的 `beforeUpload` 里自己压缩图片并返回 `Upload.LIST_IGNORE`，列表状态由 `Composer` 持有（`items`、`onRemove`）；整批文件只在第一个文件那次回调里处理；左侧图片按钮靠 `Attachments` 的 ref `select()` 打开选择框。录音用 `allowSpeech` 的受控模式（`recording` 来自 `Composer` 的录音状态，点按钮时回调 `onRecordingChange`），发送按钮在自定义 `suffix` 里用 `components.SendButton` 的 `disabled` 控制（有文字、引用或图片才可点），所以不用再往输入框塞占位空格。`Sender.Header` 的标题栏自带关闭按钮，关闭引用或清空图片都走它的 `onOpenChange`。思考强度也放在 `Sender.Header` 里（左侧 `prefix` 的灯泡按钮负责打开，标题栏本身不可点），选项是默认 / 关闭 / 低 / 高 / 最高，只在 `/capabilities` 的 `thinking` 为真（`llm_provider=deepseek`）时出现；选中后写进偏好 `prefs.thinking`，发送时作为请求体的 `thinking` 带给后端，选"默认"就不带这个字段、用后端配置的值。
 - 画板（`components/BoardPanel.tsx`）：顶栏的「画板」按钮在右边浮出一块 iPadOS 备忘录那样的手写板（宽 380，宽屏时主区域让出 392 的右内边距，免得盖住输入框），里面有写字 / 橡皮 / 框选、撤销、清空。笔迹用归一化坐标（0~1）存在单独的 IndexedDB `asktolearn-board`（一个会话一块画板，`lib/boardStore.ts`），换窗口大小不会跑位；线条按 `BOARD_REFERENCE_WIDTH` 换算笔宽，笔宽不随面板变宽变细。正在画的那一笔同时放在 ref 里：一笔的 down/move/up 可能在同一个事件循环里处理完，那时读 state 还是旧值（合成事件测试里就踩到过）。画布纸张固定浅色（深色主题也一样），因为导出给模型的图要白纸黑字。
 - 画板怎么给模型看：输入框左侧的「画板」按钮把**整块画板**导出成 PNG（白底、840 宽），走 `prepareImage` 压成 JPEG 塞进图片列表，随这条提问一起发——没有别的读取通道，模型看到的就是这张图。框选一块后点「就用这块」：`lib/board.ts` 的 `boardImage` 按选区裁剪导出，然后开一个子会话草稿（`anchor.messageId` 用 `board:<主会话 id>`），图片预填在子会话输入框里（`ChatView` 的 `initialFiles` → `Composer` 的 `initialFiles`）。这种子会话在主会话正文里没有对应消息，所以不显示气泡，而是列在画板底部（`顺便一提 · N`）；清空画板时把它们一起删掉（`clearBoard`），删主会话或清空历史时也会删掉对应画板。
+- 文件阅读器（`components/FileViewer.tsx`）：顶栏「文件」调起隐藏的 `<input type=file>`，桌面端和 iPad 上都会弹系统文件选择框，不用额外插件。PDF 用 `pdfjs-dist`（`lib/pdf.ts` 按需加载 + Vite `?url` 的 worker），画到 canvas 上再盖一层透明文字层（`TextLayer`，容器要自己带 `textLayer` 类名，`App.css` 里补了它的样式，`--total-scale-factor` 由渲染时写在元素上），选中文字才拿得到原文；超过 60 页只渲染前 60 页。Word 用 `mammoth` 转只读 HTML（只支持 `.docx`，`.doc` 提示另存）；图片用 data URL 而不是 `URL.createObjectURL`——StrictMode 下 effect 跑两次，object URL 会在第一次清理时被 revoke，图就不显示了。框选（PDF 页或图片）从已经渲染出来的 canvas / img 上裁（`lib/fileViewer.ts` 的 `cropElement`），所以看到什么就发什么。选中的文字或框出来的图开的子会话，`anchor.messageId` 用 `file:<文件名>:<字节数>`，重开同一份文件还能在标题栏看到「顺便一提 · N」；阅读器里的操作条要压过浮层（`.file-reader .selection-toolbar` 的 z-index）。
 - 助手消息按**模型输出的顺序**分块显示，不把思考、来源、工具都堆到消息末尾：`lib/messages.ts` 的 `answerBlocks` 把 `parts` 折成 `reasoning` / `tools` / `sources` / `text` 几块，`MessageList` 按顺序渲染。连着调用的工具合成一条 `ThoughtChain`（标题是工具的中文名，描述是搜索词或网址，点标题展开输入和结果）；连着返回的来源合成一块 `Sources`（默认折叠，点标题展开），每项前面是站点自己的 favicon（`faviconOf`：`<origin>/favicon.ico`，加载失败退回通用链接图标），同一个网址只留一条。思维链和来源之间要是又出现了思考，就会是"思考 → 来源 → 思考"两段，这正是模型真实的执行过程，别合并。关掉思考显示时只过滤 `reasoning` 块，工具和来源照旧。
 - 桌面端不要 WebView 自带的右键菜单（刷新、另存为那一套）：`App` 里把 `contextmenu` 的默认行为拦掉，但输入框 / textarea / contenteditable 里保留，否则连"粘贴"都没有。别在组件里另外再加一份监听。
 - 回答里的链接和"参考了 N 个网页"的来源都是普通 `<a target="_blank">`。桌面窗口（Tauri）不处理它，`App` 里的 `openLinksExternally()`（`lib/links.ts`）统一拦下 http(s) 链接，用 `@tauri-apps/plugin-opener` 交给系统浏览器；浏览器里不拦。Rust 端要注册 `tauri-plugin-opener`，权限在 `capabilities/default.json` 的 `opener:default`。
@@ -206,7 +209,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 ## 配置页与运行时配置
 
 - 配置来源有两层：环境变量 / `backend/.env` 是基线；配置页保存时把**可编辑项整份**写入 `ASKTOLEARN_CONFIG_FILE`（默认启动目录下的 `data/config.json`，和 `.env` 一样相对启动目录），启动时叠加在基线上。保存过一次后，这些项以配置文件为准；想回到 `.env`，删掉该文件。
-- 可编辑项见 `runtime.py` 的 `VALUE_FIELDS` 和 `SECRET_FIELDS`：LLM（接口类型、模型、地址、密钥、思考强度、User-Agent、会话头、是否支持图片）、STT、TTS（含声音克隆的 `ref_audio` / `ref_text`）、联网工具（搜索引擎及其密钥、是否允许抓取网页）。监听地址、端口、访问令牌、跨域来源、体积上限**只能用环境变量**：运行中改它们可能把自己锁在外面或暴露服务。
+- 可编辑项见 `runtime.py` 的 `VALUE_FIELDS` 和 `SECRET_FIELDS`：LLM（接口类型、模型、地址、密钥、思考强度、User-Agent、会话头、是否支持图片）、STT、TTS（含声音克隆的 `ref_audio` / `ref_text`）、联网工具（搜索引擎及其密钥、是否允许抓取网页）。监听地址、端口、访问令牌、跨域来源、体积上限**只能用环境变量**：运行中改它们可能把自己锁在外面或暴露服务。长期记忆和长对话压缩也只有环境变量开关（`ASKTOLEARN_MEMORY_*`、`ASKTOLEARN_COMPACTION_*`、`ASKTOLEARN_LLM_CONTEXT_TOKENS`），没进配置页，见 `.env.example`。
 - 思考强度（`llm_thinking`）只是默认值：前端可以为每条消息另选一次，值随 `/chat` 请求体的 `thinking` 发来，`chat.py` 校验后交给 `build_model_settings`，比配置里的默认值优先。其他方言收到这个字段返回 400（不让前端以为已经生效），不认识的值返回 422。
 - 保存流程：先在候选设置上完整校验并构建 `Services`（失败返回 422，配置文件和运行中的服务都不变），再原子写文件（临时文件 + 替换，尽量 0600），最后整体替换 `app.state.services`。请求读取服务的地方都通过 `api/deps.py` 的 `get_services`，不要缓存 `app.state` 里的对象。进行中的请求继续用旧对象。
 - 密钥只写不读：`GET /admin/api/config` 只返回"是否已设置"。保存时密钥省略 = 保持，空字符串 = 清除，其他 = 替换。配置文件里是明文，所以 `backend/data/` 在 `.gitignore` 里。
@@ -275,5 +278,6 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - TTS 的音色（现用 fish-audio-drama-3 克隆一段参考音频）：克隆音频是否有版权 / 授权问题由用户确认；语速、情绪标签是否使用；STT 是否固定语言
 - iPad 端后端的部署方式（局域网连桌面，还是云端）、是否上 HTTPS（影响 iPad 上的麦克风）
 - 数据库迁移工具、sidecar 打包后的体积与启动速度
+- 记忆与压缩的产品形态：现在都只能改环境变量，记忆只有 `/memory` 接口，压缩对用户完全透明。要不要在设置页加"记忆"列表（查看 / 删除 / 手动加一条），要不要在界面上提示"已压缩 X 轮"、把压缩放进配置页开关
 - 访问令牌的安全存储（现在是前端 localStorage，iPad 上需要换成系统钥匙串之类的方案）
 - 前端是否要对 Tauri 的 CSP 做限制（现在是 `null`，接入 sidecar 时一并收紧，只允许连接配置的后端）

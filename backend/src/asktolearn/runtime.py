@@ -19,6 +19,7 @@ from pydantic_ai import Agent
 
 from asktolearn.agents.tutor import build_tutor_agent
 from asktolearn.config import Settings
+from asktolearn.services.memory import MemoryStore
 from asktolearn.services.speech import SpeechToText, TextToSpeech, build_stt, build_tts
 
 SECRET_FIELDS = ("llm_api_key", "stt_api_key", "tts_api_key", "web_search_api_key")
@@ -60,6 +61,8 @@ class Services:
     tutor_agent: Agent[None, str]
     stt: SpeechToText | None
     tts: TextToSpeech | None
+    # 记忆没开启时为 None：既不注入提示词，也没有 remember 工具。
+    memory: MemoryStore | None = None
 
 
 def build_services(
@@ -68,10 +71,16 @@ def build_services(
     *,
     stt: SpeechToText | None = None,
     tts: TextToSpeech | None = None,
+    memory: MemoryStore | None = None,
 ) -> Services:
-    """`stt` 和 `tts` 用于测试时替换远程服务；未传入时按配置创建。"""
+    """`stt`、`tts`、`memory` 用于测试时替换；未传入时按配置创建。"""
+    if settings.memory_enabled and settings.memory_path is not None:
+        if memory is None:
+            memory = MemoryStore(settings.memory_path, max_notes=settings.memory_max_notes)
+    else:  # 开关关着时，就算调用方给了 store 也不用
+        memory = None
     try:
-        tutor_agent = build_tutor_agent(settings)
+        tutor_agent = build_tutor_agent(settings, memory)
     except Exception as error:  # 缺少密钥等问题在不同厂商的 provider 里是不同的异常类型
         raise ConfigError(f"模型配置无效：{error}") from error
     return Services(
@@ -79,6 +88,7 @@ def build_services(
         tutor_agent=tutor_agent,
         stt=stt or build_stt(settings, client),
         tts=tts or build_tts(settings, client),
+        memory=memory,
     )
 
 

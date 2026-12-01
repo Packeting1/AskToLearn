@@ -132,5 +132,6 @@ export function useHistory() {
     rename,
     remove,
     clear,
+    // refresh 只在内部用：对外的增删改都会自己刷一次列表。
   };
 }

@@ -2,7 +2,7 @@
  * 剪贴板 API 要安全上下文和权限，老 WebView 还会拒绝；退回临时 textarea 的复制。
  * 这个退路也得在用户点击的调用栈里跑，所以同步执行。
  */
-export function legacyCopy(text: string): boolean {
+function legacyCopy(text: string): boolean {
   const area = document.createElement("textarea");
   area.value = text;
   area.setAttribute("readonly", "");

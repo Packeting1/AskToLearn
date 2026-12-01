@@ -4,12 +4,11 @@ import { describe, expect, it } from "vitest";
 import {
   type Stroke,
   boardAnchorId,
+  boardImage,
   clampPoint,
   eraseStrokes,
-  isBoardAnchor,
   normalizeRect,
   strokeHit,
-  strokesInRect,
 } from "./board";
 import { openBoardStore } from "./boardStore";
 
@@ -62,18 +61,15 @@ describe("橡皮擦", () => {
   });
 });
 
-describe("strokesInRect", () => {
-  it("框里只要有笔迹的点就算这块有内容", () => {
-    const strokes = [line(0.1, 0.1, 0.2, 0.1), line(0.6, 0.6, 0.7, 0.6)];
-    expect(strokesInRect(strokes, { x: 0, y: 0, width: 0.3, height: 0.3 })).toEqual([strokes[0]]);
+describe("画板子会话的 anchor", () => {
+  it("用前缀和普通消息 id 分开", () => {
+    expect(boardAnchorId("main-1")).toBe("board:main-1");
   });
 });
 
-describe("画板子会话的 anchor", () => {
-  it("用前缀区分普通消息，能认出来", () => {
-    expect(boardAnchorId("main-1")).toBe("board:main-1");
-    expect(isBoardAnchor("board:main-1")).toBe(true);
-    expect(isBoardAnchor("message-1")).toBe(false);
+describe("boardImage", () => {
+  it("画板是空的就不导出，免得把一张白纸发给模型", async () => {
+    expect(await boardImage([])).toBeUndefined();
   });
 });
 

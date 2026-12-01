@@ -52,6 +52,7 @@ describe("openHistory", () => {
       id: "c1",
       title: "图片提问",
       updatedAt: 10,
+      createdAt: 10,
       parentId: undefined,
       anchor: undefined,
       turns: 2,
@@ -183,6 +184,7 @@ describe("openHistory", () => {
         id: "btw",
         title: "顺便一提",
         updatedAt: 2,
+        createdAt: 2,
         parentId: "main",
         anchor: { messageId: "a1", quote: "这里有一段被引用的话" },
         turns: 1,
@@ -223,6 +225,24 @@ describe("openHistory", () => {
       turns: 2,
     });
     expect((await store.load("btw"))?.messages).toHaveLength(3);
+  });
+
+  it("子会话按创建顺序排，再问一句不会让它换位置", async () => {
+    const store = freshStore();
+    await store.save(conversation("main", 1, [message("m1", "主会话")]));
+    const child = (id: string, updatedAt: number) => ({
+      id,
+      updatedAt,
+      parentId: "main",
+      anchor: { messageId: "a1", quote: "引用" },
+      messages: [message("m1", "主会话")],
+    });
+    await store.save(child("first", 2));
+    await store.save(child("second", 3));
+
+    await store.save(child("first", 9));
+
+    expect((await store.children("main")).map((item) => item.id)).toEqual(["first", "second"]);
   });
 
   it("删主会话时子会话一起删掉，不留孤儿", async () => {

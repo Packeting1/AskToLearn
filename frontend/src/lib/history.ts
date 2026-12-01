@@ -6,6 +6,8 @@ export interface ConversationSummary {
   id: string;
   title: string;
   updatedAt: number;
+  /** 第一次保存的时间；子会话的气泡按它排，不会因为又问了一句就换位置。旧记录没有这一项，按 updatedAt 算。 */
+  createdAt?: number;
   /** 子引用会话（BTW）才有：挂在哪个主会话上。子会话不出现在侧栏列表里。 */
   parentId?: string;
   /** 子会话挂在主会话的哪条消息、哪段文字上，决定气泡插在哪里。 */
@@ -179,16 +181,7 @@ export function openHistory(
       await done;
       return all
         .filter((meta) => meta.parentId === parentId)
-        .sort((a, b) => a.updatedAt - b.updatedAt)
-        .map(({ id, title, updatedAt, parentId: parent, anchor, turns, contextCount }) => ({
-          id,
-          title,
-          updatedAt,
-          parentId: parent,
-          anchor,
-          turns,
-          contextCount,
-        }));
+        .sort((a, b) => (a.createdAt ?? a.updatedAt) - (b.createdAt ?? b.updatedAt));
     },
 
     async load(id) {
@@ -207,16 +200,7 @@ export function openHistory(
       )) as ContentRecord | undefined;
       await done;
       if (!content) return undefined;
-      return {
-        id: meta.id,
-        title: meta.title,
-        updatedAt: meta.updatedAt,
-        parentId: meta.parentId,
-        anchor: meta.anchor,
-        turns: meta.turns,
-        contextCount: meta.contextCount,
-        messages: content.messages,
-      };
+      return { ...meta, messages: content.messages };
     },
 
     async save(conversation) {
@@ -237,6 +221,7 @@ export function openHistory(
         title:
           existing?.title ?? conversation.title ?? deriveTitle(conversation.messages),
         updatedAt: conversation.updatedAt,
+        createdAt: existing ? (existing.createdAt ?? existing.updatedAt) : conversation.updatedAt,
         parentId: existing?.parentId ?? conversation.parentId,
         anchor: existing?.anchor ?? conversation.anchor,
         turns,

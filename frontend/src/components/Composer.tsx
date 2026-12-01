@@ -154,6 +154,7 @@ export function Composer({
     try {
       const file = await onQuoteBoard();
       if (file) await addImages([file]);
+      else setNotice("画板里还没有内容");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "无法读取画板");
     }

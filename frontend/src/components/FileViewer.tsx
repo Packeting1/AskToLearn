@@ -11,7 +11,13 @@ import { useEffect, useRef, useState } from "react";
 
 import { useSelectionQuote } from "../hooks/useSelectionQuote";
 import { copyText } from "../lib/clipboard";
-import { type CropRect, MAX_PDF_PAGES, cropElement, fileKind } from "../lib/fileViewer";
+import {
+  type CropRect,
+  MAX_PDF_PAGES,
+  cropElement,
+  fileKind,
+  stripUnsafeLinks,
+} from "../lib/fileViewer";
 import type { ConversationSummary } from "../lib/history";
 import { loadPdfjs } from "../lib/pdf";
 
@@ -34,10 +40,24 @@ function freeDocument(loading: PDFDocumentLoadingTask | undefined): void {
   void loading?.destroy().catch(() => undefined);
 }
 
+interface Corner {
+  x: number;
+  y: number;
+}
+
+function rectBetween(from: Corner, to: Corner): CropRect {
+  return {
+    x: Math.min(from.x, to.x),
+    y: Math.min(from.y, to.y),
+    width: Math.abs(to.x - from.x),
+    height: Math.abs(to.y - from.y),
+  };
+}
+
 /** 在内容上拉一个框，松手就把这块交给调用方。 */
 function CropOverlay({ onCrop }: { onCrop: (rect: CropRect) => void }) {
   const [rect, setRect] = useState<CropRect>();
-  const start = useRef<{ x: number; y: number } | undefined>(undefined);
+  const start = useRef<Corner | undefined>(undefined);
 
   function pointOf(event: React.PointerEvent<HTMLDivElement>) {
     const box = event.currentTarget.getBoundingClientRect();
@@ -62,27 +82,20 @@ function CropOverlay({ onCrop }: { onCrop: (rect: CropRect) => void }) {
       onPointerMove={(event) => {
         const from = start.current;
         if (!from) return;
-        const to = pointOf(event);
-        setRect({
-          x: Math.min(from.x, to.x),
-          y: Math.min(from.y, to.y),
-          width: Math.abs(to.x - from.x),
-          height: Math.abs(to.y - from.y),
-        });
+        setRect(rectBetween(from, pointOf(event)));
       }}
       onPointerUp={(event) => {
         const from = start.current;
         start.current = undefined;
         if (!from) return;
-        const to = pointOf(event);
-        const box: CropRect = {
-          x: Math.min(from.x, to.x),
-          y: Math.min(from.y, to.y),
-          width: Math.abs(to.x - from.x),
-          height: Math.abs(to.y - from.y),
-        };
+        const box = rectBetween(from, pointOf(event));
         setRect(undefined);
         if (box.width >= MIN_CROP_PX && box.height >= MIN_CROP_PX) onCrop(box);
+      }}
+      // 系统手势或切到后台会取消指针；不清掉的话，之后悬停也会拉出一个没按下的框。
+      onPointerCancel={() => {
+        start.current = undefined;
+        setRect(undefined);
       }}
     >
       {rect && (
@@ -213,6 +226,8 @@ function PdfView({ file, cropMode, onCrop, onError }: PdfViewProps) {
     void (async () => {
       const module = await loadPdfjs();
       const data = new Uint8Array(await file.arrayBuffer());
+      // 读文件期间已经被关掉：这时还没有加载任务可销毁，别再创建一个没人释放的。
+      if (!active) return;
       loading = module.getDocument({ data });
       const document = await loading.promise;
       if (!active) return;
@@ -305,7 +320,7 @@ export function FileViewer({
         import("mammoth").then((module) => module.convertToHtml({ arrayBuffer: buffer })),
       )
       .then((result) => {
-        if (active) setHtml(result.value);
+        if (active) setHtml(stripUnsafeLinks(result.value));
       })
       .catch((error: unknown) => {
         if (active) setNotice(error instanceof Error ? error.message : "打不开这个 Word 文件");
@@ -316,6 +331,7 @@ export function FileViewer({
   }, [file, kind, legacyDoc]);
 
   async function crop(source: HTMLCanvasElement | HTMLImageElement, rect: CropRect) {
+    setNotice(undefined);
     const cropped = await cropElement(source, rect);
     if (!cropped) {
       setNotice("这块裁不出来，换一块试试");
@@ -377,23 +393,20 @@ export function FileViewer({
       <div className="reader-scroll" ref={scrollRef}>
         <div className="reader-column">
           {kind === "pdf" && (
-            <>
-              <PdfView
-                file={file}
-                cropMode={cropMode}
-                onCrop={(canvas, rect) => void crop(canvas, rect)}
-                onError={(text) => setNotice(`打不开这个 PDF：${text}`)}
-              />
-              {notice && <p className="reader-hint">{notice}</p>}
-            </>
+            <PdfView
+              file={file}
+              cropMode={cropMode}
+              onCrop={(canvas, rect) => void crop(canvas, rect)}
+              onError={(text) => setNotice(`打不开这个 PDF：${text}`)}
+            />
           )}
           {kind === "word" &&
             (legacyDoc ? (
               <p className="reader-hint">旧版 .doc 打不开，用 Word 另存为 .docx 再试</p>
-            ) : html ? (
+            ) : html !== undefined ? (
               <div className="reader-word" dangerouslySetInnerHTML={{ __html: html }} />
             ) : (
-              <p className="reader-hint">{notice ?? "正在打开 Word…"}</p>
+              !notice && <p className="reader-hint">正在打开 Word…</p>
             ))}
           {kind === "image" && imageSrc && (
             <div className="reader-image">
@@ -411,6 +424,7 @@ export function FileViewer({
           {kind === "other" && (
             <p className="reader-hint">这种文件还打不开，先支持 PDF、Word（.docx）和图片。</p>
           )}
+          {notice && <p className="reader-hint">{notice}</p>}
         </div>
       </div>
 

@@ -14,7 +14,7 @@ import { useSelectionQuote } from "../hooks/useSelectionQuote";
 import { useSpeaker } from "../hooks/useSpeaker";
 import type { Capabilities } from "../lib/api";
 import { thinkingOptions, transport } from "../lib/chat";
-import { legacyCopy } from "../lib/clipboard";
+import { copyText } from "../lib/clipboard";
 import { describeError } from "../lib/errors";
 import type { ConversationSummary } from "../lib/history";
 import { textOf } from "../lib/messages";
@@ -250,15 +250,9 @@ export function ChatView({
 
   function copySelection(text: string) {
     finishSelection();
-    const write = navigator.clipboard?.writeText(text);
-    if (write) {
-      void write
-        .then(() => message.success("已复制"))
-        .catch(() => message.warning(legacyCopy(text) ? "已复制" : "复制失败，用 Ctrl+C 复制吧"));
-      return;
-    }
-    if (!legacyCopy(text)) message.warning("复制失败，用 Ctrl+C 复制吧");
-    else message.success("已复制");
+    void copyText(text).then((ok) =>
+      ok ? message.success("已复制") : message.warning("复制失败，用 Ctrl+C 复制吧"),
+    );
   }
 
   function speakSelection(text: string) {

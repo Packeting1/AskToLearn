@@ -7,6 +7,7 @@ from pydantic_ai.models.test import TestModel
 from pydantic_ai.providers.deepseek import DeepSeekProvider
 from pydantic_ai.providers.openai import OpenAIProvider
 
+from asktolearn.agents.web import WEB_INSTRUCTIONS, build_capabilities
 from asktolearn.config import OFFLINE_MODEL, Settings
 
 INSTRUCTIONS = """\
@@ -59,10 +60,13 @@ def build_model_settings(settings: Settings, session_id: str | None = None) -> M
 
 
 def build_tutor_agent(settings: Settings) -> Agent[None, str]:
+    capabilities = build_capabilities(settings)
     # 模型标识可能依赖启动后才有的环境变量，推迟到第一次请求时再校验。
     return Agent(
         build_model(settings),
-        instructions=INSTRUCTIONS,
+        instructions=INSTRUCTIONS + (WEB_INSTRUCTIONS if capabilities else ""),
         model_settings=build_model_settings(settings),
+        deps_type=type(None),
+        capabilities=capabilities,
         defer_model_check=True,
     )

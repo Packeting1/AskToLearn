@@ -161,16 +161,6 @@
           <input data-field="tts_instruct">
         </label>
         <label class="field">
-          <span>返回格式</span>
-          <select data-field="tts_response_format">
-            <option value="wav">wav（推荐，无需解码）</option>
-            <option value="mp3">mp3</option>
-            <option value="flac">flac</option>
-            <option value="opus">opus</option>
-            <option value="aac">aac</option>
-          </select>
-        </label>
-        <label class="field">
           <span>测试文字</span>
           <input id="tts-text" placeholder="你好，这是一次语音合成测试。">
         </label>
@@ -178,6 +168,36 @@
           <button type="button" data-test="tts">测试并试听</button>
         </div>
         <div class="result" data-result="tts" hidden></div>
+      </section>
+
+      <section class="card" id="web">
+        <h2>联网工具</h2>
+        <p class="hint">
+          让模型在需要最新信息或具体出处时自己上网查，回答下方会列出来源。
+          模型自带联网能力时（如 OpenAI Responses、Anthropic、Google）优先用模型自带的；
+          其他模型（包括 OpenCode 上的 DeepSeek）用这里配置的搜索引擎。
+        </p>
+        <label class="field">
+          <span>搜索引擎</span>
+          <select data-field="web_search">
+            <option value="off">关闭</option>
+            <option value="duckduckgo">DuckDuckGo（免费，不需要 Key，国内可能连不上）</option>
+            <option value="tavily">Tavily（需要 API Key，有免费额度）</option>
+          </select>
+        </label>
+        <div class="field">
+          <label class="name" for="web-api-key">Tavily API Key</label>
+          <input id="web-api-key" data-secret="web_search_api_key" type="password" autocomplete="new-password">
+          <label class="inline clear"><input type="checkbox" data-clear="web_search_api_key">清除已保存的密钥</label>
+        </div>
+        <label class="field inline">
+          <input type="checkbox" data-field="web_fetch">
+          <span>允许读取网页（模型可以打开题目里或搜索结果里的链接，读取正文）</span>
+        </label>
+        <div class="row">
+          <button type="button" data-test="web">测试搜索</button>
+        </div>
+        <div class="result" data-result="web" hidden></div>
       </section>
 
       <div class="savebar">

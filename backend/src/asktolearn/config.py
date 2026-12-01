@@ -82,11 +82,16 @@ class Settings(BaseSettings):
     tts_lang_code: str | None = None
     tts_speed: float | None = None
     tts_instruct: str | None = None
-    tts_response_format: str = "wav"
     # 声音克隆（如 mlx-audio 的 fish-audio-drama-3）：这是**语音服务所在机器上**的参考音频路径，
     # 不是本机路径；ref_text 必须是这段音频里说的原话。
     tts_ref_audio: str | None = None
     tts_ref_text: str | None = None
+
+    # 联网工具（Pydantic AI 的 WebSearch / WebFetch 能力）。模型自己支持联网时优先用模型的，
+    # 否则用这里配置的本地搜索引擎和网页抓取。web_search 选 tavily 时 web_search_api_key 必填。
+    web_search: Literal["off", "duckduckgo", "tavily"] = "off"
+    web_search_api_key: SecretStr | None = None
+    web_fetch: bool = False
 
     # 非本机访问后端时必须设置，客户端通过 `Authorization: Bearer <token>` 提供。
     access_token: SecretStr | None = None
@@ -122,6 +127,12 @@ class Settings(BaseSettings):
         ):
             if (base_url is None) != (model is None):
                 raise ValueError(f"{name} 的 base_url 和 model 必须同时设置或同时留空。")
+        return self
+
+    @model_validator(mode="after")
+    def _tavily_needs_api_key(self) -> "Settings":
+        if self.web_search == "tavily" and self.web_search_api_key is None:
+            raise ValueError("联网搜索选 Tavily 时必须填写 API Key。")
         return self
 
     @model_validator(mode="after")

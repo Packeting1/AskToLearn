@@ -2,7 +2,8 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from asktolearn.api.auth import require_access_token
@@ -79,9 +80,11 @@ async def transcribe(
 @router.post("/tts")
 async def synthesize(
     body: SpeechRequest, tts: Annotated[TextToSpeech, Depends(_get_tts)]
-) -> Response:
+) -> StreamingResponse:
+    """边合成边返回：响应体是依次拼接的若干个完整 WAV 文件，每个文件自带文件头。"""
     try:
-        audio = await tts.synthesize(body.text)
+        chunks = await tts.stream(body.text)
     except SpeechServiceError as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
-    return Response(content=audio.data, media_type=audio.media_type)
+    # 关闭反向代理的缓冲，否则 nginx 会攒满缓冲区才转发，流式就白做了。
+    return StreamingResponse(chunks, media_type="audio/wav", headers={"X-Accel-Buffering": "no"})

@@ -65,7 +65,12 @@ def test_config_view_never_contains_secrets() -> None:
     assert response.status_code == 200
     assert SECRET not in response.text
     view = response.json()
-    assert view["secrets_set"] == {"llm_api_key": True, "stt_api_key": False, "tts_api_key": False}
+    assert view["secrets_set"] == {
+        "llm_api_key": True,
+        "stt_api_key": False,
+        "tts_api_key": False,
+        "web_search_api_key": False,
+    }
     assert view["values"]["llm_base_url"] == "https://gw.example/v1"
     assert view["values"]["stt_model"] == "asr"
     assert "llm_api_key" not in view["values"]
@@ -145,12 +150,12 @@ def test_blank_values_restore_defaults() -> None:
     )
     client.put(
         "/admin/api/config",
-        json={"values": {"tts_base_url": " ", "tts_model": "", "tts_response_format": ""}},
+        json={"values": {"tts_base_url": " ", "tts_model": "", "tts_speed": ""}},
     )
 
     values = client.get("/admin/api/config").json()["values"]
     assert values["tts_base_url"] is None
-    assert values["tts_response_format"] == "wav"
+    assert values["tts_speed"] is None
     assert client.get("/capabilities").json()["tts"] is False
 
 
@@ -337,17 +342,34 @@ def test_tts_probe_sends_the_draft_settings_and_returns_playable_audio() -> None
     assert result["ok"] is True
     assert base64.b64decode(result["audio_base64"]) == b"RIFFwav"
     assert result["media_type"] == "audio/wav"
-    assert bodies == [
-        {
-            "model": "fish",
-            "response_format": "wav",
-            "ref_audio": "/Users/me/voice.wav",
-            "ref_text": "你好呀",
-            "input": "测试一句",
-        }
-    ]
-    assert auth == ["Bearer 1"]
+    once = {
+        "model": "fish",
+        "response_format": "wav",
+        "ref_audio": "/Users/me/voice.wav",
+        "ref_text": "你好呀",
+        "input": "测试一句",
+    }
+    # 一次完整合成给页面试听，一次流式合成确认朗读用的接口也能用。
+    assert bodies == [once, {**once, "stream": True}]
+    assert auth == ["Bearer 1", "Bearer 1"]
     assert client.get("/capabilities").json()["tts"] is False
+
+
+def test_tts_probe_fails_when_the_streamed_audio_is_not_wav() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        stream = json.loads(request.content).get("stream", False)
+        return httpx.Response(200, content=b"ID3mp3" if stream else b"RIFFwav")
+
+    client = _client()
+    _mock_speech_server(client, handler)
+
+    result = client.post(
+        "/admin/api/test/tts",
+        json={"values": {"tts_base_url": "http://mac/v1", "tts_model": "fish"}},
+    ).json()
+
+    assert result["ok"] is False
+    assert "流式" in result["message"]
 
 
 def test_tts_probe_shows_the_servers_reason() -> None:

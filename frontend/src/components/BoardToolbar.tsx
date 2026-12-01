@@ -1,6 +1,7 @@
 import {
   ClearOutlined,
   CloseOutlined,
+  EyeOutlined,
   FullscreenExitOutlined,
   FullscreenOutlined,
   MessageOutlined,
@@ -39,6 +40,11 @@ export interface BoardOptionsProps {
   canWatch: boolean;
   watchBoard: boolean;
   onWatchBoard: (value: boolean) => void;
+  /** 「现在看看」正在请求。 */
+  looking: boolean;
+  /** 画板有内容、主会话没在回答时才让看。 */
+  canLook: boolean;
+  onLookNow: () => void;
 }
 
 function ToolPicker({ tool, onTool }: ToolProps) {
@@ -89,7 +95,16 @@ function HistoryButtons({ canUndo, canRedo, hasStrokes, onUndo, onRedo, onClear 
   );
 }
 
-function Options({ attachBoard, onAttachBoard, canWatch, watchBoard, onWatchBoard }: BoardOptionsProps) {
+function Options({
+  attachBoard,
+  onAttachBoard,
+  canWatch,
+  watchBoard,
+  onWatchBoard,
+  looking,
+  canLook,
+  onLookNow,
+}: BoardOptionsProps) {
   return (
     <Flex vertical gap={8} className="board-options-list">
       <Tooltip title="画板有新内容时，发送消息会自动附上这块画板">
@@ -104,6 +119,19 @@ function Options({ attachBoard, onAttachBoard, canWatch, watchBoard, onWatchBoar
             <Switch size="small" checked={watchBoard} onChange={onWatchBoard} />
             画板旁观
           </label>
+        </Tooltip>
+      )}
+      {canWatch && (
+        <Tooltip title="现在就让 AI 看一眼画板（会发一张画板图）">
+          <Button
+            size="small"
+            icon={<EyeOutlined />}
+            loading={looking}
+            disabled={!canLook}
+            onClick={onLookNow}
+          >
+            现在看看
+          </Button>
         </Tooltip>
       )}
     </Flex>
@@ -200,6 +228,10 @@ export function BoardFullHeader({
   onAsk,
   referenceOpen,
   onReference,
+  canWatch,
+  looking,
+  canLook,
+  onLookNow,
   ...options
 }: FullHeaderProps) {
   return (
@@ -214,6 +246,18 @@ export function BoardFullHeader({
         onClear={onClear}
       />
       <Flex gap={2} className="board-actions">
+        {canWatch && (
+          <Tooltip title={canLook ? "现在看看画板" : "画板为空或主会话正在回答"}>
+            <Button
+              type="text"
+              aria-label="现在看看"
+              icon={<EyeOutlined />}
+              loading={looking}
+              disabled={!canLook}
+              onClick={onLookNow}
+            />
+          </Tooltip>
+        )}
         <Tooltip title="看看上面的题目">
           <Button
             type={referenceOpen ? "default" : "text"}
@@ -237,7 +281,15 @@ export function BoardFullHeader({
         <Popover
           trigger="click"
           placement="bottomRight"
-          content={<Options {...options} />}
+          content={
+            <Options
+              {...options}
+              canWatch={canWatch}
+              looking={looking}
+              canLook={canLook}
+              onLookNow={onLookNow}
+            />
+          }
           title="画板选项"
         >
           <Button type="text" aria-label="选项" icon={<SettingOutlined />}>

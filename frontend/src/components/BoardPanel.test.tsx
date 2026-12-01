@@ -61,6 +61,8 @@ function render(props: Partial<Parameters<typeof BoardPanel>[0]> = {}) {
     canWatch: true,
     watchBoard: true,
     onWatchBoard: () => {},
+    glanceQuietMs: QUIET_MS,
+    glanceMinGapMs: 60_000,
     busy: false,
     getQuestion: () => "求极限",
     onAskNote: () => {},
@@ -131,6 +133,43 @@ describe("BoardPanel 的旁观提示条", () => {
   });
 });
 
+describe("画板旁观的「现在看看」", () => {
+  it("点一下立即看，没发现问题时给一句提示，同一份笔迹不再自动看", async () => {
+    glanceMock.mockResolvedValueOnce(null);
+    render();
+    expect(button("现在看看")).toBeTruthy();
+    await act(async () => {
+      button("现在看看")?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(glanceMock).toHaveBeenCalledOnce();
+    expect(host.textContent).toContain("没发现明显问题");
+    await wait(QUIET_MS);
+    expect(glanceMock).toHaveBeenCalledOnce();
+  });
+
+  it("请求失败时提示稍后再试", async () => {
+    glanceMock.mockRejectedValueOnce(new Error("429"));
+    render();
+    await act(async () => {
+      button("现在看看")?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(host.textContent).toContain("现在看不了");
+  });
+
+  it("正在回答、画板为空、后端不支持时不可点或不显示", () => {
+    render({ busy: true });
+    expect((button("现在看看") as HTMLButtonElement | undefined)?.disabled).toBe(true);
+    render({ strokes: [] });
+    expect((button("现在看看") as HTMLButtonElement | undefined)?.disabled).toBe(true);
+    render({ canWatch: false });
+    expect(host.textContent).not.toContain("现在看看");
+  });
+});
+
 describe("BoardPanel 的全屏模式", () => {
   it("侧边给「全屏」，全屏给「回到侧边」；窗口不够宽时不给切换", () => {
     const onToggleMode = vi.fn();
@@ -186,6 +225,8 @@ describe("BoardPanel 的重渲染", () => {
       canWatch: true,
       watchBoard: false,
       onWatchBoard: () => {},
+      glanceQuietMs: QUIET_MS,
+      glanceMinGapMs: 60_000,
       busy: false,
       getQuestion: () => "求极限",
       onAskNote: () => {},

@@ -56,6 +56,9 @@ interface BoardPanelProps {
   canWatch: boolean;
   watchBoard: boolean;
   onWatchBoard: (value: boolean) => void;
+  /** 旁观设置：笔迹安静多久才自动看、两次自动看至少隔多久（毫秒）。 */
+  glanceQuietMs: number;
+  glanceMinGapMs: number;
   /** 主会话正在回答：旁观和「问 AI」都不去打扰。 */
   busy: boolean;
   /** 带给旁观的上下文：最近一条提问。 */
@@ -95,6 +98,8 @@ export const BoardPanel = memo(function BoardPanel({
   canWatch,
   watchBoard,
   onWatchBoard,
+  glanceQuietMs,
+  glanceMinGapMs,
   busy,
   getQuestion,
   onAskNote,
@@ -440,10 +445,20 @@ export const BoardPanel = memo(function BoardPanel({
     return () => clearTimeout(timer);
   }, [note]);
 
-  useBoardWatcher({
+  const [looking, setLooking] = useState(false);
+  const [lookResult, setLookResult] = useState<"clear" | "failed">();
+  useEffect(() => {
+    if (!lookResult) return;
+    const timer = setTimeout(() => setLookResult(undefined), 5000);
+    return () => clearTimeout(timer);
+  }, [lookResult]);
+
+  const { glanceNow } = useBoardWatcher({
     enabled: watchBoard && canWatch,
     signature,
     paused: busy,
+    quietMs: glanceQuietMs,
+    minGapMs: glanceMinGapMs,
     glance: async () => {
       const image = await boardImage(strokes, { width: WATCH_WIDTH });
       if (!image) return null;
@@ -458,6 +473,20 @@ export const BoardPanel = memo(function BoardPanel({
     const file = await boardImage(strokes, { width: 840 });
     setNote(undefined);
     if (file && text) onAskNote(file, text);
+  }
+
+  async function lookNow() {
+    if (!canWatch || looking || busy || strokes.length === 0) return;
+    setLooking(true);
+    setLookResult(undefined);
+    try {
+      const found = await glanceNow();
+      if (!found) setLookResult("clear");
+    } catch {
+      setLookResult("failed");
+    } finally {
+      setLooking(false);
+    }
   }
 
   async function askSelection() {
@@ -505,7 +534,17 @@ export const BoardPanel = memo(function BoardPanel({
     onRedo: redo,
     onClear: () => commit([]),
   };
-  const optionProps = { attachBoard, onAttachBoard, canWatch, watchBoard, onWatchBoard };
+  const canLook = canWatch && strokes.length > 0 && !busy;
+  const optionProps = {
+    attachBoard,
+    onAttachBoard,
+    canWatch,
+    watchBoard,
+    onWatchBoard,
+    looking,
+    canLook,
+    onLookNow: () => void lookNow(),
+  };
   const askDisabled = strokes.length === 0 ? "画板里还没有内容" : busy ? "主会话正在回答，等它说完再问" : undefined;
 
   return (
@@ -587,6 +626,12 @@ export const BoardPanel = memo(function BoardPanel({
           <p className="board-empty">在这儿随手写、画。全屏更好写；写完了发给模型看看。</p>
         )}
       </div>
+
+      {lookResult && (
+        <div className="board-look-result" role="status">
+          {lookResult === "clear" ? "AI 看了一眼，没发现明显问题" : "现在看不了，稍后再试"}
+        </div>
+      )}
 
       {note && (
         <Flex align="center" gap={8} className="board-note" role="status">

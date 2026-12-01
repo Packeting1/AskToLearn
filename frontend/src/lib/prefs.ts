@@ -58,10 +58,21 @@ export interface Preferences {
   watchBoard: boolean;
   /** 画板上次是侧边还是全屏。 */
   boardMode: BoardMode;
+  /** 画板旁观：最后一笔之后安静多少秒才自动看。 */
+  glanceQuietSeconds: number;
+  /** 画板旁观：两次自动看之间至少隔多少秒，省 token。 */
+  glanceMinGapSeconds: number;
 }
 
 export const SPEECH_RATE_MIN = 0.5;
 export const SPEECH_RATE_MAX = 2;
+
+export const GLANCE_QUIET_DEFAULT = 15;
+export const GLANCE_QUIET_MIN = 5;
+export const GLANCE_QUIET_MAX = 120;
+export const GLANCE_GAP_DEFAULT = 60;
+export const GLANCE_GAP_MIN = 30;
+export const GLANCE_GAP_MAX = 600;
 
 export const DEFAULT_PREFERENCES: Preferences = {
   autoRead: false,
@@ -75,6 +86,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   attachBoard: false,
   watchBoard: false,
   boardMode: "side",
+  glanceQuietSeconds: GLANCE_QUIET_DEFAULT,
+  glanceMinGapSeconds: GLANCE_GAP_DEFAULT,
 };
 
 const STORAGE_KEY = "asktolearn.preferences";
@@ -93,6 +106,12 @@ function asDetailLevel(value: unknown): DetailLevel {
 function clampRate(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_PREFERENCES.speechRate;
   return Math.min(SPEECH_RATE_MAX, Math.max(SPEECH_RATE_MIN, Math.round(value * 20) / 20));
+}
+
+/** 设置里的秒数：只收整数，越界夹回范围，坏值用默认。 */
+function clampSeconds(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(value)));
 }
 
 export function loadPreferences(storage: ReadableStorage): Preferences {
@@ -120,6 +139,18 @@ export function loadPreferences(storage: ReadableStorage): Preferences {
       attachBoard: value.attachBoard === true,
       watchBoard: value.watchBoard === true,
       boardMode: value.boardMode === "full" ? "full" : "side",
+      glanceQuietSeconds: clampSeconds(
+        value.glanceQuietSeconds,
+        GLANCE_QUIET_MIN,
+        GLANCE_QUIET_MAX,
+        GLANCE_QUIET_DEFAULT,
+      ),
+      glanceMinGapSeconds: clampSeconds(
+        value.glanceMinGapSeconds,
+        GLANCE_GAP_MIN,
+        GLANCE_GAP_MAX,
+        GLANCE_GAP_DEFAULT,
+      ),
     };
   } catch {
     return DEFAULT_PREFERENCES;
@@ -139,6 +170,18 @@ export function savePreferences(storage: WritableStorage, preferences: Preferenc
     attachBoard: preferences.attachBoard === true,
     watchBoard: preferences.watchBoard === true,
     boardMode: preferences.boardMode === "full" ? "full" : "side",
+    glanceQuietSeconds: clampSeconds(
+      preferences.glanceQuietSeconds,
+      GLANCE_QUIET_MIN,
+      GLANCE_QUIET_MAX,
+      GLANCE_QUIET_DEFAULT,
+    ),
+    glanceMinGapSeconds: clampSeconds(
+      preferences.glanceMinGapSeconds,
+      GLANCE_GAP_MIN,
+      GLANCE_GAP_MAX,
+      GLANCE_GAP_DEFAULT,
+    ),
   };
   try {
     storage.setItem(STORAGE_KEY, JSON.stringify(normalized));

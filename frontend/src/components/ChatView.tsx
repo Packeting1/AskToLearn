@@ -68,6 +68,8 @@ interface ChatViewProps {
   onOpenChild?: (id: string) => void;
   /** 选中回答里的文字，新开一个子会话。 */
   onQuoteChild?: (quote: string, messageId: string) => void;
+  /** 空会话时是否显示欢迎和三个建议问题；子会话里不显示。 */
+  showSuggestions?: boolean;
   onPersist: (id: string, messages: UIMessage[]) => void;
 }
 
@@ -86,6 +88,7 @@ export function ChatView({
   childSessions = [],
   onOpenChild = () => {},
   onQuoteChild,
+  showSuggestions = true,
   onPersist,
 }: ChatViewProps) {
   // 每次换会话都重新挂载（key 是会话 id），所以 id 和初始消息只在挂载时读取一次；
@@ -293,6 +296,7 @@ export function ChatView({
             onStopSpeak={interruptSpeech}
             onSuggestion={send}
             onOpenChild={onOpenChild}
+            showSuggestions={showSuggestions}
             endRef={endRef}
           />
           {error && (

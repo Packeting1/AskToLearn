@@ -41,6 +41,8 @@ interface MessageListProps {
   onStopSpeak: () => void;
   onSuggestion: (text: string) => void;
   onOpenChild: (id: string) => void;
+  /** 空会话时显示欢迎和三个建议问题；子会话里不显示。 */
+  showSuggestions?: boolean;
   endRef: RefObject<HTMLDivElement | null>;
 }
 
@@ -248,6 +250,7 @@ export function MessageList({
   onStopSpeak,
   onSuggestion,
   onOpenChild,
+  showSuggestions = true,
   endRef,
 }: MessageListProps) {
   const last = messages[messages.length - 1];
@@ -258,7 +261,12 @@ export function MessageList({
   const lastHasContent = lastBlocks.some((block) => block.kind !== "reasoning" || showThinking);
   const waiting = busy && !lastHasContent;
 
-  if (messages.length === 0) return <EmptyState onSuggestion={onSuggestion} />;
+  if (messages.length === 0) {
+    if (!showSuggestions) {
+      return <p className="btw-hint">在输入框里顺便问一句，这段对话不会影响主会话。</p>;
+    }
+    return <EmptyState onSuggestion={onSuggestion} />;
+  }
 
   return (
     <div className="message-list">

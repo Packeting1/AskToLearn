@@ -418,9 +418,21 @@ body {
   margin-top: 4px;
 }
 
+/* 子会话还没提问时的提示，取代主会话的欢迎和建议问题。 */
+.btw-hint {
+  margin: 24px 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
 /* 抽屉里的会话要撑满，否则输入框飘在中间。 */
 .btw-drawer .ant-drawer-body > .chat {
   min-height: 0;
+}
+
+/* 放大后的子会话铺满窗口，正文仍按主会话的宽度居中。 */
+.btw-drawer-expanded .ant-drawer-header {
+  border-bottom: 1px solid var(--border);
 }
 
 /* 朗读按钮做成描边圆角按钮，图标在小字号下也能看清。 */

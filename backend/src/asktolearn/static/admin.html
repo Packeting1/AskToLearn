@@ -233,6 +233,24 @@
         <button type="button" id="bank-load-review">读取</button>
       </div>
       <div id="bank-review"></div>
+      <h3>主观题评分表</h3>
+      <p class="hint">
+        评分表是一串采分点，批改时模型逐点判「命中 / 部分命中 / 未命中」，分数由服务端换算。
+        保存会标成「人工」，重新导入和重新生成都不会悄悄改掉人工那份；「重新生成」会覆盖，需确认。
+      </p>
+      <div class="row">
+        <input id="rubric-question" type="text" placeholder="题目 id，如 politics-2021-34" />
+        <button type="button" id="rubric-load">读取</button>
+        <button type="button" id="rubric-save">保存</button>
+        <button type="button" id="rubric-regenerate">重新生成</button>
+        <span id="rubric-status" class="hint" role="status"></span>
+      </div>
+      <textarea
+        id="rubric-json"
+        rows="10"
+        spellcheck="false"
+        placeholder='读取后在这里编辑评分表：{"steps": [{"title": "原理名称", "max": 2, "criteria": "答到什么算命中"}], "total": 10, "notes": ""}'
+      ></textarea>
       <details id="bank-raw" hidden>
         <summary>导入报告原始 JSON</summary>
         <pre id="bank-raw-json"></pre>

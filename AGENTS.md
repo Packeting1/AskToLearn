@@ -221,7 +221,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
   - 图片：只收 `data:image/png|jpeg` 的 data URI，解码后超过 8 MB 就 413；存 `bank-assets/answers/<净化后的 attempt_id>-<hash>.png|jpg`（文件名由服务端派生，客户端给的 id 带不出素材目录），响应里给相对路径，前端用 `/bank/assets/{path}` 取。`llm_vision` 关闭时带图批改返回 409（只能交文字）。题干附图（`question.images` 前 2 张、单张 ≤4 MB）也一起以 `BinaryContent` 交给模型。
   - 限流与超时：同一道题两次批改至少隔 10 秒（`app.state.grade_limiter`，`bank/grading.py` 的 `QuestionLimiter` 按题目分键，别的题不受影响），更快返回 429；评分表生成和批改共用 45 秒预算（`grading.GRADE_TIMEOUT`），超时 503。同一 `attempt_id` 再请求直接返回存档结果，不调模型、不重复记账。
   - 批改的提示词常量在 `bank/grading.py` 顶部（`RUBRIC_INSTRUCTIONS` / `GRADING_INSTRUCTIONS`），口径来自 `docs` 之外的用户材料（政治主观题按采分点给分）：采分点四类、允许同义改写、照抄材料只拿一半、只有答非所问和真错才 miss、中文。模型调用和画板旁观同一套：`services.tutor_agent.model`、`quick_model_settings`（最低思考档）、无工具、无记忆。
-- 配置页 `/admin` 底部「题库」：导入报告摘要（每科每年计数、缺答案、解析失败、素材）、前 10 条告警、报告原始 JSON（折叠），以及按 `verify` 读待校对列表，可以改答案（自动置 `manual`）、作废（`retired`）。全部用 `textContent`，点「图」才带令牌取缩略图。评分表还没有配置页里的界面，目前只能用 `GET|PUT /bank/rubrics/{question_id}` 改。
+- 配置页 `/admin` 底部「题库」：导入报告摘要（每科每年计数、缺答案、解析失败、素材）、前 10 条告警、报告原始 JSON（折叠），以及按 `verify` 读待校对列表，可以改答案（自动置 `manual`）、作废（`retired`）。全部用 `textContent`，点「图」才带令牌取缩略图。下方「主观题评分表」按题目 id 读取、编辑 JSON 后保存（标 `manual`），或「重新生成」让模型重出一份（确认后覆盖，失败 503 不清空原表）。
 - 真实导入结论（2026-12-02，qbank 在仓库外，库写在 `backend/data/`）：43 份卷、1662 题，素材 123 张，解析失败 0。政治 11×38=418；数学二 2016–2020 每年 23、2021–2026 每年 22，共 247；英语二 2016–2025 每年 48，共 480；408 11×47=517。缺答案 1 题（408 2017 第 43 题，2157yy 没有），`ok` 315、`single_source` 1346。
 - 已知不足：英语二 2026 主库缺失（只有 2010–2025），要补得另找来源；440 道 408 单选里有 3 道（2009-04、2010-03、2017-08）的选项在原图里，导入时补四个「A（选项见图）」占位，学生看着题图选字母，答案下标仍按字母换算；数学二只有 2016、2017 的数二带 `<fig>` 配图；题干里的图片是 `/bank/assets/` 开头的 Markdown 地址，前端渲染时要补上后端基址；完形 / Part B / 翻译的小题用导入时补的占位题干，正文要把材料的 `{{n}}` 和小题拼起来显示。
 

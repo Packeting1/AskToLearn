@@ -79,4 +79,47 @@ CREATE TABLE IF NOT EXISTS rubrics (
     source TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+
+-- 模拟考试：一份卷子、卷面题号分值和作答。`paper_ids` / `blueprint` 是 JSON。
+CREATE TABLE IF NOT EXISTS exams (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    paper_ids TEXT NOT NULL DEFAULT '[]',
+    blueprint TEXT NOT NULL DEFAULT '{}',
+    duration_min INTEGER NOT NULL,
+    total_score REAL NOT NULL,
+    status TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    submitted_at TEXT,
+    graded_at TEXT,
+    score REAL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS exams_subject_status ON exams (subject, status, created_at);
+
+CREATE TABLE IF NOT EXISTS exam_questions (
+    exam_id TEXT NOT NULL,
+    question_id TEXT NOT NULL,
+    number INTEGER NOT NULL,
+    score REAL NOT NULL,
+    PRIMARY KEY (exam_id, question_id)
+);
+CREATE INDEX IF NOT EXISTS exam_questions_exam ON exam_questions (exam_id, number);
+
+-- 交卷前这里只有学生的作答；`correct` / `score` / `grade` 由交卷和批改写，接口在交卷前不返回。
+CREATE TABLE IF NOT EXISTS exam_answers (
+    exam_id TEXT NOT NULL,
+    question_id TEXT NOT NULL,
+    choice TEXT,
+    text TEXT,
+    image_path TEXT,
+    elapsed_ms INTEGER,
+    viewed_answer INTEGER NOT NULL DEFAULT 0,
+    correct INTEGER,
+    score REAL,
+    grade TEXT,
+    PRIMARY KEY (exam_id, question_id)
+);
 """

@@ -227,13 +227,12 @@ def _single(
     raw_options = as_object(item.get("options"))
     options = tuple(as_str(raw_options[key]) for key in sorted(raw_options))
     answer_letter = as_str(item.get("answer")).strip().upper()
+    if not options and answer_letter:
+        # 2009-04、2010-03、2017-08 的四个选项画在一张图里（imgs），源数据没有文字选项。
+        # 补四个占位，学生看着题图选 A/B/C/D，答案下标才有地方落。
+        options = tuple(f"{letter}（选项见图）" for letter in "ABCD")
     if answer_letter:
-        # 2009-04、2010-03、2017-08 的选项在原图里，只有答案字母。
-        indices = (
-            parse_choice_letters(answer_letter, len(options))
-            if options
-            else [ord(answer_letter) - ord("A")]
-        )
+        indices = parse_choice_letters(answer_letter, len(options))
         answer: dict[str, Any] = {"choices": indices}
     else:
         answer = {}

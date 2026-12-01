@@ -28,7 +28,7 @@ from asktolearn.bank.models import (
 )
 from asktolearn.bank.store import BankStore
 from asktolearn.runtime import Services
-from asktolearn.services.learning import MAX_CONCEPT_CHARS, LearningStore, WrongAnswer
+from asktolearn.services.learning import MAX_CONCEPT_CHARS, LearningStore, QuizSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -348,10 +348,10 @@ def _record(
     """把这次作答记进掌握度和错题本；学习存储关着、或文本题没有对错时不记。"""
     if learning is None or correct is None:
         return
-    wrong = None
+    snapshot = None
     # 错题本里的题是单选格式，多选题存进去会显示成单选的错题，所以只记掌握度。
     if not correct and len(given) == 1 and len(correct_choices) == 1:
-        wrong = WrongAnswer(
+        snapshot = QuizSnapshot(
             question=question.stem,
             options=list(question.options),
             answer=correct_choices[0],
@@ -364,7 +364,7 @@ def _record(
             concept,
             correct,
             body.elapsed_ms,
-            wrong=wrong,
+            snapshot=snapshot,
         )
     except (sqlite3.Error, OSError, ValueError):
         logger.warning("题库作答没能记进学习存储", exc_info=True)

@@ -16,7 +16,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from asktolearn.services import fsrs
 from asktolearn.services.database import Database
@@ -185,13 +185,24 @@ class QuizSnapshot:
 
 
 @dataclass(frozen=True)
+class TextMistake:
+    """主观题的错题：题干、参考答案、学生答案都是成段的文字，不是选项下标。"""
+
+    question: str
+    answer: str
+    choice: str
+    explanation: str
+
+
+@dataclass(frozen=True)
 class Mistake:
     id: str  # 就是出题工具调用的 tool_call_id
     concept: str
     question: str
     options: list[str]
-    answer: int
-    choice: int
+    # 选择题是选项下标；主观题（批改出来的错题）是 {"text": ...}。
+    answer: int | dict[str, str]
+    choice: int | dict[str, str]
     explanation: str
     at: str
     resolved_at: str | None
@@ -278,9 +289,32 @@ def local_offset_minutes(now: datetime | None = None) -> int:
     return 0 if offset is None else round(offset.total_seconds() / 60)
 
 
-def _mistake(row: tuple[str, str, str, str, int, int, str, str, str | None]) -> Mistake:
+def _given(value: object) -> int | dict[str, str]:
+    """错题里学生答的是什么：选择题存下标，主观题存 `{"text": ...}` 的 JSON。"""
+    if isinstance(value, int):
+        return value
+    try:
+        parsed = json.loads(value) if isinstance(value, str) else None
+    except ValueError:
+        parsed = None
+    if isinstance(parsed, dict):
+        return {str(key): str(item) for key, item in cast("dict[object, object]", parsed).items()}
+    return {"text": ""}
+
+
+def _mistake(row: tuple[Any, ...]) -> Mistake:
     options = json.loads(row[3])
-    return Mistake(*row[:3], options, *row[4:])
+    return Mistake(
+        str(row[0]),
+        str(row[1]),
+        str(row[2]),
+        options,
+        _given(row[4]),
+        _given(row[5]),
+        str(row[6] or ""),
+        str(row[7]),
+        row[8],
+    )
 
 
 def _answer(row: tuple[Any, ...]) -> AnswerRecord:
@@ -310,11 +344,16 @@ class LearningStore:
         elapsed_ms: int | None = None,
         at: datetime | None = None,
         snapshot: QuizSnapshot | None = None,
+        *,
+        rating: fsrs.Rating | None = None,
+        text_mistake: TextMistake | None = None,
     ) -> bool:
         """记一次作答并更新知识点；这个 `tool_call_id` 已经记过就什么都不改，返回 False。
 
         整段历史每轮都会重发，所以幂等靠主键冲突，不靠先查后写。跳过的题不要调用这里。
         `snapshot` 对错都存；答错时同一个事务里把题目也记进错题本。
+        `rating` 给批改用：按得分率定档，客户端报的耗时反而是空的。
+        `text_mistake` 是主观题的错题（没有选项，学生答案是文字），同样只在答错时给。
         """
         with contextlib.closing(self._db.connect()) as connection, connection:
             return self._record(
@@ -326,6 +365,8 @@ class LearningStore:
                 at or datetime.now(UTC),
                 snapshot,
                 mistake=snapshot is not None and not correct,
+                rating=rating,
+                text_mistake=text_mistake,
             )
 
     @staticmethod
@@ -339,6 +380,8 @@ class LearningStore:
         snapshot: QuizSnapshot | None,
         *,
         mistake: bool = False,
+        rating: fsrs.Rating | None = None,
+        text_mistake: TextMistake | None = None,
     ) -> bool:
         display = " ".join(concept.split())
         name = normalize_concept(concept)
@@ -378,18 +421,27 @@ class LearningStore:
             (MAX_QUIZ_RESULTS,),
         )
         if mistake and snapshot is not None:
+            mistake_row: tuple[object, ...] = (
+                snapshot.question,
+                json.dumps(snapshot.options, ensure_ascii=False),
+                snapshot.answer,
+                snapshot.choice,
+                snapshot.explanation,
+            )
+        elif text_mistake is not None:
+            mistake_row = (
+                text_mistake.question,
+                "[]",
+                json.dumps({"text": text_mistake.answer}, ensure_ascii=False),
+                json.dumps({"text": text_mistake.choice}, ensure_ascii=False),
+                text_mistake.explanation,
+            )
+        else:
+            mistake_row = ()
+        if mistake_row:
             connection.execute(
                 f"INSERT INTO mistakes ({_MISTAKE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)",
-                (
-                    tool_call_id,
-                    display,
-                    snapshot.question,
-                    json.dumps(snapshot.options, ensure_ascii=False),
-                    snapshot.answer,
-                    snapshot.choice,
-                    snapshot.explanation,
-                    _iso(moment),
-                ),
+                (tool_call_id, display, *mistake_row, _iso(moment)),
             )
             connection.execute(
                 "DELETE FROM mistakes WHERE rowid NOT IN"
@@ -401,15 +453,15 @@ class LearningStore:
             " FROM concepts WHERE name = ?",
             (name,),
         ).fetchone()
-        rating = _rating(correct, elapsed_ms)
+        grade = rating if rating is not None else _rating(correct, elapsed_ms)
         if row is None:
             attempts, right, streak = 0, 0, 0
-            memory = fsrs.first_review(rating)
+            memory = fsrs.first_review(grade)
         else:
             attempts, right, streak, last_at, stability, difficulty = row
             since = moment.astimezone(UTC) - datetime.fromisoformat(last_at)
             elapsed_days = since.total_seconds() / 86400
-            memory = fsrs.review(fsrs.Memory(stability, difficulty), rating, elapsed_days)
+            memory = fsrs.review(fsrs.Memory(stability, difficulty), grade, elapsed_days)
         attempts += 1
         right += correct
         streak = streak + 1 if correct else 0

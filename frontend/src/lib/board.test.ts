@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   FIXED_PRESSURE,
+  MAX_BOARD_Y,
   type Stroke,
   PEN_WIDTH,
   boardAnchorId,
@@ -14,13 +15,16 @@ import {
   eraseStrokes,
   exportSize,
   historyShortcut,
+  inkBottom,
   inkBounds,
   inkPressure,
   normalizeRect,
   pressureWidth,
   pushHistory,
   redoHistory,
+  strokeBounds,
   strokeHit,
+  strokeInView,
   undoHistory,
 } from "./board";
 import { migrateStrokes, openBoardStore } from "./boardStore";
@@ -37,7 +41,7 @@ function line(fromX: number, fromY: number, toX: number, toY: number): Stroke {
 
 describe("normalizeRect", () => {
   it("不管从哪个方向拖，都给左上角在前的矩形", () => {
-    expect(normalizeRect({ x: 0.75, y: 0.75 }, { x: 0.25, y: 0.25 }, 2)).toEqual({
+    expect(normalizeRect({ x: 0.75, y: 0.75 }, { x: 0.25, y: 0.25 })).toEqual({
       x: 0.25,
       y: 0.25,
       width: 0.5,
@@ -45,20 +49,23 @@ describe("normalizeRect", () => {
     });
   });
 
-  it("拖出画布的部分裁掉，y 以画布当前高度为界", () => {
-    expect(normalizeRect({ x: 0.5, y: 0.5 }, { x: 1.4, y: -0.2 }, 2)).toEqual({
+  it("拖出画布的部分裁掉，y 只受硬上限约束（视口能滚，不再按当前高度截断）", () => {
+    expect(normalizeRect({ x: 0.5, y: 0.5 }, { x: 1.4, y: -0.2 })).toEqual({
       x: 0.5,
       y: 0,
       width: 0.5,
       height: 0.5,
     });
-    expect(normalizeRect({ x: 0.5, y: 0.5 }, { x: 0.6, y: 3 }, 1.5).height).toBe(1);
+    expect(normalizeRect({ x: 0.5, y: 0.5 }, { x: 0.6, y: 3 }).height).toBe(2.5);
+    expect(normalizeRect({ x: 0.5, y: MAX_BOARD_Y + 5 }, { x: 0.6, y: 0 }).height).toBe(MAX_BOARD_Y);
   });
 });
 
 describe("clampPoint", () => {
-  it("x 收进 0 到 1，y 收进 0 到画布高度，其余字段原样带着", () => {
-    expect(clampPoint({ x: -0.5, y: 1.5, p: 0.3 }, 1.2)).toEqual({ x: 0, y: 1.2, p: 0.3 });
+  it("x 收进 0 到 1，y 收进 0 到硬上限，其余字段原样带着", () => {
+    expect(clampPoint({ x: -0.5, y: 1.5, p: 0.3 })).toEqual({ x: 0, y: 1.5, p: 0.3 });
+    expect(clampPoint({ x: 2, y: -1 }).y).toBe(0);
+    expect(clampPoint({ x: 2, y: 99 })).toEqual({ x: 1, y: MAX_BOARD_Y });
   });
 });
 
@@ -85,6 +92,33 @@ describe("等比坐标", () => {
 
   it("超出当前高度的笔迹照样保留，橡皮也碰得到", () => {
     expect(eraseStrokes([line(0.1, 2.5, 0.5, 2.5)], { x: 0.3, y: 2.5 })).toEqual([]);
+  });
+});
+
+describe("包围盒", () => {
+  it("按笔画缓存包围盒；笔迹不可变，重算和缓存结果一样", () => {
+    const stroke = line(0.2, 0.4, 0.8, 1.2);
+    const bounds = strokeBounds(stroke);
+    expect(bounds.x).toBeCloseTo(0.2);
+    expect(bounds.y).toBeCloseTo(0.4);
+    expect(bounds.width).toBeCloseTo(0.6);
+    expect(bounds.height).toBeCloseTo(0.8);
+    expect(strokeBounds(stroke)).toBe(bounds);
+    expect(strokeBounds({ width: 2, points: [] })).toEqual({ x: 0, y: 0, width: 0, height: 0 });
+  });
+
+  it("inkBottom 取所有笔迹最深的点", () => {
+    expect(inkBottom([])).toBe(0);
+    expect(inkBottom([line(0.1, 0.2, 0.3, 0.9), line(0.1, 2.5, 0.5, 2.5)])).toBe(2.5);
+  });
+
+  it("视口剔除：上下边界之外（含线宽余量）的笔不画", () => {
+    const stroke = line(0.1, 2, 0.5, 2.2);
+    expect(strokeInView(stroke, 0, 3)).toBe(true);
+    expect(strokeInView(stroke, 3, 4)).toBe(false);
+    expect(strokeInView(stroke, 0, 1)).toBe(false);
+    // 线宽会往包围盒外露一点，刚好贴着边界时仍要画。
+    expect(strokeInView(stroke, 2.2, 2.3)).toBe(true);
   });
 });
 

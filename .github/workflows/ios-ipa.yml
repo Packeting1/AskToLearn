@@ -1,0 +1,67 @@
+name: iOS 未签名 IPA
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  ipa:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: frontend/src-tauri
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: 生成 iOS 工程
+        run: pnpm tauri ios init --ci
+
+      - name: 构建（跳过签名）
+        run: |
+          set -o pipefail
+          pnpm tauri ios build --ci --export-method debugging 2>&1 | tee build.log || true
+          find src-tauri/gen/apple -maxdepth 4 -name "*.app" -o -name "*.xcarchive" | head
+
+      - name: 打包 IPA
+        run: |
+          APP=$(find src-tauri/gen/apple -name "*.app" -path "*iphoneos*" -o -name "*.app" -path "*.xcarchive/*" | head -n 1)
+          test -n "$APP" || { echo "没找到 .app"; exit 1; }
+          rm -rf Payload && mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry AskToLearn-unsigned.ipa Payload
+          ls -lh AskToLearn-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AskToLearn-unsigned-ipa
+          path: frontend/AskToLearn-unsigned.ipa
+
+      - name: 挂到 Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: frontend/AskToLearn-unsigned.ipa

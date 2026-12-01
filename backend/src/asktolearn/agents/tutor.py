@@ -18,6 +18,7 @@ from asktolearn.config import OFFLINE_MODEL, Settings, ThinkingLevel
 from asktolearn.services.learning import LearningStore, build_learning_instructions
 from asktolearn.services.memory import MemoryStore
 from asktolearn.services.plan import PlanStore, build_plan_instructions, today_of
+from asktolearn.services.survey import SurveyStore, build_survey_instructions
 
 logger = logging.getLogger(__name__)
 
@@ -117,14 +118,15 @@ def build_tutor_agent(
     memory: MemoryStore | None = None,
     learning: LearningStore | None = None,
     plan: PlanStore | None = None,
+    survey: SurveyStore | None = None,
 ) -> TutorAgent:
     """`memory` 为 None（记忆没开启）时不注入记忆，也不注册 remember、forget 和 set_profile。
 
     `learning` 给了才有画像和掌握度的提示，以及 set_profile 和 ask_student 的 profile_key；
-    `plan` 给了才有学习计划的提示和 set_plan。
+    `plan` 给了才有学习计划的提示和 set_plan；`survey` 给了才有学生自评的提示。
     """
     capabilities = build_capabilities(settings)
-    # 静态的在前，每次请求都变的（记忆、学习情况、环境）在后。
+    # 静态的在前，每次请求都变的（记忆、学习情况、自评、计划、环境）在后。
     instructions: list[str | Callable[..., str | None]] = [
         build_instructions(
             web=bool(capabilities),
@@ -137,6 +139,8 @@ def build_tutor_agent(
         instructions.append(_degrading(lambda _: build_memory_instructions(memory), "记忆"))
     if learning is not None:
         instructions.append(_degrading(lambda _: build_learning_instructions(learning), "学习情况"))
+    if survey is not None:
+        instructions.append(_degrading(lambda _: build_survey_instructions(survey), "学生自评"))
     if plan is not None:
         instructions.append(
             _degrading(

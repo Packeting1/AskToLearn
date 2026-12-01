@@ -19,6 +19,7 @@ from asktolearn.api import (
     notebook,
     plan,
     speech,
+    survey,
 )
 from asktolearn.config import Settings, get_settings
 from asktolearn.runtime import build_services, load_settings
@@ -63,6 +64,7 @@ def create_app(
     app.include_router(learning.router)
     app.include_router(notebook.router)
     app.include_router(plan.router)
+    app.include_router(survey.router)
     app.include_router(board.router)
     app.include_router(admin.page)
     app.include_router(admin.router)

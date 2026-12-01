@@ -44,6 +44,10 @@ export interface Preferences {
   thinking: ThinkingLevel;
   /** 讲解细度，随每条消息经 client_context 发给后端。 */
   detail: DetailLevel;
+  /** 画板有新内容时，发送消息自动附上画板。 */
+  attachBoard: boolean;
+  /** 空闲时让模型悄悄看一眼画板（会把画板图片发给模型）。 */
+  watchBoard: boolean;
 }
 
 export const SPEECH_RATE_MIN = 0.5;
@@ -58,6 +62,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   showThinking: true,
   thinking: "default",
   detail: "standard",
+  attachBoard: false,
+  watchBoard: false,
 };
 
 const STORAGE_KEY = "asktolearn.preferences";
@@ -100,6 +106,8 @@ export function loadPreferences(storage: ReadableStorage): Preferences {
       showThinking: value.showThinking !== false,
       thinking: asThinkingLevel(value.thinking),
       detail: asDetailLevel(value.detail),
+      attachBoard: value.attachBoard === true,
+      watchBoard: value.watchBoard === true,
     };
   } catch {
     return DEFAULT_PREFERENCES;
@@ -116,6 +124,8 @@ export function savePreferences(storage: WritableStorage, preferences: Preferenc
     showThinking: preferences.showThinking !== false,
     thinking: asThinkingLevel(preferences.thinking),
     detail: asDetailLevel(preferences.detail),
+    attachBoard: preferences.attachBoard === true,
+    watchBoard: preferences.watchBoard === true,
   };
   try {
     storage.setItem(STORAGE_KEY, JSON.stringify(normalized));

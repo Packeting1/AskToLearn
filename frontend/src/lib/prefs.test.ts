@@ -19,6 +19,8 @@ describe("preferences", () => {
     expect(DEFAULT_PREFERENCES.theme).toBe("system");
     expect(DEFAULT_PREFERENCES.speechRate).toBe(1);
     expect(DEFAULT_PREFERENCES.showThinking).toBe(true);
+    expect(DEFAULT_PREFERENCES.attachBoard).toBe(false);
+    expect(DEFAULT_PREFERENCES.watchBoard).toBe(false);
   });
 
   it("保存后能读回来", () => {
@@ -32,8 +34,11 @@ describe("preferences", () => {
       showThinking: false,
       thinking: "max",
       detail: "deep",
+      attachBoard: true,
+      watchBoard: true,
     });
     expect(loadPreferences(storage)).toEqual(saved);
+    expect(saved).toMatchObject({ attachBoard: true, watchBoard: true });
     expect(saved.speechRate).toBe(1.25);
     expect(loadPreferences(storage).thinking).toBe("max");
     expect(loadPreferences(storage).detail).toBe("deep");

@@ -44,6 +44,15 @@ const WIDTH_FACTOR_SPAN = 1.2;
 const PRESSURE_SMOOTHING = 0.5;
 /** 橡皮擦按「碰到就整笔删掉」处理，容差以画板宽度为单位。 */
 const ERASER_TOLERANCE = 0.02;
+/** 笔迹有没有变过的指纹：笔数、总点数和最后一个点；空画板是空串。 */
+export function boardSignature(strokes: Stroke[]): string {
+  const lastStroke = strokes[strokes.length - 1];
+  const last = lastStroke?.points[lastStroke.points.length - 1];
+  if (!last) return "";
+  const points = strokes.reduce((sum, stroke) => sum + stroke.points.length, 0);
+  return `${strokes.length}:${points}:${last.x.toFixed(4)},${last.y.toFixed(4)}`;
+}
+
 /** 整块画板导出时，在笔迹外留的白边。 */
 const EXPORT_MARGIN = 0.04;
 const MIN_EXPORT_SIZE = { width: 160, height: 120 };

@@ -35,7 +35,7 @@ FastAPI 后端
    ├─ /chat          → pydantic-ai Agent（流式输出，支持图片；请求体可带 thinking 覆盖这一条的思考强度）→ 配置的 LLM
    ├─ /stt           → 转发到 OpenAI 兼容的 /audio/transcriptions（如 mlx-audio + Qwen3-ASR）
    ├─ /tts           → 转发到 OpenAI 兼容的 /audio/speech（如 mlx-audio + Qwen3-TTS），流式透传音频
-   ├─ /capabilities  → {vision, stt, tts, thinking}，前端据此显示或隐藏按钮
+   ├─ /capabilities  → {vision, stt, tts, thinking, learning}，前端据此显示或隐藏按钮
    ├─ /admin         → 配置页（静态页面）+ /admin/api（读、保存、测试配置），保存后热更新，不重启
    └─ 存储           → SQLite（计划）
 ```
@@ -63,9 +63,9 @@ AskToLearn/
 │  │  ├─ runtime.py      # Services（可热更新的 agent/stt/tts 集合）、配置文件读写、设置叠加与校验
 │  │  ├─ __main__.py     # `uv run asktolearn` 入口
 │  │  ├─ static/         # 配置页的 admin.html / admin.css / admin.js（原生 JS，无构建步骤）
-│  │  ├─ api/            # 路由：chat（含图片校验、按需压缩历史）、speech（/stt /tts）、memory（长期记忆的增删查）、capabilities、health、admin（配置页），以及 auth（令牌）、deps
+│  │  ├─ api/            # 路由：chat（含图片校验、按需压缩历史）、speech（/stt /tts）、memory（长期记忆的增删改查）、learning（掌握度与画像）、capabilities、health、admin（配置页），以及 auth（令牌）、deps
 │  │  ├─ agents/         # Pydantic AI Agent（tutor.py：指令、记忆注入与 remember 工具、模型构建；web.py：联网搜索 / 抓取网页）
-│  │  ├─ services/       # speech.py：STT/TTS 的 Protocol 与 OpenAI 兼容实现；memory.py：SQLite 长期记忆；compaction.py：长对话摘要压缩；summaries.py：压缩用的滚动摘要存储；database.py：两个 SQLite store 共用的连接与建表
+│  │  ├─ services/       # speech.py：STT/TTS 的 Protocol 与 OpenAI 兼容实现；memory.py：SQLite 长期记忆；learning.py：知识点掌握度（Leitner 间隔复习）与学生画像，和记忆共用开关与库文件；compaction.py：长对话摘要压缩；summaries.py：压缩用的滚动摘要存储；database.py：SQLite store 共用的连接、建表与迁移
 │  │  └─ storage/        # （计划）SQLite 访问
 │  ├─ data/              # 运行时生成（已 gitignore）：config.json 是配置页保存的设置，含 API Key
 │  └─ tests/
@@ -163,6 +163,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
   - 允许：`Memory`（跨会话记住薄弱点和进度）、Compaction（长对话压缩）、Guardrails（限制回答范围）、Planning（复杂题分步规划，按需）。
   - 禁止：`Coder`、`Shell`、`FileSystem`、`LocalWorkspace` 等能读写文件或执行命令的能力。这是面向学生的应用，AI 不应能触及用户的机器。
   - `Memory` 的命名空间由后端解析：现在是单用户安装，一套记忆；将来一个后端服务多个学生时，再按用户分开存。
+- 学习存储已经实现（`services/learning.py`、`api/learning.py`），**只有存储和接口，提示词与工具由 `agents/` 后续接入**。和记忆共用 `memory_enabled` / `memory_path`（同一个 SQLite 文件，不同的表），`Services.learning` 在记忆关闭时为 None。表：`concepts(name 主键, display, attempts, correct, streak, box, last_at, due_at)`（`name` 是 NFKC + 折叠空白 + 小写后的规范名，`display` 是第一次见到的写法，最长 30 字）、`quiz_results(tool_call_id 主键, concept, correct, elapsed_ms, at)`（只留最近 2000 条）、`profile(key 主键, value, updated_at)`。`record_quiz(tool_call_id, concept, correct, elapsed_ms=None, at=None) -> bool` 靠主键冲突保证幂等（整段历史每轮重发，重复的返回 False、什么都不改；被删掉的知识点也不会因为重发而复活）；Leitner 规则：答对 box+1（上限 6），但 `elapsed_ms` > 90 秒算不稳、box 不动；答错 box 回 1、streak 清零；`due_at = at + INTERVAL_DAYS[box]`（`[0,1,2,4,7,15,30]`）；跳过的题不调用。画像键固定（`PROFILE_KEYS`：goal、exam_date、stage、subjects、study_hours、level、style），值限 200 字，空值即清除，`days_left()` 用小解析函数（不引依赖）从 `exam_date` 算倒计时。`build_learning_instructions(store, now)` 生成「已知画像 / 还不了解（前 3 项）/ 薄弱知识点（≤5）/ 到期待复习（≤5）」，总长有上限；读库失败会抛异常，接入时要像记忆那样降级为不注入。`notes` 增加 `kind`（habit / confusion / other，旧库启动时补列），`add_note(text, kind, replaces)` 可改写旧条目，`update_note` 供 `PATCH /memory/{id}`。接口（同一访问令牌，记忆关闭时 501）：`GET /learning`（due / weak / recent 各最多 20 条、stats、profile、exam_days_left）、`DELETE /learning/concepts/{name}`、`PUT|DELETE /learning/profile/{key}`；CORS 的 `allow_methods` 已放行 PUT、PATCH。
 - 长期记忆已经实现（`services/memory.py`、`agents/tutor.py`、`api/memory.py`）：SQLite 表 `notes(id, text, created_at)`，文本归一化后去重（`text` 上有唯一索引，`add_note` 用 `INSERT ... ON CONFLICT DO NOTHING` 先写后读，多线程同时记同一条不会重复也不会报锁；旧库里已有的重复行在第一次打开时去重）、超过 `max_notes` 淘汰最旧的。表只在 store 第一次连接时建一次（`services/database.py`，文件被删掉后会重建）。`ASKTOLEARN_MEMORY_ENABLED`（默认关）、`ASKTOLEARN_MEMORY_PATH`（默认 `data/memory.db`，和配置文件一样相对启动目录）、`ASKTOLEARN_MEMORY_MAX_NOTES`（默认 50）。开启后：agent 多一个 `remember` 工具让模型自己记（常错的知识点、目标院校、答题偏好）；`instructions` 改成可调用对象，每轮从库里读最近 20 条 / 1k 字注入"你记得的关于这个学生的事"，并提示以学生这一轮说的为准。读库失败只丢记忆，不能影响这次回答；`remember` 写入同理：内容为空或太长时抛 `ModelRetry` 让模型改完再记，SQLite / 磁盘错误只记日志、告诉模型"这次没能记住"（它是同步函数，pydantic-ai 放线程池跑，SQLite 等锁不卡事件循环；每轮注入记忆的 `instructions` 函数同样是同步函数，pydantic-ai 也放线程池）。提示词里写明只记学生自己说的，网页和工具返回的内容不记（开了联网抓取后，网页可以诱导模型写记忆，而记忆会进每次请求的 system 提示）。`/memory` 的 GET / POST / DELETE 走同一个访问令牌，关闭时统一 501，路由是同步 `def`（FastAPI 放线程池，SQLite 不堵事件循环）；**CORS 必须放行 DELETE**（`app.py` 的 `allow_methods`），否则浏览器和桌面端都发不出去。
 - 长对话压缩已经实现（`services/compaction.py`、`services/summaries.py`、`api/chat.py`）：`ASKTOLEARN_COMPACTION_ENABLED`（默认关）、`ASKTOLEARN_COMPACTION_RATIO`（默认 0.6）、`ASKTOLEARN_LLM_CONTEXT_TOKENS`（默认 128000）、`ASKTOLEARN_COMPACTION_TIMEOUT`（摘要最多等多少秒，默认 20）、`ASKTOLEARN_COMPACTION_PATH`（摘要库，默认 `data/compaction.db`，开启压缩时必须设置，容器里要放进挂载的卷）。`/chat` 派发之前先估算 token（中文按 1 字 1 token、其他按 4 字符 1 token、图片算 1000），超过窗口的 60% 就把较早的轮次交给同一个模型总结，替换成一条 `[前情提要]` 的 user 消息，末尾保留 6 条且不把一轮拆开。**摘要是滚动的**：按 `/chat` 请求里的对话 `id` 在 SQLite（`summaries` 表）存一行「摘要覆盖到第几条 + 那一段的指纹 + 摘要文本」，下一轮指纹对得上就只把「旧摘要 + 新进入压缩区间的消息」交给模型合并；对不上（前面被改过、对话被截短、换了对话）就从头总结，不会把别的内容的摘要拿来用。摘要上限 400 字，所以多轮滚动不会越滚越长。表按 30 天过期、最多 1000 行清理（用户删对话后后端不知道，所以靠过期兜底）。存储读写失败只记日志、当作没有，压缩照常。**摘要只发正文**：图片换成「（图片）」占位，思考过程、工具调用的输入和输出一律不进摘要（工具结果常是整页网页，结论已经写在助手正文里）；工具 part 和思考过程也不参与指纹（前端存历史会去掉思考过程，重开会话后不能因此重新总结）。保留的最近 6 条原样发送，里面的图片和工具 part 照旧。**摘要要快**：它发生在响应头之前，所以只等 `compaction_timeout`（默认 20 秒，要小于反代的读超时，nginx 默认 60 秒），并且不用这一条提问的思考强度——deepseek 方言固定用 `low`（`api/chat.py` 的 `SUMMARY_THINKING`，该模型没有「关闭」），其他方言不带这个字段；超时、模型报错都原样发送，压缩失败绝不能让 `/chat` 失败。注入点是 `_CompactingAdapter.from_request`：只改 `adapter.run_input.messages`，摘要不回写前端历史，所以前端不用知道这件事。已知不足：摘要库在服务端留着对话的摘要文本（与记忆库一样要保护好数据目录）；多个进程同时处理同一个对话时后写的覆盖先写的（指纹校验保证覆盖后依然正确，最多多总结一次）。
 - 教学行为（系统指令的目标）：

@@ -19,6 +19,7 @@ from pydantic_ai import Agent
 
 from asktolearn.agents.tutor import build_tutor_agent
 from asktolearn.config import Settings
+from asktolearn.services.learning import LearningStore
 from asktolearn.services.memory import MemoryStore
 from asktolearn.services.speech import SpeechToText, TextToSpeech, build_stt, build_tts
 from asktolearn.services.summaries import SummaryStore
@@ -64,6 +65,8 @@ class Services:
     tts: TextToSpeech | None
     # 记忆没开启时为 None：既不注入提示词，也没有 remember 工具。
     memory: MemoryStore | None = None
+    # 掌握度与画像，和记忆同开关、同文件。
+    learning: LearningStore | None = None
     # 压缩没开启时为 None。
     summaries: SummaryStore | None = None
 
@@ -81,6 +84,11 @@ def build_services(
         memory = None
     elif memory is None and settings.memory_path is not None:
         memory = MemoryStore(settings.memory_path, max_notes=settings.memory_max_notes)
+    learning = (
+        LearningStore(settings.memory_path)
+        if memory is not None and settings.memory_path is not None
+        else None
+    )
     try:
         tutor_agent = build_tutor_agent(settings, memory)
     except Exception as error:  # 缺少密钥等问题在不同厂商的 provider 里是不同的异常类型
@@ -94,6 +102,7 @@ def build_services(
         stt=stt or build_stt(settings, client),
         tts=tts or build_tts(settings, client),
         memory=memory,
+        learning=learning,
         summaries=summaries,
     )
 

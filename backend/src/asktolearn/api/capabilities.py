@@ -18,6 +18,8 @@ class Capabilities(BaseModel):
     tts: bool
     # 能不能在输入框里调整这一次提问的思考强度，只有 deepseek 方言支持。
     thinking: bool
+    # 掌握度与画像，和记忆共用开关。
+    learning: bool
 
 
 @router.get("/capabilities")
@@ -27,4 +29,5 @@ async def capabilities(services: Annotated[Services, Depends(get_services)]) -> 
         stt=services.stt is not None,
         tts=services.tts is not None,
         thinking=services.settings.llm_provider == "deepseek",
+        learning=services.learning is not None,
     )

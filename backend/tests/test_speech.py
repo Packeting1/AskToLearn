@@ -72,6 +72,7 @@ def test_capabilities_reflect_configuration() -> None:
         "stt": False,
         "tts": False,
         "thinking": False,
+        "learning": False,
     }
 
     full = TestClient(create_app(_settings(llm_vision=False), stt=FakeSTT(), tts=FakeTTS()))
@@ -80,6 +81,7 @@ def test_capabilities_reflect_configuration() -> None:
         "stt": True,
         "tts": True,
         "thinking": False,
+        "learning": False,
     }
 
 

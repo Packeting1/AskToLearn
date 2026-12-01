@@ -7,11 +7,11 @@
 - 路线：先做 **Windows 桌面端**，之后做 **iPad 端**。iPad 端在桌面端稳定前不开始，但设计上必须为它留好接口（见"iPad 约束"）。
 - 已完成：后端和前端脚手架；文字提问 → 流式回答（含 markstream-react 的 Markdown、代码块和 LaTeX 公式渲染）的完整链路；后端访问令牌；前端可配置后端地址；图片提问（选择 / 粘贴，客户端压缩）；语音输入（录音 → 后端 `/stt` → 填入输入框）；回答朗读（边生成边分句合成，`/tts` 流式返回 WAV 分块）；联网搜索和网页抓取（配置页里开关，回答下面显示来源）；输入框里按条调整思考强度（`/chat` 请求体带 `thinking`，只有 deepseek 方言支持）；`/capabilities` 让前端只显示后端已配置的功能；后端配置页 `/admin`（在浏览器里改配置、测试连通性，保存即热更新）；长期记忆（默认关闭，模型用 `remember` 工具记、每轮把最近 20 条 / 1k 字注入提示词，`/memory` 可以查看和删）；长对话压缩（默认关闭，`/chat` 之前把较早的轮次摘要成一段「前情提要」，按对话滚动更新，失败就原样发送）；教学工具：出题卡、询问卡、看画板、沙箱里的可视化图形，以及作答记录、掌握度复习（FSRS）、学生画像和 `client_context`（见"教学工具与外部工具协议"）；阶段三：错题本、笔记本、学习计划、讲解细度、思维导图、语音概览、附带画板与画板旁观。
 - 已完成（界面）：用 antd 6 + `@ant-design/x` 2 重做前端——会话侧栏与历史会话（存本机 IndexedDB，新对话、我的学习、笔记本、设置和个人资料入口都在侧栏里）、设置页（iOS 风格分组列表）、思考过程可展开查看（设置里可关）、回答按模型输出的顺序分块（思考 / 工具链 / 来源 / 正文，来源带站点图标）、工具调用用 `ThoughtChain` 展示、选中文字的操作条（复制 / 朗读 / 引用 / 子引用）、子引用（BTW：先开草稿，提问后才在回答末尾以小气泡挂回去，可放大铺满窗口再返回主会话）、画板（侧边 / 全屏手写板，可竖向滚动；笔迹按会话存本机；输入框「画板」把整块发给模型，框选一块可以单独开子会话）、文件阅读器（顶栏「文件」打开 PDF / Word(.docx) / 图片，选中文字或框选一块开子会话）、代码块高亮、Mermaid 图表、浅色/深色（默认跟随系统）；朗读边生成边读，公式转成中文念，播放速度可调（变速不变调）。
-- 已完成（界面，阶段五）：设置重做成 iOS「设置」式的分组列表（宽窗口居中两栏、窄窗口列表 → 详情推入；侧栏底部最上面是个人资料行）；个人资料页（画像、学习分析、问卷入口、AI 的记忆、复查回看）；首次问卷（全屏，首启自动弹、随时可「以后再说」）、问卷编辑（分科生成 / 重新生成 / 跳过整科 / 重新作答）和答题记录页；试卷历史入口先留占位，等 4d 的模拟考试。
-- 已完成（题库 4a）：政治 / 数学二 / 英语二 / 408 的历年真题已经能导入独立题库（`python -m asktolearn.bank.cli import`），有试卷 / 题目 / 统计 / 作答判分 / 校对接口和配置页的题库区（见"历年真题题库"）。真题的 AI 工具（`search_questions`、`exam_stats`、`ask_bank_question`）已经接进 Agent（见"教学工具与外部工具协议"），前端「真题」入口、练习页和命题规律页已经做好（见"真题题库前端"），模拟考试前端还没做。
-- 已完成（主观题批改 4c）：`POST /bank/grade` 把参考答案拆成采分点清单（首次生成后缓存、管理员可改或重新生成），模型只逐点判命中程度、分数由服务端换算，结果写进作答存档并折算成掌握度（见"主观题批改"）。前端批改页还没做。
-- 已完成（模拟考试 4d，后端）：整份真题卷和按近年结构从题库拼的仿真卷、考场（保存续考、倒计时、交卷前不泄露答案）、选择题服务端判分、主观题逐题批改、成绩分析、Word 导出（见"模拟考试"）。前端考场与成绩页还没做。
-- 计划中（范围和数据源结论见 `docs/TODO.md` 第六、七节）：模拟考试的前端考场与成绩页（4d）、前端批改页（4c）。题库原始数据和盘点报告放仓库外，**不进仓库**，只存后端数据目录。
+- 已完成（界面，阶段五）：设置重做成 iOS「设置」式的分组列表（宽窗口居中两栏、窄窗口列表 → 详情推入；侧栏底部最上面是个人资料行）；个人资料页（画像、学习分析、问卷入口、AI 的记忆、复查回看）；首次问卷（全屏，首启自动弹、随时可「以后再说」）、问卷编辑（分科生成 / 重新生成 / 跳过整科 / 重新作答）和答题记录页；试卷历史已经接上模拟考试（列表、状态、分数，点开继续考或看成绩）。
+- 已完成（题库 4a）：政治 / 数学二 / 英语二 / 408 的历年真题已经能导入独立题库（`python -m asktolearn.bank.cli import`），有试卷 / 题目 / 统计 / 作答判分 / 校对接口和配置页的题库区（见"历年真题题库"）。真题的 AI 工具（`search_questions`、`exam_stats`、`ask_bank_question`）已经接进 Agent（见"教学工具与外部工具协议"），前端「真题」入口、练习页、模拟考和命题规律页已经做好（见"真题题库前端"）。
+- 已完成（主观题批改 4c）：`POST /bank/grade` 把参考答案拆成采分点清单（首次生成后缓存、管理员可改或重新生成），模型只逐点判命中程度、分数由服务端换算，结果写进作答存档并折算成掌握度（见"主观题批改"）。前端在练习 / 试卷页的文本题下方接了「AI 批改」：文字或答案图片、采分点得分表、第一处错因、批注框叠加在答案图片上，见"主观题批改界面"。
+- 已完成（模拟考试 4d）：整份真题卷和按近年结构从题库拼的仿真卷、考场（保存续考、倒计时、交卷前不泄露答案）、选择题服务端判分、主观题逐题批改、成绩分析、Word 导出（见"模拟考试"），前端考场、成绩页、打印与导出见"模拟考试界面"。
+- 计划中（范围和数据源结论见 `docs/TODO.md` 第六、七节）：题库的语义检索与 RAG（4e）。题库原始数据和盘点报告放仓库外，**不进仓库**，只存后端数据目录。
 - 未完成：Harness 的 Guardrails 与 Planning、sidecar 打包（目前桌面端需要手动先启动后端）、令牌的安全存储（目前存在前端 localStorage）、记忆的开关（现在只有环境变量；查看、修改记忆在「个人资料 → AI 的记忆」里）。
 - 已决定：LLM 用 OpenCode Go（用户订阅）上的 DeepSeek V4.1 Flash，**思考不关闭**；厂商和模型只在后端配置；iPad 端只填后端地址；STT / TTS 用远程部署的 OpenAI 兼容服务（mlx-audio，地址在部署时用环境变量或配置页填，形如 `http://<语音服务器>:<端口>/v1`）：STT 是 `mlx-community/Qwen3-ASR-1.7B-8bit`，TTS 是 `mlx-community/fish-audio-drama-3-4bit`（用参考音频克隆音色）。
 - 默认模型是离线的 `test`：返回固定文本，用来调试界面。连接真实模型和语音服务在配置页 `/admin` 里填，或见 `backend/.env.example`。STT / TTS 已写入 `backend/data/config.json`，LLM 的 API Key 还没填。
@@ -81,11 +81,11 @@ AskToLearn/
    ├─ src/
    │  ├─ App.tsx         # 外壳：主题与深色模式、侧栏/抽屉、设置与个人资料面板、会话切换
    │  ├─ components/     # ChatView（单个会话：useChat、朗读、自动保存、自动续跑；ChatView.test.tsx 用桩 fetch 覆盖）、MessageList（Bubble / Welcome / Sources / ThoughtChain）、QuizCard（出题卡）、AskStudentCard（停靠在输入框上方的询问卡）、Thinking（思考过程）、
-   │  │                  # Composer（Sender：引用、图片、录音、画板）、ConversationPanel（会话列表与侧栏底部的个人资料行）、BoardPanel（手写画板，侧边 / 全屏、可滚动）与 BoardToolbar / BoardAskBar / BoardReference、FileViewer（PDF / Word / 图片阅读器）、PdfPages（PDF 懒渲染）、CropOverlay（框选）、SelectionToolbar（选区操作条）、VisualFrame（沙箱可视化）、LearningPanel（我的学习）、LearningControls（点击编辑、带确认的删除）、SettingsView 与 settings/（Sheet 面板外壳、Rows 分组行）、ProfilePage 与 profile/（Facts 画像、LearningAnalysis 学习分析、MemoryManager 记忆、AnswerHistory 答题记录、ExamHistory 试卷历史占位）、survey/（SurveyFlow 全屏问卷、SurveyField 五种题型）、NotebookPanel、Markdown
-   │  ├─ hooks/          # useCapabilities、useSpeaker、useHistory、useChildSessions（主会话的子会话列表，切会话后丢弃上一个会话慢到的结果）、useBoardHistory、useStableCallback（给 memo 组件稳定回调）、useSelectionQuote、useLearningSummary（到期数、起手按钮，以及侧栏资料行要的目标和倒计时）、useSurveyStatus（问卷填到哪一步，首启据此决定弹不弹问卷）、useDarkMode（含 DarkModeContext）
-   │  ├─ styles/         # settings.css：设置与个人资料的分组列表、面板外壳、侧栏资料行（组件自己 import）
+   │  │                  # Composer（Sender：引用、图片、录音、画板）、ConversationPanel（会话列表与侧栏底部的个人资料行）、BoardPanel（手写画板，侧边 / 全屏、可滚动）与 BoardToolbar / BoardAskBar / BoardReference、FileViewer（PDF / Word / 图片阅读器）、PdfPages（PDF 懒渲染）、CropOverlay（框选）、SelectionToolbar（选区操作条）、VisualFrame（沙箱可视化）、LearningPanel（我的学习）、LearningControls（点击编辑、带确认的删除）、SettingsView 与 settings/（Sheet 面板外壳、Rows 分组行）、ProfilePage 与 profile/（Facts 画像、LearningAnalysis 学习分析、MemoryManager 记忆、AnswerHistory 答题记录、ExamHistory 试卷历史）、survey/（SurveyFlow 全屏问卷、SurveyField 五种题型）、NotebookPanel、BankPanel（真题抽屉与页签）/ BankQuestion / BankExamPanel（模拟考新建与历史）/ exam/（ExamRoom 考场、ExamResult 成绩、ExamSession、ExamPrint 打印、BankGrade 批改入口、GradeReport 批改结果）/ BankStatsView / BankParts / BankCard、Markdown
+   │  ├─ hooks/          # useCapabilities、useSpeaker、useHistory、useChildSessions（主会话的子会话列表，切会话后丢弃上一个会话慢到的结果）、useBoardHistory、useStableCallback（给 memo 组件稳定回调）、useSelectionQuote、useLearningSummary（到期数、起手按钮，以及侧栏资料行要的目标和倒计时）、useSurveyStatus（问卷填到哪一步，首启据此决定弹不弹问卷）、useDarkMode（含 DarkModeContext）、useExamCountdown（考场倒计时，窗口隐藏时停）
+   │  ├─ styles/         # settings.css：设置与个人资料的分组列表、面板外壳、侧栏资料行；bank.css：真题面板与真题卡；bank-exam.css：批改、考场、成绩页与打印（组件自己 import）
    │  └─ lib/            # backend.ts（地址、令牌、请求封装）、chat.ts（useChat 的 transport 工厂 createTransport、client_context）、clientTools.ts（出题 / 询问 / 看画板的入参出参解析）、api.ts（/stt /tts /capabilities）、survey.ts（问卷接口、题型整理 cleanAnswer / surveySubjects / progressOf、首启条件 shouldAutoOpen）、answers.ts（答题记录的读取与「再做一遍 / 问问 AI」的提问拼接）、
-   │                     # learning.ts（学习与记忆接口、到期时间、复习开场白、起手按钮规则、个人资料卡摘要 profileCard）、insights.ts（/learning/insights 与 /learning/analysis、正确率和用时的显示规则）、images.ts（压缩）、recorder.ts 与 wav.ts（录音 → 16 kHz WAV；流式解码 TTS 的 WAV 分块）、
+   │                     # learning.ts（学习与记忆接口、到期时间、复习开场白、起手按钮规则、个人资料卡摘要 profileCard）、insights.ts（/learning/insights 与 /learning/analysis、正确率和用时的显示规则）、bank.ts（真题接口与题型判断）、bankStats.ts（规律统计）、bankExam.ts（模拟考试接口、倒计时格式、题号摊平、批改循环）、bankGrade.ts（批改接口、批注坐标换算、命中程度文案、问 AI 的提问拼接）、images.ts（压缩）、recorder.ts 与 wav.ts（录音 → 16 kHz WAV；流式解码 TTS 的 WAV 分块）、
    │                     # speechStream.ts / speech.ts / mathSpeech.ts（朗读分句、清洗、公式转中文）、player.ts 与 stretch.ts（WebAudio 排队播放、变速不变调）、
    │                     # messages.ts（按输出顺序把消息拆成 思考 / 工具 / 来源 / 正文 几块、取文字/图片）、history.ts（IndexedDB 历史与子会话）、fileId.ts（文件内容标识）、prefs.ts（偏好）、quote.ts（引用拼接）、selection.ts（选中文字 → 引用）、links.ts（桌面端外链走系统浏览器）、board.ts 与 boardStore.ts（画板笔迹的坐标、绘制、压力、包围盒、撤销栈与 IndexedDB 存储和格式迁移）、boardView.ts（滚动视口、滚轮 / 拖动换算、画布倍率与像素上限）、boardSave.ts（保存防抖与 flush）、boardReference.ts（全屏参照的题干）、fileViewer.ts（文件类型判断、框选裁剪）、pdf.ts（按需加载 pdf.js 与 worker、CMap 地址、canvas 倍率）、clipboard.ts（复制与退路）、visualDoc.ts（可视化的 srcdoc、CSP、主题变量、消息约定）
    └─ src-tauri/         # Rust 壳（sidecar 配置：计划）
@@ -241,20 +241,38 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
   - `DELETE /bank/exams/{id}` → 204，连 `exam_questions` / `exam_answers` 一起删。
 - 答案隔离：交卷前的所有返回（创建、列表、详情、保存作答、交卷）里不出现 `answer` / `explanation` / `solution` / `correct` 字段；`tests/test_bank_exams.py` 逐个接口递归断言。`GET /bank/exams/{id}/export.docx?answers=1` 也在交卷前 409。
 - Word 导出（`bank/export.py`，`python-docx==1.2.0`，已写进 `pyproject.toml`）：标题、科目/时长/总分、按大题的标题和材料（完形正文的 `{{n}}` 换成下划线）、题号题干选项、题干附图嵌入（一张坏图跳过，不让整份失败）、答题卡页（题号 + 空的作答格）、`?answers=1` 时的答案与解析页（"参考答案"字样，选择给字母）。公式按 LaTeX 原文（`$...$`）放进文字，不渲染；中文字体不写死，用默认样式；PDF 由前端打印视图生成，后端不做。文件名 `exam-<id>.docx`。真实题库四科仿真卷导出 51–755 KB（408 图多）。
-- 已知不足：整场考试要前端一题一题调 `grade`（后端不批量批，符合"一次一题看进度"的约定）；没有参考答案或选项在原图里的题只能不计分；仿真卷只在同一科目里抽题（不跨科拼卷）；没有考试时长中途修改、没有作废题重算（`retired` 在组卷时就排除了）；试卷历史只存后端，本机前端还没接。
+- 已知不足：整场考试要前端一题一题调 `grade`（后端不批量批，符合"一次一题看进度"的约定）；没有参考答案或选项在原图里的题只能不计分；仿真卷只在同一科目里抽题（不跨科拼卷）；没有考试时长中途修改、没有作废题重算（`retired` 在组卷时就排除了）；打印的答案卷只覆盖成绩页给出的失分题（接口不返回整卷答案，整卷答案用 Word 导出）。
 
-## 真题题库前端（阶段四 4b）
+## 真题题库前端（阶段四 4b / 4c / 4d）
 
-- 入口：侧栏底部「真题」（`corner` 在「我的学习」「笔记本」旁边，`/capabilities.bank` 为真才显示），右侧 `Drawer` 宽 `min(560px, 100vw)`，三个页签：练习 / 试卷 / 规律。代码在 `components/BankPanel.tsx`（面板与筛选）、`BankQuestion.tsx`（一页真题的作答）、`BankStatsView.tsx`（规律）、`BankParts.tsx`（题干、选项、材料、题图等零件）、`BankCard.tsx`（聊天里的真题卡），接口封装在 `lib/bank.ts`、`lib/bankStats.ts`，图片缓存在 `lib/bankAssets.ts` + `hooks/useBankAssets.ts`，样式在 `src/styles/bank.css`。
+- 入口：侧栏底部「真题」（`corner` 在「我的学习」「笔记本」旁边，`/capabilities.bank` 为真才显示），右侧 `Drawer` 宽 `min(560px, 100vw)`，四个页签：练习 / 试卷 / 模拟考 / 规律。代码在 `components/BankPanel.tsx`（面板与筛选）、`BankQuestion.tsx`（一页真题的作答）、`BankExamPanel.tsx`（模拟考的新建与历史）、`components/exam/`（考场、成绩、批改、打印）、`BankStatsView.tsx`（规律）、`BankParts.tsx`（题干、选项、材料、题图等零件）、`BankCard.tsx`（聊天里的真题卡），接口封装在 `lib/bank.ts`、`lib/bankStats.ts`、`lib/bankExam.ts`、`lib/bankGrade.ts`，图片缓存在 `lib/bankAssets.ts` + `hooks/useBankAssets.ts`，样式在 `src/styles/bank.css`、`src/styles/bank-exam.css`。
 - 练习页签：科目（Segmented）+ 年份 / 题型 / 考点下拉（年份取 `/bank/papers`，考点取 `/bank/stats?by=tag` 的前 30 个，换科目时清空）。「随机一题」先发 `limit=1&offset=0` 拿总数再随机 offset（`drawQuestion`），抽过的题按顺序留在 `walk` 里，左右方向键往回翻；Enter 提交（焦点在输入框时不抢）。试卷页签列出全部试卷（`/bank/papers` 不带科目），点年份取整卷，`pagesOf` 把卷子拆成一页一题（完形 / 阅读 / Part B 整节一页），底部题号条 `position: sticky`，做过的打勾。练习和试卷两页签的作答结果存在面板的 `results` 里（按题目 id），所以切页签回来还看得见；两页签同时挂载，`QuestionPage` 的 `active` 为假时不绑方向键，免得一次翻两处。
 - 成组作答：完形（20 空）和 Part B（41–45）的材料里 `{{n}}` 用 `markBlanks` 渲染成【n】，小题排成「第 n 空 + 选项」的紧凑一行；Part B 的 A–G 选项在页首列一次，每行只点字母。一次提交按题逐个 `POST /bank/attempts`，每道题各有一个 `attempt_id`（`newAttemptId`），提交后显示对错、整组得分和参考解析。
-- 选择与文本题：单选点一下就交，政治多选勾选后点「提交这一组」；文本题（数学填空/解答、政治分析、英语翻译/作文）是 textarea + 提交，后端回 `correct: null`，页面标「文本题没有自动批改」，给出参考答案和解答。对错一律以服务端为准（答案不下发到列表和详情）。
+- 选择与文本题：单选点一下就交，政治多选勾选后点「提交这一组」；文本题（数学填空/解答、政治分析、英语翻译/作文）是 textarea + 提交，后端回 `correct: null`，页面标「文本题没有自动判分」，给出参考答案和解答，下面就是 AI 批改入口。对错一律以服务端为准（答案不下发到列表和详情）。
 - 答案只在服务端：`/bank/questions`、`/bank/papers/{id}`、`/bank/questions/{id}` 都不带 `answer`，只有作答返回；错题进错题本、答对答错进掌握度由后端按 `attempt_id` 幂等记账，前端不另造 id。
 - 题图：题干里 `/bank/assets/…` 的 Markdown 图片和 `images` 里的配图都要带访问令牌，`<img>` 带不了请求头，所以 `AssetCache` 用 `fetch` 取成 blob 地址（上限 50 张，引用计数，换出时 `revokeObjectURL`），`useBankMarkdown` 在渲染前把地址换掉，取不到时留一句「题图没能加载」。408 的选项在题图里的那种题（`A（选项见图）` 占位）照常按 A/B/C/D 作答。
 - 聊天里的真题卡：模型调 `ask_bank_question`（入参 `{question_id, concept?}`）时，`messages.ts` 把它当成独立 `card` 块（不进思维链），`BankCard` 按 id 取题、作答后 `addToolOutput({choice, elapsed_ms})`（多选是下标数组）或 `{skipped: true}`，`resumeTrigger` 认它、没答就发新消息算跳过（`ASKING_TOOLS`）。作答的 `attempt_id` 就是 `toolCallId`（服务端按它幂等），重开历史会话时卡片会拿同一个 id 再问一次后端，把答案和解析取回来显示。`elapsed_ms` 只在这条会话里亲眼看到卡片变成可答时才算。
 - 规律页：顶部写样本口径（`sample` 由后端给，没有就用覆盖年份数和总题数兜底），少于 2 套卷提示「样本不足，只作描述」；年份覆盖和题型分值用横条，考点 × 年份是 CSS grid 热力图（对前 20 个高频考点各取一页题按年计数），选择题答案分布只写题数和占比。措辞只描述历史分布，不写「选 C 更容易对」。
 - 起手按钮：「刷一道真题」（`BANK_PROMPT`）排在复习、制定计划、考我一道题之后，最多三个，没有题库时不出现。
-- 已知未做：模拟考试（4d）、主观题批改（4c）；学习计划和「按掌握度挑真题」要等 4b 的 AI 工具。
+- 已知未做：学习计划和「按掌握度挑真题」要等 4b 的 AI 工具；模拟考还没有首页起手按钮。
+
+## 主观题批改界面（阶段四 4c 前端）
+
+- `components/exam/BankGrade.tsx` 挂在每道文本题下方（练习、试卷两页签都有）：文字取输入框里的作答，也可以选一张答案图片（`lib/images.ts` 的 `prepareImage` 压到长边 1600、JPEG）。「AI 批改」调 `POST /bank/grade`，`attempt_id` 用 `newAttemptId()` 且在重试时沿用同一份（服务端幂等），`viewed_answer` 由父组件给：已经点过「提交」看过参考答案就是 `true`，界面标注「已看参考答案，不计入掌握度」。批改可能等几十秒，有「取消」按钮（AbortController）；最长 45 秒由后端超时。
+- 结果在 `components/exam/GradeReport.tsx`：总分 / 满分、得分率、采分点表（每条得分 / 满分 + 命中 / 部分命中 / 未命中 + 评语）、第一处错误（错因标签：概念 / 方法 / 计算 / 审题）、批改总结、参考答案与解答。答案图片用 `useBankAsset` 取成 blob 显示，`comments` 里坐标齐全的批注按 0–1 归一化框叠加成半透明框，点框展开这句话；缺坐标的批注在下面按条列出来。
+- 「再试一次」清掉结果和图片、换一个 `attempt_id`，并通过 `onReset` 让父组件把参考答案收掉、回到可作答状态；「问问 AI」把题干、我的作答、每条采分点的判定和错因拼成 `gradeDiscussionPrompt` 预填进新会话（不自动发送）。
+- 批改接口的分数由服务端按命中程度换算（`hit` 满分、`partial` 一半、`miss` 0），前端只显示，不自己算分；`correct` 只用来给「这次过了 / 还没过」。
+
+## 模拟考试界面（阶段四 4d 前端）
+
+- 入口：真题面板第四个页签「模拟考」（`BankExamPanel.tsx`）。上半是新建：科目 Segmented + 整卷真题（该科年份下拉，`paperOptions` 按年新的在前）/ 仿真卷（只显示组卷口径与 180 分钟，不选卷）；「开始考试」调 `POST /bank/exams`，成功后立即进考场。下半是历史（`GET /bank/exams`）：状态标签（未交卷 / 待批改 / 已批改）、分数、日期，「继续考 / 看成绩」打开同一场考试，删除带确认。
+- 考场 `components/exam/ExamRoom.tsx` 是全屏浮层（`position: fixed`，按 `--vv-top` / `--vv-height` / `--safe-*` 摆放，z-index 1100，`role="dialog"`）：顶部标题、已答数、保存状态、倒计时（`hooks/useExamCountdown`，只在窗口可见时递减，最后 5 分钟变红）、交卷、退出；题号条按题列出（当前 / 已答 / 已标记），点题号跳转，「上一题 / 下一题」和左右方向键都能翻（焦点在输入框时不抢）。每道题一页，材料属于它所在的大题（完形正文的 `{{n}}` 渲染成空位），主观题是 textarea + 可选答案图片，全程不显示对错和答案。
+- 作答即保存：选择题点选、文本输入都先写本地状态再按 800 毫秒防抖 `PUT /bank/exams/{id}/answers`；切题、交卷前强制 flush，flush 失败会把待存项放回队列并提示。`elapsed_ms` 按每题实际停留时间累计。刷新或断线后重新打开这场考试，从 `GET /bank/exams/{id}` 恢复作答和剩余时间；窗口切回前台时用服务端的 `remaining_seconds` 校准（交卷是否超时以服务端 `started_at` 为准）。
+- 交卷：确认弹窗写未答题数，`POST .../submit` 先判选择题，然后对 `pending` 里的主观题逐题调 `POST .../grade`，浮层上显示「第 n / N 题」和进度条；中途失败也进成绩页，并提示「可以稍后在成绩页继续批改」。
+- 成绩页 `components/exam/ExamResult.tsx`：总分 / 得分率、选择与主观分、总用时与平均每题、分题型和分考点横条、每题用时横条、与近十年真题同考点的题数 / 占比 / 丢分对照表、失分题列表（题干、题图、你的作答、正确答案、解析、解答）、未批完时的「继续批改」、无参考答案的选择题提示。操作：打印试卷 / 打印答案与解析、导出 Word（`?answers=1` 可带答案）、再考一次（同卷种、同科目、原 paper_id 新组一场）、删除、返回。
+- 打印 `components/exam/ExamPrint.tsx`：用 `createPortal` 生成 `.exam-print`（屏幕上 `display: none`），`@media print` 里只留它、隐藏应用外壳；内容是试卷（大题、材料、题干、选项、题图，用现有 `Markdown` 渲染公式）、答题卡（题号 + 我的作答）、交卷后可选「答案与解析」。挂载后等 800 毫秒（公式、图片渲染）再 `window.print()`，工具条另有「打印 / 关闭」，关闭走 `afterprint` 或按钮。**答案卷只有成绩页给出的失分题**：接口不返回整卷答案，要整卷答案用导出 Word（`?answers=1`）。
+- 个人资料「复查回看 → 试卷历史」（`components/profile/ExamHistory.tsx`）直接读 `GET /bank/exams`，点一条就打开同一个 `ExamSession`（未交卷进考场、已交卷进成绩页）；后端没有题库时只给一句说明。
+- 错题本兼容主观题（`lib/mistakes.ts`、`components/MistakeReview.tsx`）：批改产生的错题 `options` 为空、`answer` / `choice` 是 `{"text": …}`，卡片按「题干 / 我的答案 / 参考答案」三块 Markdown 显示，不显示「再做一遍」；「再批一次」先用 `findQuestionId` 按题干前 30 字在 `/bank/questions?q=` 里找回题目，再通过 `App` 的 `bankTarget` 打开真题抽屉、预填学生答案，批改页里点「AI 批改」即可。
 ## 前端渲染约定
 
 - 回答的 Markdown 一律用 `markstream-react` 渲染，不要换回 `react-markdown` 一类方案。封装在 `components/Markdown.tsx`。

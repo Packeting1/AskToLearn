@@ -1,9 +1,15 @@
-import { ArrowLeftOutlined, ExpandOutlined, MenuOutlined } from "@ant-design/icons";
+import {
+  ArrowLeftOutlined,
+  ExpandOutlined,
+  HighlightOutlined,
+  MenuOutlined,
+} from "@ant-design/icons";
 import { App as AntApp, Badge, Button, ConfigProvider, Drawer, Grid, theme } from "antd";
 import type { UIMessage } from "ai";
 import { useCallback, useEffect, useRef, useState } from "react";
 import "./App.css";
 
+import { BoardPanel } from "./components/BoardPanel";
 import { ConversationPanel } from "./components/ConversationPanel";
 import { ChatView } from "./components/ChatView";
 import { SettingsModal } from "./components/SettingsModal";
@@ -17,6 +23,8 @@ import {
   hasSavedConfig,
   updateConfig,
 } from "./lib/backend";
+import { type Stroke, boardAnchorId, boardImage } from "./lib/board";
+import { type BoardStore, openBoardStore } from "./lib/boardStore";
 import { type ConversationSummary, newConversationId } from "./lib/history";
 import { openLinksExternally } from "./lib/links";
 import { type Preferences, getPreferences, updatePreferences } from "./lib/prefs";
@@ -75,12 +83,27 @@ function Workspace({
     messages: UIMessage[];
     contextCount: number;
     quote?: string;
+    /** 从画板框选开出来的子会话：先放进输入框的图片。 */
+    files?: File[];
     /** 挂回主会话要用的信息：第一次提问时才会真的建记录。 */
     parentId: string;
     messageId: string;
   }>();
   /** 子会话放大到主区域显示。 */
   const [childExpanded, setChildExpanded] = useState(false);
+  /** 画板（侧滑手写板）是否展开，笔迹按会话分开存。 */
+  const [boardOpen, setBoardOpen] = useState(false);
+  // 记着笔迹属于哪个会话：换会话后、新笔迹还没读回来之前，不能拿旧会话的笔迹去画、去存。
+  const [boardState, setBoardState] = useState<{ id: string; strokes: Stroke[] }>(() => ({
+    id: session.id,
+    strokes: [],
+  }));
+  const boardStrokes = boardState.id === session.id ? boardState.strokes : [];
+  const boardStoreRef = useRef<Promise<BoardStore> | null>(null);
+  const boardStore = useCallback(() => {
+    boardStoreRef.current ??= openBoardStore();
+    return boardStoreRef.current;
+  }, []);
 
   const online = useBackendOnline(config);
   const capabilities = useCapabilities(config, online);
@@ -111,6 +134,28 @@ function Workspace({
       active = false;
     };
   }, [loadChildren, session.id]);
+
+  // 一个会话一块画板，换会话就换成那一块。
+  useEffect(() => {
+    let active = true;
+    const id = session.id;
+    void boardStore()
+      .then((store) => store.load(id))
+      .then((strokes) => {
+        if (active) setBoardState({ id, strokes });
+      });
+    return () => {
+      active = false;
+    };
+  }, [boardStore, session.id]);
+
+  const updateBoard = useCallback(
+    (strokes: Stroke[]) => {
+      setBoardState({ id: session.id, strokes });
+      void boardStore().then((store) => store.save(session.id, strokes));
+    },
+    [boardStore, session.id],
+  );
 
   /** 打开一个已经存在的子会话（BTW）。 */
   async function openChild(id: string) {
@@ -171,17 +216,48 @@ function Workspace({
     [persistChild, refreshChildren, session.id],
   );
 
+  /** 画板里框选的那块开子会话：图片先进输入框，提问之后才建记录。 */
+  function askFromBoard(file: File) {
+    setBoardOpen(false);
+    setChildExpanded(false);
+    setActiveChild({
+      id: newConversationId(),
+      messages: session.messages,
+      contextCount: session.messages.length,
+      parentId: session.id,
+      messageId: boardAnchorId(session.id),
+      files: [file],
+    });
+  }
+
+  /** 清空画板：笔迹删掉，用这块画板开的子会话也一起删。 */
+  const clearBoard = useCallback(async () => {
+    setBoardState({ id: session.id, strokes: [] });
+    await (await boardStore()).clear(session.id);
+    const anchorId = boardAnchorId(session.id);
+    const opened = (await refreshChildren(session.id)).filter(
+      (item) => item.anchor?.messageId === anchorId,
+    );
+    await Promise.all(opened.map((item) => history.remove(item.id)));
+    setChildSessions(await refreshChildren(session.id));
+    setActiveChild((current) =>
+      current && opened.some((item) => item.id === current.id) ? undefined : current,
+    );
+  }, [boardStore, history, refreshChildren, session.id]);
+
   function startNew() {
     setSession({ id: newConversationId(), messages: [] });
     setDrawerOpen(false);
     setActiveChild(undefined);
     setChildExpanded(false);
+    setBoardOpen(false);
   }
 
   async function openConversation(id: string) {
     setDrawerOpen(false);
     setActiveChild(undefined);
     setChildExpanded(false);
+    setBoardOpen(false);
     if (id === session.id) return;
     const stored = await history.load(id);
     if (stored) setSession({ id: stored.id, messages: stored.messages });
@@ -190,6 +266,7 @@ function Workspace({
   async function deleteConversation(id: string) {
     deleted.current.add(id);
     await history.remove(id);
+    void (await boardStore()).clear(id);
     setActiveChild(undefined);
     setChildExpanded(false);
     if (id === session.id) startNew();
@@ -198,6 +275,7 @@ function Workspace({
   async function clearHistory() {
     deleted.current.add(session.id);
     await history.clear();
+    void (await boardStore()).clearAll();
     startNew();
   }
 
@@ -221,6 +299,10 @@ function Workspace({
 
   const status = online === undefined ? "检查连接…" : online ? "已连接" : "无法连接";
   const badge = online === undefined ? "processing" : online ? "success" : "error";
+  // 画板开出来的子会话没有对应消息，气泡不会出现在正文里，改在画板底部列出来。
+  const boardSessions = childSessions.filter(
+    (item) => item.anchor?.messageId === boardAnchorId(session.id),
+  );
 
   // 子会话在抽屉和主区域之间切换时会重新挂载，所以初始消息取手里最新的那份。
   const childView = activeChild ? (
@@ -240,6 +322,7 @@ function Workspace({
         onPreferences(updatePreferences({ ...preferences, thinking: level }))
       }
       showSuggestions={false}
+      initialFiles={activeChild.files}
       onPersist={persistChildMessages}
     />
   ) : null;
@@ -261,7 +344,8 @@ function Workspace({
         </Drawer>
       )}
 
-      <main className="main">
+      {/* 画板浮在右边，宽屏时给主区域留出位置，免得盖住输入框。 */}
+      <main className="main" style={{ paddingRight: boardOpen && wide ? 392 : 0 }}>
         <header className="topbar">
           {!wide && (
             <Button
@@ -272,6 +356,15 @@ function Workspace({
             />
           )}
           <span className="topbar-title">{title}</span>
+          <Button
+            type="text"
+            icon={<HighlightOutlined />}
+            aria-label="画板"
+            aria-pressed={boardOpen}
+            onClick={() => setBoardOpen((open) => !open)}
+          >
+            画板
+          </Button>
           <Badge status={badge} text={status} className="topbar-status" />
         </header>
 
@@ -291,9 +384,22 @@ function Workspace({
           childSessions={childSessions}
           onOpenChild={(id) => void openChild(id)}
           onQuoteChild={(quote, messageId) => quoteInChild(quote, messageId)}
+          onQuoteBoard={() => boardImage(boardStrokes, { width: 840 })}
           onPersist={persist}
         />
       </main>
+
+      {boardOpen && (
+        <BoardPanel
+          strokes={boardStrokes}
+          sessions={boardSessions}
+          onOpenChild={(id) => void openChild(id)}
+          onStrokes={updateBoard}
+          onClear={() => void clearBoard()}
+          onAskBoard={askFromBoard}
+          onClose={() => setBoardOpen(false)}
+        />
+      )}
 
       {/* 放大时抽屉铺满整个窗口，看起来就是主会话页面；会话本身不重挂载，流式输出不会中断。 */}
       <Drawer

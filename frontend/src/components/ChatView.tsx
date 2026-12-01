@@ -70,6 +70,10 @@ interface ChatViewProps {
   onQuoteChild?: (quote: string, messageId: string) => void;
   /** 空会话时是否显示欢迎和三个建议问题；子会话里不显示。 */
   showSuggestions?: boolean;
+  /** 把画板发给模型；主会话才传。 */
+  onQuoteBoard?: () => Promise<File | undefined>;
+  /** 打开时先放进输入框的图片（画板里框选出来的那块）。 */
+  initialFiles?: File[];
   onPersist: (id: string, messages: UIMessage[]) => void;
 }
 
@@ -89,6 +93,8 @@ export function ChatView({
   onOpenChild = () => {},
   onQuoteChild,
   showSuggestions = true,
+  onQuoteBoard,
+  initialFiles,
   onPersist,
 }: ChatViewProps) {
   // 每次换会话都重新挂载（key 是会话 id），所以 id 和初始消息只在挂载时读取一次；
@@ -335,6 +341,8 @@ export function ChatView({
             onSend={send}
             onStop={() => void stop()}
             onVoiceStart={interruptSpeech}
+            onQuoteBoard={onQuoteBoard}
+            initialFiles={initialFiles}
           />
         </div>
       </div>

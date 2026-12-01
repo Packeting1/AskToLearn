@@ -6,8 +6,8 @@
 
 - 路线：先做 **Windows 桌面端**，之后做 **iPad 端**。iPad 端在桌面端稳定前不开始，但设计上必须为它留好接口（见"iPad 约束"）。
 - 已完成：后端和前端脚手架；文字提问 → 流式回答（含 markstream-react 的 Markdown、代码块和 LaTeX 公式渲染）的完整链路；后端访问令牌；前端可配置后端地址；图片提问（选择 / 粘贴，客户端压缩）；语音输入（录音 → 后端 `/stt` → 填入输入框）；回答朗读（边生成边分句合成，`/tts` 流式返回 WAV 分块）；联网搜索和网页抓取（配置页里开关，回答下面显示来源）；输入框里按条调整思考强度（`/chat` 请求体带 `thinking`，只有 deepseek 方言支持）；`/capabilities` 让前端只显示后端已配置的功能；后端配置页 `/admin`（在浏览器里改配置、测试连通性，保存即热更新）。
-- 已完成（界面）：用 antd 6 + `@ant-design/x` 2 重做前端——会话侧栏与历史会话（存本机 IndexedDB，设置和新对话入口都在侧栏里）、设置页左侧分类导航、思考过程可展开查看（设置里可关）、回答按模型输出的顺序分块（思考 / 工具链 / 来源 / 正文，来源带站点图标）、工具调用用 `ThoughtChain` 展示、选中文字的操作条（复制 / 朗读 / 引用 / 子引用）、子引用（BTW：先开草稿，提问后才在正文里以小气泡挂回去，可放大铺满窗口再返回主会话）、代码块高亮、Mermaid 图表、浅色/深色（默认跟随系统）；朗读边生成边读，公式转成中文念，播放速度可调（变速不变调）。
-- 未完成：SQLite 存储、Harness 的 Memory 与 Compaction、sidecar 打包（目前桌面端需要手动先启动后端）、令牌的安全存储（目前存在前端 localStorage）。
+- 已完成（界面）：用 antd 6 + `@ant-design/x` 2 重做前端——会话侧栏与历史会话（存本机 IndexedDB，设置和新对话入口都在侧栏里）、设置页左侧分类导航、思考过程可展开查看（设置里可关）、回答按模型输出的顺序分块（思考 / 工具链 / 来源 / 正文，来源带站点图标）、工具调用用 `ThoughtChain` 展示、选中文字的操作条（复制 / 朗读 / 引用 / 子引用）、子引用（BTW：先开草稿，提问后才在正文里以小气泡挂回去，可放大铺满窗口再返回主会话）、画板（侧滑手写板，笔迹按会话存本机；输入框「画板」把整块发给模型，框选一块可以单独开子会话）、代码块高亮、Mermaid 图表、浅色/深色（默认跟随系统）；朗读边生成边读，公式转成中文念，播放速度可调（变速不变调）。
+- 未完成：SQLite 存储、Harness 的 Memory 与 Compaction、sidecar 打包（目前桌面端需要手动先启动后端）、令牌的安全存储（目前存在前端 localStorage）、软件内打开 Word / PDF / 图片文件并开会话。
 - 已决定：LLM 用 OpenCode Go（用户订阅）上的 DeepSeek V4.1 Flash，**思考不关闭**；厂商和模型只在后端配置；iPad 端只填后端地址；STT / TTS 用远程部署的 OpenAI 兼容服务（mlx-audio，地址在部署时用环境变量或配置页填，形如 `http://<语音服务器>:<端口>/v1`）：STT 是 `mlx-community/Qwen3-ASR-1.7B-8bit`，TTS 是 `mlx-community/fish-audio-drama-3-4bit`（用参考音频克隆音色）。
 - 默认模型是离线的 `test`：返回固定文本，用来调试界面。连接真实模型和语音服务在配置页 `/admin` 里填，或见 `backend/.env.example`。STT / TTS 已写入 `backend/data/config.json`，LLM 的 API Key 还没填。
 - **语音服务器**：开发机（开着 Mihomo TUN + fake-ip）连不上它，但部署好的后端连得上。2026-12-01 对已部署的后端实测：TTS（带声音克隆参数）返回 44.1 kHz 单声道 WAV，把这段 WAV 回灌 STT 得到原句，往返一致。开发机上要测语音，连已部署的后端，或用假服务。
@@ -73,12 +73,12 @@ AskToLearn/
    ├─ src/
    │  ├─ App.tsx         # 外壳：主题与深色模式、侧栏/抽屉、设置、会话切换
    │  ├─ components/     # ChatView（单个会话：useChat、朗读、自动保存）、MessageList（Bubble / Welcome / Prompts / Sources / ThoughtChain）、Thinking（思考过程）、
-   │  │                  # Composer（Sender：引用、图片、录音）、ConversationPanel（会话列表）、SettingsModal、Markdown
+   │  │                  # Composer（Sender：引用、图片、录音、画板）、ConversationPanel（会话列表）、BoardPanel（侧滑手写画板）、SettingsModal、Markdown
    │  ├─ hooks/          # useCapabilities、useSpeaker、useHistory、useSelectionQuote、useDarkMode（含 DarkModeContext）
    │  └─ lib/            # backend.ts（地址、令牌、请求封装）、chat.ts（useChat 的 transport）、api.ts（/stt /tts /capabilities）、
    │                     # images.ts（压缩）、recorder.ts 与 wav.ts（录音 → 16 kHz WAV；流式解码 TTS 的 WAV 分块）、
    │                     # speechStream.ts / speech.ts / mathSpeech.ts（朗读分句、清洗、公式转中文）、player.ts 与 stretch.ts（WebAudio 排队播放、变速不变调）、
-   │                     # messages.ts（按输出顺序把消息拆成 思考 / 工具 / 来源 / 正文 几块、取文字/图片）、paragraphs.ts（按段落切分，把子引用气泡挂到被引用的那一段末尾）、history.ts（IndexedDB 历史与子会话）、prefs.ts（偏好）、quote.ts（引用拼接）、selection.ts（选中文字 → 引用）、links.ts（桌面端外链走系统浏览器）
+   │                     # messages.ts（按输出顺序把消息拆成 思考 / 工具 / 来源 / 正文 几块、取文字/图片）、paragraphs.ts（按段落切分，把子引用气泡挂到被引用的那一段末尾）、history.ts（IndexedDB 历史与子会话）、prefs.ts（偏好）、quote.ts（引用拼接）、selection.ts（选中文字 → 引用）、links.ts（桌面端外链走系统浏览器）、board.ts 与 boardStore.ts（画板笔迹的几何计算与 IndexedDB 存储）
    └─ src-tauri/         # Rust 壳（sidecar 配置：计划）
 ```
 
@@ -196,6 +196,8 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 引用提问与子引用：在消息区选中文字后浮出操作条（`hooks/useSelectionQuote.ts` + `lib/selection.ts`，位置跟着选区走）：复制、朗读（走同一个播放器）、引用（填进输入框，作为这一条提问的引用块）、子引用（新开一个 BTW 子会话）。摘录时把 KaTeX 的排版结果换回 TeX 原文（读 `annotation[encoding="application/x-tex"]`，行内 `$...$`、独立 `$$...$$`），段落之间空一行、列表写成 `- `、表格用制表符。引用以 `> ...` 引用块 + 空行 + 问题拼成一条提问（`lib/quote.ts`），用户消息气泡再把两者拆开显示。
 - 子引用（BTW）：点子引用只是开一份草稿——把主会话**到这一刻为止**的全部消息当上下文（`contextCount` 记下条数），所以之后主会话怎么聊都不会进子会话；第一次在子会话里提问、生成结束保存时才真正建记录（`hooks/useHistory.ts` 的 `saveChild(id, messages, meta)`），没提问关掉就不留下空会话、主会话里也不会冒气泡。子会话有自己的 id，后端派生的 OpenCode 会话头也跟着不一样。子会话不出现在侧栏（`list()` 跳过 `parentId` 非空的记录），删主会话时连子会话一起删。抽屉里只渲染 `contextCount` 之后的消息（`ChatView` 的 `visible`），前面的上下文只发给模型不显示，引用原文预填在输入框里，提问后清掉。抽屉不显示欢迎和三个建议问题（`MessageList` 的 `showSuggestions`），未提问时只留一句提示。抽屉右上角"放大"把子会话铺满窗口（正文仍按主会话宽度居中），标题换成"返回主会话"，点它关掉子会话回到主会话；放大只改抽屉宽度，会话本身不重挂载，流式输出不会被打断。子会话挂在 `anchor: { messageId, quote }` 上：`lib/paragraphs.ts` 的 `splitAtAnchors` 按空行切段（代码块里的空行不算），把气泡放在引用文字所在那一段的末尾，找不到引用文字时落到最后一段；气泡是 `顺便一提` + 问过的次数（`turns`，不含继承来的上下文）。
 - 输入框（`components/Composer.tsx`）图片还在压缩时不能发送（否则这张图会漏在这条消息外面）；申请麦克风权限期间再点录音不会再开一个录音，等授权时组件卸载的话录音立刻取消。输入框只用 `Sender` 的官方槽位，不自己画控件：引用放 `Sender.Header`；图片放另一个 `Sender.Header`，里面是 `Attachments`（`forceRender`，收起时文件选择框也要在）。`Attachments` 的 `beforeUpload` 里自己压缩图片并返回 `Upload.LIST_IGNORE`，列表状态由 `Composer` 持有（`items`、`onRemove`）；整批文件只在第一个文件那次回调里处理；左侧图片按钮靠 `Attachments` 的 ref `select()` 打开选择框。录音用 `allowSpeech` 的受控模式（`recording` 来自 `Composer` 的录音状态，点按钮时回调 `onRecordingChange`），发送按钮在自定义 `suffix` 里用 `components.SendButton` 的 `disabled` 控制（有文字、引用或图片才可点），所以不用再往输入框塞占位空格。`Sender.Header` 的标题栏自带关闭按钮，关闭引用或清空图片都走它的 `onOpenChange`。思考强度也放在 `Sender.Header` 里（左侧 `prefix` 的灯泡按钮负责打开，标题栏本身不可点），选项是默认 / 关闭 / 低 / 高 / 最高，只在 `/capabilities` 的 `thinking` 为真（`llm_provider=deepseek`）时出现；选中后写进偏好 `prefs.thinking`，发送时作为请求体的 `thinking` 带给后端，选"默认"就不带这个字段、用后端配置的值。
+- 画板（`components/BoardPanel.tsx`）：顶栏的「画板」按钮在右边浮出一块 iPadOS 备忘录那样的手写板（宽 380，宽屏时主区域让出 392 的右内边距，免得盖住输入框），里面有写字 / 橡皮 / 框选、撤销、清空。笔迹用归一化坐标（0~1）存在单独的 IndexedDB `asktolearn-board`（一个会话一块画板，`lib/boardStore.ts`），换窗口大小不会跑位；线条按 `BOARD_REFERENCE_WIDTH` 换算笔宽，笔宽不随面板变宽变细。正在画的那一笔同时放在 ref 里：一笔的 down/move/up 可能在同一个事件循环里处理完，那时读 state 还是旧值（合成事件测试里就踩到过）。画布纸张固定浅色（深色主题也一样），因为导出给模型的图要白纸黑字。
+- 画板怎么给模型看：输入框左侧的「画板」按钮把**整块画板**导出成 PNG（白底、840 宽），走 `prepareImage` 压成 JPEG 塞进图片列表，随这条提问一起发——没有别的读取通道，模型看到的就是这张图。框选一块后点「就用这块」：`lib/board.ts` 的 `boardImage` 按选区裁剪导出，然后开一个子会话草稿（`anchor.messageId` 用 `board:<主会话 id>`），图片预填在子会话输入框里（`ChatView` 的 `initialFiles` → `Composer` 的 `initialFiles`）。这种子会话在主会话正文里没有对应消息，所以不显示气泡，而是列在画板底部（`顺便一提 · N`）；清空画板时把它们一起删掉（`clearBoard`），删主会话或清空历史时也会删掉对应画板。
 - 助手消息按**模型输出的顺序**分块显示，不把思考、来源、工具都堆到消息末尾：`lib/messages.ts` 的 `answerBlocks` 把 `parts` 折成 `reasoning` / `tools` / `sources` / `text` 几块，`MessageList` 按顺序渲染。连着调用的工具合成一条 `ThoughtChain`（标题是工具的中文名，描述是搜索词或网址，点标题展开输入和结果）；连着返回的来源合成一块 `Sources`（默认折叠，点标题展开），每项前面是站点自己的 favicon（`faviconOf`：`<origin>/favicon.ico`，加载失败退回通用链接图标），同一个网址只留一条。思维链和来源之间要是又出现了思考，就会是"思考 → 来源 → 思考"两段，这正是模型真实的执行过程，别合并。关掉思考显示时只过滤 `reasoning` 块，工具和来源照旧。
 - 桌面端不要 WebView 自带的右键菜单（刷新、另存为那一套）：`App` 里把 `contextmenu` 的默认行为拦掉，但输入框 / textarea / contenteditable 里保留，否则连"粘贴"都没有。别在组件里另外再加一份监听。
 - 回答里的链接和"参考了 N 个网页"的来源都是普通 `<a target="_blank">`。桌面窗口（Tauri）不处理它，`App` 里的 `openLinksExternally()`（`lib/links.ts`）统一拦下 http(s) 链接，用 `@tauri-apps/plugin-opener` 交给系统浏览器；浏览器里不拦。Rust 端要注册 `tauri-plugin-opener`，权限在 `capabilities/default.json` 的 `opener:default`。

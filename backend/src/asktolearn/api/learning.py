@@ -1,11 +1,12 @@
-"""学习接口：知识点掌握度、错题本和学生画像。
+"""学习接口：知识点掌握度、错题本、作答记录、学习分析和学生画像。
 
 和 `/memory` 一样走访问令牌，记忆没开启时返回 501；路由是同步函数，SQLite 等锁不堵事件循环。
 """
 
+from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from asktolearn.api.auth import require_access_token
@@ -13,17 +14,22 @@ from asktolearn.api.deps import get_services
 from asktolearn.runtime import Services
 from asktolearn.services.learning import (
     PROFILE_KEYS,
+    AnswerRecord,
     Concept,
+    Insights,
     LearningStats,
     LearningStore,
     Mistake,
     ProfileItem,
+    local_offset_minutes,
 )
 
 router = APIRouter(prefix="/learning", dependencies=[Depends(require_access_token)])
 
 LIST_LIMIT = 20
 MISTAKE_LIMIT = 200
+ANSWER_LIMIT = 50
+MAX_TIMEZONE_MINUTES = 14 * 60
 
 
 class LearningView(BaseModel):
@@ -34,6 +40,11 @@ class LearningView(BaseModel):
     stats: LearningStats
     profile: list[ProfileItem]
     exam_days_left: int | None
+
+
+class AnswersView(BaseModel):
+    items: list[AnswerRecord]
+    total: int
 
 
 class ProfilePayload(BaseModel):
@@ -76,6 +87,37 @@ def get_learning(learning: Annotated[LearningStore, Depends(_get_learning)]) -> 
         profile=learning.profile(),
         exam_days_left=learning.days_left(),
     )
+
+
+@router.get("/answers")
+def get_answers(
+    learning: Annotated[LearningStore, Depends(_get_learning)],
+    concept: str | None = None,
+    correct: bool | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = ANSWER_LIMIT,
+    before: str | None = None,
+) -> AnswersView:
+    """作答记录，新的在前。`before` 是上一页最早一条的时间，用来往下翻。"""
+    moment = None
+    if before is not None:
+        try:
+            moment = datetime.fromisoformat(before)
+        except ValueError as error:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "before 不是 ISO 时间"
+            ) from error
+    items, total = learning.answers(concept=concept, correct=correct, limit=limit, before=moment)
+    return AnswersView(items=items, total=total)
+
+
+@router.get("/insights")
+def get_insights(
+    learning: Annotated[LearningStore, Depends(_get_learning)],
+    tz: Annotated[int | None, Query(ge=-MAX_TIMEZONE_MINUTES, le=MAX_TIMEZONE_MINUTES)] = None,
+) -> Insights:
+    """`tz` 是学生时区相对 UTC 的偏移（分钟，东为正）；缺省按服务器本地时区分天。"""
+    offset = local_offset_minutes() if tz is None else tz
+    return learning.insights(offset)
 
 
 @router.delete("/concepts/{name:path}", status_code=status.HTTP_204_NO_CONTENT)

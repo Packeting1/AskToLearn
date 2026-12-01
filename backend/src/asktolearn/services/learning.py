@@ -16,6 +16,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from asktolearn.services import fsrs
 from asktolearn.services.database import Database
@@ -26,6 +27,12 @@ MAX_CONCEPT_CHARS = 30
 MAX_PROFILE_CHARS = 200
 MAX_QUIZ_RESULTS = 2000
 MAX_MISTAKES = 500
+
+# 学习分析的时间窗口和门槛。
+INSIGHT_DAYS = 30
+INSIGHT_MIN_ATTEMPTS = 2
+WEAKEST_LIMIT = 5
+SLOWEST_LIMIT = 3
 
 # 画像的固定键，顺序就是展示和追问的顺序。
 PROFILE_KEYS = {
@@ -51,12 +58,18 @@ CREATE TABLE IF NOT EXISTS concepts (
     difficulty REAL NOT NULL
 );
 -- 作答记录只用来保证幂等，也保留着被删掉的知识点的记录：删了的知识点不会因为历史重发而复活。
+-- 题目快照让 /learning/answers 能看到当时的题面；老库里的行这几列是空的。
 CREATE TABLE IF NOT EXISTS quiz_results (
     tool_call_id TEXT PRIMARY KEY,
     concept TEXT NOT NULL,
     correct INTEGER NOT NULL,
     elapsed_ms INTEGER,
-    at TEXT NOT NULL
+    at TEXT NOT NULL,
+    question TEXT,
+    options TEXT,
+    answer INTEGER,
+    choice INTEGER,
+    explanation TEXT
 );
 CREATE TABLE IF NOT EXISTS profile (
     key TEXT PRIMARY KEY,
@@ -112,6 +125,36 @@ _CONCEPT_COLUMNS = "name, display, attempts, correct, streak, last_at, due_at, s
 _MISTAKE_COLUMNS = (
     "tool_call_id, concept, question, options, answer, choice, explanation, at, resolved_at"
 )
+_QUIZ_SNAPSHOT_COLUMNS = "question, options, answer, choice, explanation"
+_ANSWER_COLUMNS = (
+    "r.tool_call_id, COALESCE(c.display, r.concept), r.correct, r.elapsed_ms, r.at,"
+    " r.question, r.options, r.answer, r.choice, r.explanation"
+)
+
+
+def _migrate_quiz_snapshots(connection: sqlite3.Connection) -> None:
+    """老库的 quiz_results 没有题目快照列，补上；这几列允许为空，老行照样读得出来。"""
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(quiz_results)")}
+        for name, kind in (
+            ("question", "TEXT"),
+            ("options", "TEXT"),
+            ("answer", "INTEGER"),
+            ("choice", "INTEGER"),
+            ("explanation", "TEXT"),
+        ):
+            if name not in columns:
+                connection.execute(f"ALTER TABLE quiz_results ADD COLUMN {name} {kind}")
+        connection.commit()
+    except sqlite3.Error:
+        connection.rollback()
+        raise
+
+
+def _migrate(connection: sqlite3.Connection) -> None:
+    _migrate_boxes(connection)
+    _migrate_quiz_snapshots(connection)
 
 
 @dataclass(frozen=True)
@@ -128,8 +171,11 @@ class Concept:
 
 
 @dataclass(frozen=True)
-class WrongAnswer:
-    """答错的那道题，`record_quiz` 会存进错题本。"""
+class QuizSnapshot:
+    """一道题的快照：题干、选项、正确答案、学生所选、解析。
+
+    每次作答都存一份（答错的还会同时进错题本），所以对话历史被删掉之后仍能回看当时做的是什么题。
+    """
 
     question: str
     options: list[str]
@@ -149,6 +195,57 @@ class Mistake:
     explanation: str
     at: str
     resolved_at: str | None
+
+
+@dataclass(frozen=True)
+class AnswerRecord:
+    """一条作答记录；老库没有快照，题目相关的几项是 None。"""
+
+    id: str  # 就是出题工具调用的 tool_call_id
+    concept: str
+    correct: bool
+    elapsed_ms: int | None
+    at: str
+    question: str | None
+    options: list[str] | None
+    answer: int | None
+    choice: int | None
+    explanation: str | None
+
+
+@dataclass(frozen=True)
+class DayActivity:
+    date: str  # 学生时区里的一天
+    attempts: int
+    correct: int
+
+
+@dataclass(frozen=True)
+class ConceptStat:
+    concept: str
+    attempts: int
+    correct: int
+
+
+@dataclass(frozen=True)
+class SlowConcept:
+    concept: str
+    attempts: int
+    avg_elapsed_ms: int
+
+
+@dataclass(frozen=True)
+class Insights:
+    days: list[DayActivity]
+    active_days: int
+    streak_days: int
+    attempts_30d: int
+    correct_30d: int
+    avg_elapsed_ms: int | None
+    weakest: list[ConceptStat]
+    slowest: list[SlowConcept]
+    mistakes_open: int
+    mistakes_total: int
 
 
 @dataclass(frozen=True)
@@ -175,9 +272,22 @@ def _iso(moment: datetime) -> str:
     return moment.astimezone(UTC).isoformat(timespec="seconds")
 
 
+def local_offset_minutes(now: datetime | None = None) -> int:
+    """服务器本地时区相对 UTC 的偏移（分钟，东为正）。客户端没给 `tz` 时用它。"""
+    offset = (now or datetime.now()).astimezone().utcoffset()
+    return 0 if offset is None else round(offset.total_seconds() / 60)
+
+
 def _mistake(row: tuple[str, str, str, str, int, int, str, str, str | None]) -> Mistake:
     options = json.loads(row[3])
     return Mistake(*row[:3], options, *row[4:])
+
+
+def _answer(row: tuple[Any, ...]) -> AnswerRecord:
+    options = json.loads(row[6]) if row[6] is not None else None
+    return AnswerRecord(
+        row[0], row[1], bool(row[2]), row[3], row[4], row[5], options, row[7], row[8], row[9]
+    )
 
 
 def _rating(correct: bool, elapsed_ms: int | None) -> fsrs.Rating:
@@ -188,7 +298,7 @@ def _rating(correct: bool, elapsed_ms: int | None) -> fsrs.Rating:
 
 class LearningStore:
     def __init__(self, path: Path) -> None:
-        self._db = Database(path, _SCHEMA, _migrate_boxes)
+        self._db = Database(path, _SCHEMA, _migrate)
 
     # ---- 掌握度 ----
 
@@ -199,12 +309,12 @@ class LearningStore:
         correct: bool,
         elapsed_ms: int | None = None,
         at: datetime | None = None,
-        wrong: WrongAnswer | None = None,
+        snapshot: QuizSnapshot | None = None,
     ) -> bool:
         """记一次作答并更新知识点；这个 `tool_call_id` 已经记过就什么都不改，返回 False。
 
         整段历史每轮都会重发，所以幂等靠主键冲突，不靠先查后写。跳过的题不要调用这里。
-        答错并带着 `wrong` 时，同一个事务里把题目也记进错题本。
+        `snapshot` 对错都存；答错时同一个事务里把题目也记进错题本。
         """
         with contextlib.closing(self._db.connect()) as connection, connection:
             return self._record(
@@ -214,7 +324,8 @@ class LearningStore:
                 correct,
                 elapsed_ms,
                 at or datetime.now(UTC),
-                wrong,
+                snapshot,
+                mistake=snapshot is not None and not correct,
             )
 
     @staticmethod
@@ -225,7 +336,9 @@ class LearningStore:
         correct: bool,
         elapsed_ms: int | None,
         moment: datetime,
-        wrong: WrongAnswer | None,
+        snapshot: QuizSnapshot | None,
+        *,
+        mistake: bool = False,
     ) -> bool:
         display = " ".join(concept.split())
         name = normalize_concept(concept)
@@ -235,9 +348,27 @@ class LearningStore:
             raise ValueError(f"知识点名最多 {MAX_CONCEPT_CHARS} 个字")
         # 先写后读：INSERT 先拿到写锁，后面读到的概念行不会被别的线程改掉。
         inserted = connection.execute(
-            "INSERT INTO quiz_results (tool_call_id, concept, correct, elapsed_ms, at)"
-            " VALUES (?, ?, ?, ?, ?) ON CONFLICT (tool_call_id) DO NOTHING",
-            (tool_call_id, name, correct, elapsed_ms, _iso(moment)),
+            "INSERT INTO quiz_results (tool_call_id, concept, correct, elapsed_ms, at,"
+            f" {_QUIZ_SNAPSHOT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT (tool_call_id) DO NOTHING",
+            (
+                tool_call_id,
+                name,
+                correct,
+                elapsed_ms,
+                _iso(moment),
+                *(
+                    (
+                        snapshot.question,
+                        json.dumps(snapshot.options, ensure_ascii=False),
+                        snapshot.answer,
+                        snapshot.choice,
+                        snapshot.explanation,
+                    )
+                    if snapshot is not None
+                    else (None, None, None, None, None)
+                ),
+            ),
         ).rowcount
         if not inserted:
             return False
@@ -246,17 +377,17 @@ class LearningStore:
             " (SELECT rowid FROM quiz_results ORDER BY rowid DESC LIMIT ?)",
             (MAX_QUIZ_RESULTS,),
         )
-        if wrong is not None and not correct:
+        if mistake and snapshot is not None:
             connection.execute(
                 f"INSERT INTO mistakes ({_MISTAKE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)",
                 (
                     tool_call_id,
                     display,
-                    wrong.question,
-                    json.dumps(wrong.options, ensure_ascii=False),
-                    wrong.answer,
-                    wrong.choice,
-                    wrong.explanation,
+                    snapshot.question,
+                    json.dumps(snapshot.options, ensure_ascii=False),
+                    snapshot.answer,
+                    snapshot.choice,
+                    snapshot.explanation,
                     _iso(moment),
                 ),
             )
@@ -356,6 +487,119 @@ class LearningStore:
             ).fetchone()
         return LearningStats(*row)
 
+    # ---- 作答记录与学习分析 ----
+
+    def answers(
+        self,
+        *,
+        concept: str | None = None,
+        correct: bool | None = None,
+        limit: int = 50,
+        before: datetime | None = None,
+    ) -> tuple[list[AnswerRecord], int]:
+        """按时间新的在前翻一页作答记录，返回 (这一页, 符合筛选的总数)。
+
+        `total` 不算 `before`：它是一共做了多少道，翻页时不该越来越小。
+        """
+        filters: list[str] = []
+        params: list[object] = []
+        if concept is not None:
+            filters.append("r.concept = ?")
+            params.append(normalize_concept(concept))
+        if correct is not None:
+            filters.append("r.correct = ?")
+            params.append(correct)
+        where = f" WHERE {' AND '.join(filters)}" if filters else ""
+        page_filters = [*filters]
+        page_params = [*params]
+        if before is not None:
+            page_filters.append("r.at < ?")
+            page_params.append(_iso(before))
+        page_where = f" WHERE {' AND '.join(page_filters)}" if page_filters else ""
+        with contextlib.closing(self._db.connect()) as connection:
+            rows = connection.execute(
+                f"SELECT {_ANSWER_COLUMNS} FROM quiz_results r"
+                " LEFT JOIN concepts c ON c.name = r.concept"
+                f"{page_where} ORDER BY r.at DESC, r.rowid DESC LIMIT ?",
+                (*page_params, limit),
+            ).fetchall()
+            (total,) = connection.execute(
+                f"SELECT COUNT(*) FROM quiz_results r{where}", tuple(params)
+            ).fetchone()
+        return [_answer(row) for row in rows], total
+
+    def insights(self, tz_minutes: int = 0, now: datetime | None = None) -> Insights:
+        """最近 `INSIGHT_DAYS` 天的做题情况，按学生时区的日期分天。
+
+        `tz_minutes` 是相对 UTC 的偏移（东为正）：`at` 存的是 UTC，跨天只有按学生那边的日期算才对。
+        薄弱和慢的统计用全部历史，不只是这 30 天。
+        """
+        moment = (now or datetime.now(UTC)).astimezone(UTC)
+        today = (moment + timedelta(minutes=tz_minutes)).date()
+        first = today - timedelta(days=INSIGHT_DAYS - 1)
+        shift = f"{tz_minutes:+d} minutes"
+        with contextlib.closing(self._db.connect()) as connection:
+            daily = {
+                day: (attempts, correct)
+                for day, attempts, correct in connection.execute(
+                    "SELECT date(at, ?) AS day, COUNT(*), SUM(correct) FROM quiz_results"
+                    " WHERE date(at, ?) >= ? GROUP BY day",
+                    (shift, shift, first.isoformat()),
+                )
+            }
+            (avg_elapsed,) = connection.execute(
+                "SELECT AVG(elapsed_ms) FROM quiz_results"
+                " WHERE elapsed_ms IS NOT NULL AND date(at, ?) >= ?",
+                (shift, first.isoformat()),
+            ).fetchone()
+            weakest = connection.execute(
+                "SELECT COALESCE(c.display, r.concept), COUNT(*), SUM(r.correct)"
+                " FROM quiz_results r LEFT JOIN concepts c ON c.name = r.concept"
+                " GROUP BY r.concept HAVING COUNT(*) >= ?"
+                " ORDER BY SUM(r.correct) * 1.0 / COUNT(*), COUNT(*) DESC, r.concept LIMIT ?",
+                (INSIGHT_MIN_ATTEMPTS, WEAKEST_LIMIT),
+            ).fetchall()
+            slowest = connection.execute(
+                "SELECT COALESCE(c.display, r.concept), COUNT(*), AVG(r.elapsed_ms)"
+                " FROM quiz_results r LEFT JOIN concepts c ON c.name = r.concept"
+                " WHERE r.elapsed_ms IS NOT NULL GROUP BY r.concept HAVING COUNT(*) >= ?"
+                " ORDER BY AVG(r.elapsed_ms) DESC, r.concept LIMIT ?",
+                (INSIGHT_MIN_ATTEMPTS, SLOWEST_LIMIT),
+            ).fetchall()
+            (mistakes_total,) = connection.execute("SELECT COUNT(*) FROM mistakes").fetchone()
+            (mistakes_open,) = connection.execute(
+                "SELECT COUNT(*) FROM mistakes WHERE resolved_at IS NULL"
+            ).fetchone()
+
+        days = [
+            DayActivity(day.isoformat(), *daily.get(day.isoformat(), (0, 0)))
+            for day in (first + timedelta(days=index) for index in range(INSIGHT_DAYS))
+        ]
+        # 今天还没做题时，连续天数从昨天往前数，不该因为今天还没开始就归零。
+        counted = [day.attempts for day in days]
+        if counted and counted[-1] == 0:
+            counted.pop()
+        streak = 0
+        for attempts in reversed(counted):
+            if attempts == 0:
+                break
+            streak += 1
+        return Insights(
+            days=days,
+            active_days=sum(1 for day in days if day.attempts),
+            streak_days=streak,
+            attempts_30d=sum(day.attempts for day in days),
+            correct_30d=sum(day.correct for day in days),
+            avg_elapsed_ms=None if avg_elapsed is None else round(avg_elapsed),
+            weakest=[ConceptStat(*row) for row in weakest],
+            slowest=[
+                SlowConcept(concept, attempts, round(average))
+                for concept, attempts, average in slowest
+            ],
+            mistakes_open=mistakes_open,
+            mistakes_total=mistakes_total,
+        )
+
     def delete_concept(self, name: str) -> bool:
         with contextlib.closing(self._db.connect()) as connection, connection:
             return (
@@ -398,13 +642,15 @@ class LearningStore:
         moment = at or datetime.now(UTC)
         with contextlib.closing(self._db.connect()) as connection, connection:
             row = connection.execute(
-                "SELECT concept, options, answer FROM mistakes WHERE tool_call_id = ?",
+                "SELECT concept, question, options, answer, explanation FROM mistakes"
+                " WHERE tool_call_id = ?",
                 (mistake_id,),
             ).fetchone()
             if row is None:
                 return None
-            concept, options, answer = row
-            if not 0 <= choice < len(json.loads(options)):
+            concept, question, options, answer, explanation = row
+            option_list: list[str] = json.loads(options)
+            if not 0 <= choice < len(option_list):
                 raise ValueError("选项不存在")
             correct = choice == answer
             if correct:
@@ -414,7 +660,13 @@ class LearningStore:
                     (_iso(moment), mistake_id),
                 )
             self._record(
-                connection, f"redo-{uuid.uuid4().hex}", concept, correct, elapsed_ms, moment, None
+                connection,
+                f"redo-{uuid.uuid4().hex}",
+                concept,
+                correct,
+                elapsed_ms,
+                moment,
+                QuizSnapshot(question, option_list, answer, choice, explanation),
             )
         return correct
 

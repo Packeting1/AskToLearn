@@ -14,7 +14,7 @@ import type { RefObject } from "react";
 
 import type { Capabilities } from "../lib/api";
 import type { Starter } from "../lib/learning";
-import { askNote, isEmptyBoard } from "../lib/clientTools";
+import { askNote, isEmptyBoard, parseVisual } from "../lib/clientTools";
 import type { ConversationSummary } from "../lib/history";
 import { type AnswerBlock, type ToolCall, answerBlocks, imagesOf, textOf } from "../lib/messages";
 import { splitQuote } from "../lib/quote";
@@ -22,6 +22,7 @@ import type { SpeakerState } from "../hooks/useSpeaker";
 import { Markdown } from "./Markdown";
 import { QuizCard } from "./QuizCard";
 import { Thinking } from "./Thinking";
+import { VisualFrame } from "./VisualFrame";
 
 interface MessageListProps {
   messages: UIMessage[];
@@ -76,7 +77,6 @@ const TOOL_TITLES: Record<string, string> = {
   remember: "记下了",
   forget: "忘掉了",
   set_profile: "更新了了解到的你",
-  show_visual: "图示",
 };
 
 /** 工具调用里最值得看的一句：搜索词、网址，或者 AI 记下的那句话。 */
@@ -220,6 +220,11 @@ function AnswerPart({ block, streaming, restoredToolIds, onToolOutput }: AnswerP
       if (block.tool.name === "ask_student") {
         const note = askNote(block.tool.input, block.tool.output);
         return note ? <p className="ask-note">{note}</p> : null;
+      }
+      if (block.tool.name === "show_visual") {
+        if (block.tool.state === "input-streaming") return <p className="visual-pending">正在画图…</p>;
+        const visual = parseVisual(block.tool.input);
+        return <VisualFrame title={visual?.title ?? "图示"} html={visual?.html ?? ""} height={visual?.height ?? 320} />;
       }
       return <ToolChain items={[block.tool]} />;
   }

@@ -83,14 +83,22 @@ export function backendFetch(
   };
 }
 
+/** 半死的服务可能一直不回：超过这个时间就当作连不上。 */
+const HEALTH_TIMEOUT_MS = 5_000;
+
 export async function checkHealth(
   config: BackendConfig,
   signal?: AbortSignal,
 ): Promise<boolean> {
+  const request = new AbortController();
+  const timer = setTimeout(() => request.abort(), HEALTH_TIMEOUT_MS);
+  signal?.addEventListener("abort", () => request.abort(), { once: true });
   try {
-    const response = await fetch(`${config.baseUrl}/health`, { signal });
+    const response = await fetch(`${config.baseUrl}/health`, { signal: request.signal });
     return response.ok;
   } catch {
     return false;
+  } finally {
+    clearTimeout(timer);
   }
 }

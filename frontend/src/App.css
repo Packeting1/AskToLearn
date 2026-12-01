@@ -5,6 +5,7 @@
   --muted: #6b7686;
   --quote: #f0f2f6;
   --user-bubble: #e9effc;
+  --chat-font-size: 14px;
 
   font-family:
     system-ui,
@@ -77,7 +78,7 @@ body {
 
 .brand-icon {
   font-size: 20px;
-  color: #2f6fed;
+  color: var(--ant-color-primary);
 }
 
 .conversation-list {
@@ -139,10 +140,6 @@ body {
 .topbar-status .ant-badge-status-text {
   font-size: 12px;
   color: var(--muted);
-}
-
-.spacer {
-  flex: 1;
 }
 
 .chat {
@@ -234,8 +231,12 @@ body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   background: var(--quote);
-  border-left: 3px solid #2f6fed;
+  border-left: 3px solid var(--ant-color-primary);
   border-radius: 4px;
+}
+
+.answer .ant-sources {
+  margin-top: 8px;
 }
 
 .answer-actions {
@@ -254,6 +255,72 @@ body {
   color: var(--muted);
 }
 
+/* 思考过程：比正文淡一档，展开时左侧一条细线和正文区分开。 */
+.thinking-block {
+  margin-bottom: 10px;
+}
+
+.thinking-text {
+  padding-left: 12px;
+  font-size: 0.93em;
+  color: var(--muted);
+  border-left: 2px solid var(--border);
+}
+
+.thinking-text .markdown {
+  color: inherit;
+}
+
+/* 设置：左侧分类导航，右侧表单；窄屏时导航移到上方。 */
+.settings {
+  display: flex;
+  gap: 16px;
+  min-height: 320px;
+  margin-top: 16px;
+}
+
+.settings-nav {
+  flex: none;
+  width: 150px;
+  background: transparent;
+  border-inline-end: 1px solid var(--border);
+}
+
+.settings-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-result {
+  margin-top: 12px;
+}
+
+@media (max-width: 640px) {
+  .settings {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .settings-nav {
+    width: auto;
+    border-inline-end: 0;
+  }
+}
+
+/* 设置里的正文字号：只放大缩小消息区，侧栏和设置界面不动。 */
+:root[data-font="small"] {
+  --chat-font-size: 13px;
+}
+
+:root[data-font="large"] {
+  --chat-font-size: 16px;
+}
+
+.message-list .ant-bubble-content,
+.message-list .markdown {
+  font-size: var(--chat-font-size);
+}
+
 /* 欢迎页 */
 .welcome {
   display: flex;
@@ -265,7 +332,7 @@ body {
 
 .welcome-icon {
   font-size: 40px;
-  color: #2f6fed;
+  color: var(--ant-color-primary);
 }
 
 .welcome .ant-welcome {
@@ -279,63 +346,11 @@ body {
   max-width: 640px;
 }
 
-/* 输入区 */
-.composer-header {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 8px 8px 0;
-}
-
-.quote-bar {
-  display: flex;
-  gap: 6px;
-  align-items: flex-start;
-  padding: 6px 8px;
-  background: var(--quote);
-  border-radius: 8px;
-}
-
-.quote-bar-text {
-  flex: 1;
-  min-width: 0;
-}
-
-.quote-bar-label {
-  margin-right: 6px;
-  font-size: 12px;
-}
-
-.quote-bar-body {
+/* 输入区：引用条用的是 Sender.Header，只调整文字。 */
+.quote-text {
   margin: 0;
   font-size: 13px;
-  color: var(--muted);
   white-space: pre-wrap;
-}
-
-.attachments {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.attachment {
-  position: relative;
-}
-
-.attachment img {
-  display: block;
-  width: 56px;
-  height: 56px;
-  object-fit: cover;
-  border-radius: 8px;
-}
-
-.attachment-remove {
-  position: absolute;
-  top: -6px;
-  right: -6px;
-  background: var(--panel);
 }
 
 /* 选中文字后的引用入口固定在输入框上方，避免盖住正在看的内容。 */
@@ -363,8 +378,8 @@ body {
 }
 
 .answer-actions .ant-btn:hover {
-  color: #2f6fed;
-  border-color: #2f6fed;
+  color: var(--ant-color-primary);
+  border-color: var(--ant-color-primary);
 }
 
 /* markstream 默认 content-visibility: auto 加 800x600 的占位尺寸，
@@ -372,6 +387,25 @@ body {
 .markdown .markdown-renderer {
   content-visibility: visible;
   contain-intrinsic-size: auto;
+}
+
+/* 代码块、图表：和上下文留出间距，描边圆角统一；没写语言的代码块没有标题栏，用浅底色。 */
+.markdown .ant-codeHighlighter,
+.markdown .ant-mermaid {
+  margin: 0.8em 0;
+  overflow: hidden;
+  /* markstream 在 .markdown 里重定义了 --border，这里改用 antd 的颜色变量。 */
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 8px;
+}
+
+.markdown .code-plain {
+  margin: 0.8em 0;
+  padding: 10px 14px;
+  overflow-x: auto;
+  font-size: 0.9em;
+  background: var(--quote);
+  border-radius: 8px;
 }
 
 .markdown > :first-child {

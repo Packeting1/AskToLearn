@@ -5,8 +5,8 @@
 ## 当前状态
 
 - 路线：先做 **Windows 桌面端**，之后做 **iPad 端**。iPad 端在桌面端稳定前不开始，但设计上必须为它留好接口（见"iPad 约束"）。
-- 已完成：后端和前端脚手架；文字提问 → 流式回答（含 markstream-react 的 Markdown、代码块和 LaTeX 公式渲染）的完整链路；后端访问令牌；前端可配置后端地址；图片提问（选择 / 粘贴，客户端压缩）；语音输入（录音 → 后端 `/stt` → 填入输入框）；回答朗读（逐句 `/tts`）；`/capabilities` 让前端只显示后端已配置的功能；后端配置页 `/admin`（在浏览器里改配置、测试连通性，保存即热更新）。
-- 已完成（界面）：用 antd 6 + `@ant-design/x` 2 重做前端——会话侧栏与历史会话（存本机 IndexedDB）、朗读按钮改为图标、设置里的自动朗读开关、选中文字引用提问、浅色/深色跟随系统；朗读边生成边读（分句合成），公式转成中文念。
+- 已完成：后端和前端脚手架；文字提问 → 流式回答（含 markstream-react 的 Markdown、代码块和 LaTeX 公式渲染）的完整链路；后端访问令牌；前端可配置后端地址；图片提问（选择 / 粘贴，客户端压缩）；语音输入（录音 → 后端 `/stt` → 填入输入框）；回答朗读（边生成边分句合成，`/tts` 流式返回 WAV 分块）；联网搜索和网页抓取（配置页里开关，回答下面显示来源）；`/capabilities` 让前端只显示后端已配置的功能；后端配置页 `/admin`（在浏览器里改配置、测试连通性，保存即热更新）。
+- 已完成（界面）：用 antd 6 + `@ant-design/x` 2 重做前端——会话侧栏与历史会话（存本机 IndexedDB，设置和新对话入口都在侧栏里）、设置页左侧分类导航、思考过程可展开查看（设置里可关）、代码块高亮、Mermaid 图表、选中文字引用提问、浅色/深色（默认跟随系统）；朗读边生成边读，公式转成中文念，播放速度可调（变速不变调）。
 - 未完成：SQLite 存储、Harness 的 Memory 与 Compaction、sidecar 打包（目前桌面端需要手动先启动后端）、令牌的安全存储（目前存在前端 localStorage）。
 - 已决定：LLM 用 OpenCode Go（用户订阅）上的 DeepSeek V4.1 Flash，**思考不关闭**；厂商和模型只在后端配置；iPad 端只填后端地址；STT / TTS 用远程部署的 OpenAI 兼容服务（mlx-audio，地址在部署时用环境变量或配置页填，形如 `http://<语音服务器>:<端口>/v1`）：STT 是 `mlx-community/Qwen3-ASR-1.7B-8bit`，TTS 是 `mlx-community/fish-audio-drama-3-4bit`（用参考音频克隆音色）。
 - 默认模型是离线的 `test`：返回固定文本，用来调试界面。连接真实模型和语音服务在配置页 `/admin` 里填，或见 `backend/.env.example`。STT / TTS 已写入 `backend/data/config.json`，LLM 的 API Key 还没填。
@@ -21,7 +21,7 @@
 | 后端 | Python >=3.11（本机 3.14.8）、FastAPI、`uv`、`httpx` | HTTP/SSE 服务，管理 AI、转发 STT/TTS、存储 |
 | 前端 | Tauri 2 + Vite + TypeScript + React，`pnpm` | 用 AI SDK 的 `useChat` 对接后端 |
 | 前端组件库 | `antd` 6 + `@ant-design/x` 2 | 用户选定；布局用 antd，消息/输入/会话/欢迎页用 x，见"前端界面约定" |
-| Markdown 渲染 | `markstream-react`（用户指定）+ `katex` + `stream-diffs` | 见"前端渲染约定" |
+| Markdown 渲染 | `markstream-react`（用户指定）+ `katex` + `stream-diffs`；代码块和图表用 `@ant-design/x` 的 `CodeHighlighter`（`react-syntax-highlighter`）和 `Mermaid` | 见"前端渲染约定" |
 | 桌面打包 | Tauri sidecar：后端用 PyInstaller 打成可执行文件，由 Tauri 启动 | iPad 上不可用，见下 |
 | 存储 | SQLite（对话、学习记录） | 待定，见"待定事项" |
 
@@ -34,7 +34,7 @@
 FastAPI 后端
    ├─ /chat          → pydantic-ai Agent（流式输出，支持图片）→ 配置的 LLM
    ├─ /stt           → 转发到 OpenAI 兼容的 /audio/transcriptions（如 mlx-audio + Qwen3-ASR）
-   ├─ /tts           → 转发到 OpenAI 兼容的 /audio/speech（如 mlx-audio + Qwen3-TTS）
+   ├─ /tts           → 转发到 OpenAI 兼容的 /audio/speech（如 mlx-audio + Qwen3-TTS），流式透传音频
    ├─ /capabilities  → {vision, stt, tts}，前端据此显示或隐藏按钮
    ├─ /admin         → 配置页（静态页面）+ /admin/api（读、保存、测试配置），保存后热更新，不重启
    └─ 存储           → SQLite（计划）
@@ -42,7 +42,7 @@ FastAPI 后端
 
 - 数据流：语音 → `/stt` 得到文字 → 填入输入框，用户确认后走和文字输入同一条 `/chat` 路径。TTS 是回答之后的可选步骤，不影响回答本身。
 - 用"STT → LLM → TTS"分段方案。不使用 Pydantic AI 的 realtime（语音到语音）能力，除非明确要做连续实时语音对话。
-- 回答流式输出，前端把回答清洗、按句切分后逐句请求 `/tts`，播放当前句时预取下一句，降低首句延迟。
+- 回答流式输出，前端把回答清洗、按句切分后逐句请求 `/tts`；每句的音频也是边合成边到，前端用 WebAudio 排队播放，降低首句延迟。
 - 客户端只认识后端：LLM、STT、TTS 的厂商、模型、密钥都只在后端配置（配置页或 `backend/.env`）。
 
 ## 目录结构
@@ -64,7 +64,7 @@ AskToLearn/
 │  │  ├─ __main__.py     # `uv run asktolearn` 入口
 │  │  ├─ static/         # 配置页的 admin.html / admin.css / admin.js（原生 JS，无构建步骤）
 │  │  ├─ api/            # 路由：chat（含图片校验）、speech（/stt /tts）、capabilities、health、admin（配置页），以及 auth（令牌）、deps
-│  │  ├─ agents/         # Pydantic AI Agent（tutor.py：指令与模型构建）
+│  │  ├─ agents/         # Pydantic AI Agent（tutor.py：指令与模型构建；web.py：联网搜索 / 抓取网页）
 │  │  ├─ services/       # speech.py：STT/TTS 的 Protocol 与 OpenAI 兼容实现
 │  │  └─ storage/        # （计划）SQLite 访问
 │  ├─ data/              # 运行时生成（已 gitignore）：config.json 是配置页保存的设置，含 API Key
@@ -72,12 +72,13 @@ AskToLearn/
 └─ frontend/
    ├─ src/
    │  ├─ App.tsx         # 外壳：主题与深色模式、侧栏/抽屉、设置、会话切换
-   │  ├─ components/     # ChatView（单个会话：useChat、朗读、自动保存）、MessageList（Bubble / Welcome / Prompts）、
-   │  │                  # Composer（Sender + 图片 + 录音）、ConversationPanel（会话列表）、SettingsModal、Markdown
-   │  ├─ hooks/          # useCapabilities、useSpeaker、useHistory、useSelectionQuote、useDarkMode
+   │  ├─ components/     # ChatView（单个会话：useChat、朗读、自动保存）、MessageList（Bubble / Welcome / Prompts / Sources）、Thinking（思考过程）、
+   │  │                  # Composer（Sender：引用、图片、录音）、ConversationPanel（会话列表）、SettingsModal、Markdown
+   │  ├─ hooks/          # useCapabilities、useSpeaker、useHistory、useSelectionQuote、useDarkMode（含 DarkModeContext）
    │  └─ lib/            # backend.ts（地址、令牌、请求封装）、chat.ts（useChat 的 transport）、api.ts（/stt /tts /capabilities）、
-   │                     # images.ts（压缩）、wav.ts 与 recorder.ts（录音 → 16 kHz WAV）、speech.ts 与 player.ts（朗读清洗、分句、播放）、
-   │                     # messages.ts（取文字/图片）、history.ts（IndexedDB 历史）、prefs.ts（偏好）、quote.ts（引用拼接）、selection.ts（选中文字 → 引用）
+   │                     # images.ts（压缩）、recorder.ts 与 wav.ts（录音 → 16 kHz WAV；流式解码 TTS 的 WAV 分块）、
+   │                     # speechStream.ts / speech.ts / mathSpeech.ts（朗读分句、清洗、公式转中文）、player.ts 与 stretch.ts（WebAudio 排队播放、变速不变调）、
+   │                     # messages.ts（取文字/图片/来源）、history.ts（IndexedDB 历史）、prefs.ts（偏好）、quote.ts（引用拼接）、selection.ts（选中文字 → 引用）、links.ts（桌面端外链走系统浏览器）
    └─ src-tauri/         # Rust 壳（sidecar 配置：计划）
 ```
 
@@ -152,7 +153,8 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
   - DeepSeek 系列要设 `ASKTOLEARN_LLM_PROVIDER=deepseek`：用 `DeepSeekProvider`，才有正确的思考字段（`reasoning_content`）和 `reasoning_effort`。默认的 `openai` 方言会静默忽略 `thinking` 设置，所以 `ASKTOLEARN_LLM_THINKING` 在其他方言下直接报配置错误。`deepseek` 方言没有 API Key 时（也没有环境变量 `DEEPSEEK_API_KEY`）构造 provider 就会失败，所以配置页里不能先保存方言再补密钥，要一起保存。
   - OpenCode Go 面向编程助手，要求客户端带**自己的 User-Agent**（不能是通用 SDK 名），并要求每个对话带稳定的 `x-opencode-session`。对应配置 `ASKTOLEARN_LLM_USER_AGENT`（如 `AskToLearn/0.1`）和 `ASKTOLEARN_LLM_SESSION_HEADER`（`x-opencode-session`）：会话头的值由 `/chat` 请求里的对话 `id` 经 UUIDv5 得到，同一对话稳定，不把原始 id 发给网关。Go 还要求工作区隐私设置里 Regions 选 Global。免费的 `*-free` 模型只能在 OpenCode 里用，别的客户端收到 403。**已对真实的 Go 网关实测**（2026-12-01，通过已部署的后端，`llm_thinking` 留空即用服务商默认）：带 UA 和会话头的请求被接受，思考默认开启（有 reasoning 事件），文字和图片提问都能回答；一道简短题总耗时约 14 秒，约一半在思考。显式设置 `reasoning_effort` 没测过。Go 是否把本应用的流量当作允许的用途，要用户自己确认。
   - 请求头在 `build_model_settings(settings, session_id)` 里一次算全：运行时传入的 `model_settings` 会整体替换 Agent 上的同名项（浅合并），分开传会丢掉 User-Agent。
-  - 思考内容会作为 `reasoning` 片段流到前端，但界面不显示；多轮对话时 pydantic-ai 会把它按 `reasoning_content` 字段原样带回模型。助手消息在还没有文字时，前端只显示"思考中…"。
+  - 思考内容会作为 `reasoning` 片段流到前端，用 x 的 `Think` 显示（`components/Thinking.tsx`：思考时展开，结束自动收起；设置里可以整个关掉）；多轮对话时 pydantic-ai 会把它按 `reasoning_content` 字段原样带回模型。关掉显示、或思考内容还没到时，助手消息只显示"思考中…"。
+- 联网工具（`agents/web.py`）：配置页的"联网工具"决定是否给模型 `WebSearch`（`web_search`：关闭 / `duckduckgo` / `tavily`，Tavily 要 `web_search_api_key`）和 `WebFetch`（`web_fetch`）。用的是 pydantic-ai 的内置能力：模型自己支持联网就用模型的，否则退回这里的本地工具；当前 OpenAI 兼容的 `OpenAIChatModel`（包括 OpenCode Go）不支持，走本地工具。本地工具包了一层，把结果里的网址作为 `ToolReturn(metadata=[SourceUrlChunk])`，经适配器变成 `source-url` 片段到前端，在回答下面显示"参考了 N 个网页"（`Sources`）；这些元数据不会发给模型。`tutor.py` 在启用联网时追加 `WEB_INSTRUCTIONS`（需要最新信息才查，回答里写明来源）。依赖是 `pydantic-ai-slim` 的 `duckduckgo`、`tavily`、`web-fetch` extras。多轮对话时前端会把 `tool-*` 和 `source-url` 片段原样带回，适配器接受并忽略（已有测试）。网页抓取在后端发请求，带 SSRF 防护，别绕开。
 - Agent 定义放在 `agents/`，一个文件一个职责。依赖（数据库、用户上下文）通过 `deps` 注入，不用全局变量。
 - 普通问答输出流式文本。只在需要机器可读结果时才用结构化输出（如知识点标签、错题记录）。
 - 对前端的流式协议用 `VercelAIAdapter`（`pydantic_ai.ui.vercel_ai`），在 FastAPI 路由中调用，前端用 `useChat`。
@@ -175,30 +177,34 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 需要显式引入 `markstream-react/index.css` 和 `katex/dist/katex.min.css`。代码块依赖 `stream-diffs`，公式依赖 `katex`，都是 peer 依赖，不能删。
 - `markstream-react` 原生支持 `$...$`、`$$...$$`、`\(...\)`、`\[...\]`。已知限制：`\[...\]` 夹在一行文字中间时不会当作公式（反斜杠被吃掉，显示为 `[ ... ]`），单独成行时正常。系统指令要求模型用 `$` 和 `$$`。
 - 公式是异步加载 KaTeX 渲染的，`renderToStaticMarkup` 的单元测试只能检查"识别为公式节点"。公式是否真的画出来，要在浏览器或 Tauri 窗口里看。
-- 深色模式通过 `prefers-color-scheme` 传给 `isDark`。
+- 代码块和 Mermaid 不用 markstream 自带的实现，在 `Markdown.tsx` 里用 `setCustomComponents("chat", { code_block, mermaid })` 换成 `@ant-design/x` 的 `CodeHighlighter` 和 `Mermaid`：`CodeHighlighter` 要传 `prismLightMode={false}`（轻量模式只认完整语言名，`js`、`py` 这类别名认不出），深色用 oneDark；围栏没写语言的当纯文本（`.code-plain`）；`Mermaid` 从 `@ant-design/x/es/mermaid` 懒加载（体积大），图表没写完（流式中）时先当代码显示。markstream 在 `.markdown` 里重定义了 `--border`，自己写的描边用 antd 的 `--ant-color-border-secondary`。
+- 明暗从 `DarkModeContext` / `useIsDark()` 取（`App` 提供，值来自设置里的"跟随系统/浅色/深色"），传给 `isDark` 和代码高亮、Mermaid。
 - `App.css` 里覆盖了 markstream 根节点的 `content-visibility: auto` 和 `contain-intrinsic-size: 800px 600px`。不覆盖时，消息里首个文字出现的那一帧会被撑高到 600px 再收回。升级 `markstream-react` 后检查这条覆盖是否还需要。
-- 生产包较大（单个 chunk 超过 1 MB，含 Shiki 语言包，按需懒加载）。桌面端从本地加载，影响不大；以后做 iPad 或远程部署时再考虑拆包。
+- 生产包较大（单个 chunk 超过 1 MB；Mermaid 和各语言的高亮都是按需懒加载）。桌面端从本地加载，影响不大；以后做 iPad 或远程部署时再考虑拆包。
 
 ## 前端界面约定
 
 - UI 组件库已定：`antd` 6 + `@ant-design/x` 2（用户选的）。布局和表单用 antd；AI 相关组件用 x：`Conversations`（会话列表）、`Bubble`（消息）、`Sender`（输入框）、`Prompts` 与 `Welcome`（欢迎页）。
-- 深色模式跟随 `prefers-color-scheme`：antd 用 `theme.darkAlgorithm`（`hooks/useDarkMode`），自定义颜色走 `App.css` 的 CSS 变量，`<html data-theme>` 由 `App` 同步。不要新增直接写死颜色的样式。
+- 深色模式：设置里可选"跟随系统/浅色/深色"（默认跟随，`prefers-color-scheme`），`hooks/useDarkMode` 算出最终明暗；antd 用 `theme.darkAlgorithm`，自定义颜色走 `App.css` 的 CSS 变量，`<html data-theme>` 由 `App` 同步。不要新增直接写死颜色的样式。
+- 设置页（`components/SettingsModal.tsx`）左侧是分类导航（连接 / 界面 / 朗读与思考 / 本机数据），右侧是当前分类的内容。新增设置项放进已有分类，别再堆回一整页。
 - 会话状态在 `components/ChatView.tsx`：每个会话挂一个实例（`key` 是会话 id），`useChat` 的 `id` 就是会话 id。后端用它经 UUIDv5 派生 OpenCode 会话头，所以**换会话必须换 id，继续旧会话必须沿用同一个 id**。
-- 历史会话存在**本机** IndexedDB，后端不存（每台设备各自一份）：`lib/history.ts`。分两个 store，`conversations` 只存标题和更新时间（列表不用读出图片），`contents` 存消息；图片是压缩后的 JPEG data URI。**不做自动清理**：会话只在用户显式删除时消失，删就整条删（消息不能单独删，也没给消息留删除入口）。列表分批加载（`store.list({ offset, limit })`，侧栏每页 20 条，滚到底再取下一页）；一页没撑满侧栏时 `ConversationPanel` 自动补一页，否则没有滚动条就没法上拉。生成结束后 `ChatView` 把消息交回 `App` 写入；删除会话时用 `deleted` 集合挡住卸载时的补写，否则删掉又会写回来。
-- 自动朗读是偏好项（`lib/prefs.ts`，localStorage 键 `asktolearn.preferences`，默认关）：后端 TTS 可用时，**回答还在生成就边生成边读**。`ChatView` 盯着最后一条助手消息的文字长度，把新增部分喂给 `useSpeaker.push`，凑够一句就送合成；`status` 变 `ready` 时 `end()` 把剩下的一次读完。打开历史会话不重读旧回答（`restored` 集合），用户点停止/开始录音/发新消息后这条回答不再自动接着读（`skipped` 集合）。自动播放没有用户手势，所以 `Composer` 在点击发送的同步流程里调用 `speaker.prime()` 解锁 `<audio>`。
+- 历史会话存在**本机** IndexedDB，后端不存（每台设备各自一份）：`lib/history.ts`。分两个 store，`conversations` 只存标题和更新时间（列表不用读出图片），`contents` 存消息；图片是压缩后的 JPEG data URI。**不做自动清理**：会话只在用户显式删除时消失，删就整条删（消息不能单独删，也没给消息留删除入口）。列表分批加载（`store.list({ offset, limit })`，侧栏每页 20 条，滚到底再取下一页）；一页没撑满侧栏时 `ConversationPanel` 自动补一页，否则没有滚动条就没法上拉。标题只在**第一次保存**时取第一条提问，之后保存不覆盖，重命名（`store.rename`）只改标题、不动消息和排序，所以改过名的会话继续提问标题不会变回去。侧栏补页读失败后不自动重试（只有用户再上拉或点"上拉查看更多"才重试）。生成结束后 `ChatView` 把消息交回 `App` 写入；删除会话时用 `deleted` 集合挡住卸载时的补写，否则删掉又会写回来。
+- 自动朗读是偏好项（`lib/prefs.ts`，localStorage 键 `asktolearn.preferences`，默认关）：后端 TTS 可用时，**回答还在生成就边生成边读**。`ChatView` 盯着最后一条助手消息的文字长度，把新增部分喂给 `useSpeaker.push`，凑够一句就送合成；`status` 变 `ready` 时 `end()` 把剩下的一次读完。打开历史会话不重读旧回答（`restored` 集合），用户点停止/开始录音/发新消息后这条回答不再自动接着读（`skipped` 集合）。自动播放没有用户手势，所以 `ChatView.send()`（点发送、回车、点欢迎页建议词都走它）在同步流程里调用 `speaker.prime()` 解锁 `AudioContext`；只在开了自动朗读且后端有 TTS 时才调。`useSpeaker` 卸载时 `SentencePlayer.close()` 释放 `AudioContext`（每个会话一个播放器，浏览器限制同时存在的数量）。
 - 朗读的分句在 `lib/speechStream.ts`（`SpeechStream`）：句末标点 `。！？!?；;` 和换行切句，`.` 后面跟空白才算句末（`Dr.`、`e.g.` 之类的缩写除外）；不足 12 字并到下一句，超过 100 字在逗号/顿号/空格处切开；代码块整段跳过只留一句提示；`$...$`、`$$...$$` 收齐后才转写，没闭合的公式等下一块增量，所以不会把半截 TeX 念出来。
 - 公式朗读靠 `lib/mathSpeech.ts` 的 `texToSpeech`：分式读作"b 分之 a"、偏导分式读作"f 对 x 的偏导"、上下标读"的平方/下标 0"、求和积分带上范围、希腊字母和比较符号换成中文；认不出的命令丢掉。TTS 模型没有读 LaTeX 的能力，改提示词也不如就地转写可靠。
+- 后端能力（`/capabilities`）在连上后取一次，之后每次窗口重新获得焦点再取一次：在后端配置页改了开关，切回应用就能看到。健康检查（`checkHealth`）有 5 秒超时；换后端地址后，上一个地址的连接状态不沿用。
 - 引用提问：在消息区选中文字后，右下角浮出"引用提问"（`hooks/useSelectionQuote.ts` + `lib/selection.ts`）。摘录时把 KaTeX 的排版结果换回 TeX 原文（读 `annotation[encoding="application/x-tex"]`，行内 `$...$`、独立 `$$...$$`），段落之间空一行、列表写成 `- `、表格用制表符。引用以 `> ...` 引用块 + 空行 + 问题拼成一条提问（`lib/quote.ts`），用户消息气泡再把两者拆开显示。
-- `Sender` 只按文字是否为空决定发送按钮能否点，所以只贴了图片时 `value` 先塞一个空格（`IMAGE_ONLY_VALUE`），提交时 trim。以后升级 x 要先看这条还需要不需要。
+- 输入框（`components/Composer.tsx`）图片还在压缩时不能发送（否则这张图会漏在这条消息外面）；申请麦克风权限期间再点录音不会再开一个录音，等授权时组件卸载的话录音立刻取消。输入框只用 `Sender` 的官方槽位，不自己画控件：引用放 `Sender.Header`；图片放另一个 `Sender.Header`，里面是 `Attachments`（`forceRender`，收起时文件选择框也要在）。`Attachments` 的 `beforeUpload` 里自己压缩图片并返回 `Upload.LIST_IGNORE`，列表状态由 `Composer` 持有（`items`、`onRemove`）；整批文件只在第一个文件那次回调里处理；左侧图片按钮靠 `Attachments` 的 ref `select()` 打开选择框。录音用 `allowSpeech` 的受控模式（`recording` 来自 `Composer` 的录音状态，点按钮时回调 `onRecordingChange`），发送按钮在自定义 `suffix` 里用 `components.SendButton` 的 `disabled` 控制（有文字、引用或图片才可点），所以不用再往输入框塞占位空格。`Sender.Header` 的标题栏自带关闭按钮，关闭引用或清空图片都走它的 `onOpenChange`。
+- 回答里的链接和"参考了 N 个网页"的来源都是普通 `<a target="_blank">`。桌面窗口（Tauri）不处理它，`App` 里的 `openLinksExternally()`（`lib/links.ts`）统一拦下 http(s) 链接，用 `@tauri-apps/plugin-opener` 交给系统浏览器；浏览器里不拦。Rust 端要注册 `tauri-plugin-opener`，权限在 `capabilities/default.json` 的 `opener:default`。
 - `ChatView` 里贴底滚动用 `stickRef`：用户往上翻看时不强制滚到底。改动消息列表时保留这个行为。
 
 ## 配置页与运行时配置
 
 - 配置来源有两层：环境变量 / `backend/.env` 是基线；配置页保存时把**可编辑项整份**写入 `ASKTOLEARN_CONFIG_FILE`（默认启动目录下的 `data/config.json`，和 `.env` 一样相对启动目录），启动时叠加在基线上。保存过一次后，这些项以配置文件为准；想回到 `.env`，删掉该文件。
-- 可编辑项见 `runtime.py` 的 `VALUE_FIELDS` 和 `SECRET_FIELDS`：LLM（接口类型、模型、地址、密钥、思考强度、User-Agent、会话头、是否支持图片）、STT、TTS（含声音克隆的 `ref_audio` / `ref_text`）。监听地址、端口、访问令牌、跨域来源、体积上限**只能用环境变量**：运行中改它们可能把自己锁在外面或暴露服务。
+- 可编辑项见 `runtime.py` 的 `VALUE_FIELDS` 和 `SECRET_FIELDS`：LLM（接口类型、模型、地址、密钥、思考强度、User-Agent、会话头、是否支持图片）、STT、TTS（含声音克隆的 `ref_audio` / `ref_text`）、联网工具（搜索引擎及其密钥、是否允许抓取网页）。监听地址、端口、访问令牌、跨域来源、体积上限**只能用环境变量**：运行中改它们可能把自己锁在外面或暴露服务。
 - 保存流程：先在候选设置上完整校验并构建 `Services`（失败返回 422，配置文件和运行中的服务都不变），再原子写文件（临时文件 + 替换，尽量 0600），最后整体替换 `app.state.services`。请求读取服务的地方都通过 `api/deps.py` 的 `get_services`，不要缓存 `app.state` 里的对象。进行中的请求继续用旧对象。
 - 密钥只写不读：`GET /admin/api/config` 只返回"是否已设置"。保存时密钥省略 = 保持，空字符串 = 清除，其他 = 替换。配置文件里是明文，所以 `backend/data/` 在 `.gitignore` 里。
-- "测试"按钮（`POST /admin/api/test/{llm,stt,tts}`）用页面上**还没保存**的值试一次，且只采用被测服务的那一组设置，不改变运行中的配置。LLM 测试会报告是否收到思考内容；STT 用一秒静音；TTS 返回音频在页面里试听，失败时带上服务端返回的原因（如"参考音频不存在"）。
+- "测试"按钮（`POST /admin/api/test/{llm,stt,tts,web}`）用页面上**还没保存**的值试一次，且只采用被测服务的那一组设置，不改变运行中的配置。LLM 测试会报告是否收到思考内容；STT 用一秒静音；TTS 先合成一份完整音频在页面里试听，再走一遍朗读实际用的流式接口、确认返回的是 WAV；联网用配置的搜索引擎真搜一次；失败时都带上服务端返回的原因（如"参考音频不存在"）。
 - 访问控制：`/admin/api` 需要访问令牌（若设置了），并且额外挡掉跨站请求（带 `Origin` 的必须与 `Host` 同源）和 DNS 重绑定（没有令牌时 `Host` 必须是回环地址）。`/admin` 页面本身是不含设置的静态文件，带严格 CSP（只加载同源脚本和样式，禁止被嵌入）。页面里用 `textContent` 展示一切返回内容，不要改成 `innerHTML`。
 - 没有设置令牌且只监听回环地址时，本机任何程序都能改配置。后端要给 iPad 访问、监听非回环地址时必须设令牌（启动时已强制）。
 
@@ -209,8 +215,10 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 声音克隆（fish-audio-drama-3）：`ASKTOLEARN_TTS_REF_AUDIO` 是**语音服务器本机上的路径**（形如 `/Users/<用户名>/.mlx-audio/voices/voice.wav`），mlx-audio 服务端用 `os.path.exists` 校验，不存在返回 400；`ASKTOLEARN_TTS_REF_TEXT` 必须是这段音频里说的原话，设了 `ref_text` 就必须有 `ref_audio`。该模型需要 mlx-audio >= 0.6.2，输出 44.1 kHz，磁盘约 22 GB、峰值内存约 26 GB，首次请求要加载模型（后端语音请求超时 120 秒）。带 `ref_audio` 的请求在 mlx-audio 里不走批处理。许可是 Fish Audio Community License，对商用和托管服务有限制，对外提供服务前要读。**克隆请求已在已部署的后端上跑通**（带 `ref_audio` / `ref_text` 返回 200，约 1.7 秒合成 2 秒语音）；声音像不像参考音色，没有人耳确认。若出现 500，可能与 mlx-audio 处理 `ref_audio` 的路径有关，要看服务端日志。
 - 注意 mlx-audio 的 STT 端点默认返回 ndjson，后端请求时固定带 `response_format=json`。
 - 前端把录音在浏览器里解码并重采样为 16 kHz 单声道 WAV，以原始请求体 POST 到 `/stt`（Content-Type 必须是 `audio/*`），所以后端不需要 `python-multipart`。转写结果填入输入框，不自动发送。点麦克风时先停掉正在进行的朗读（`Composer` 的 `onVoiceStart` → `speaker.stop()`），否则朗读声会被录进去；发送消息时同样会先停朗读。
-- 朗读：`SpeechStream` 分句 → `toSpeakable` 清理（代码块、Markdown 标记）→ `texToSpeech` 念公式 → `SentencePlayer` 逐句请求 `/tts` 并预取下一句。后端 `/tts` 每次返回一整段 WAV，所以"流式"停在句子这一级：一句合成完就开始播，同时合成下一句。要做句内流式（PCM 边合成边播）得后端改成转发 mlx-audio 的流式输出，前端还要改播放方式，目前没做。后端每次 `/tts` 最多接受 1000 字，前端分句后每句不超过约 100 字。
-- 浏览器和 WebView 通常要求用户手势才能播放音频。iPad（Safari 内核）上尤其严格：`SentencePlayer` 复用同一个 `<audio>` 元素，并在点击的同步流程里先播一段静音解锁。不要改成每句新建 `Audio`。
+- 朗读：`SpeechStream` 分句 → `toSpeakable` 清理（代码块、Markdown 标记）→ `texToSpeech` 念公式 → `SentencePlayer` 逐句请求 `/tts`，并预取下一句。后端每次最多接受 1000 字，前端分句后每句不超过约 100 字。
+- `/tts` 是流式的：后端用 `stream: true` 请求 mlx-audio，把它的响应原样透传（`audio/wav`，`X-Accel-Buffering: no` 防止反代缓冲）。响应体是若干个首尾相连的**完整 WAV 文件**（mlx-audio 流式时每个 chunk 自带文件头），所以后端不解析也不重新封装。上游返回错误时，在发出响应头之前就转成 502（先取到上游的第一块再返回）。前端 `lib/wav.ts` 的 `WavStreamDecoder` 增量解码：每收到一点就解出 PCM；只支持 16 位整数和 32 位浮点，多声道取平均。
+- 播放用 WebAudio（`lib/player.ts`）：每个解码出的片段排进 `AudioContext` 的时间线，一句话的音频边到边播，不等整句合成完。语速用 `lib/stretch.ts` 的 WSOLA 做**变速不变调**（`AudioBufferSourceNode.playbackRate` 会变调，不能用）；语速 1 时不经过它。设置里的语速改变只影响之后到达的片段。
+- 浏览器和 WebView 通常要求用户手势才能播放音频。iPad（Safari 内核）上尤其严格：`SentencePlayer` 复用同一个 `AudioContext`，并在点击的同步流程里 `prime()`（`resume()` 并排一个静音采样）解锁。不要改成每句新建 `AudioContext`。
 - 各平台的麦克风权限（Windows WebView2、iOS）都要实际验证，不要假设可用。Windows 上 WebView2 默认弹权限提示（已确认麦克风权限状态为 `prompt`，但没有真实点过"允许"录一次音）；iPad 上 `getUserMedia` 需要安全上下文，Tauri iOS 还要在 Info.plist 里写麦克风用途说明。这两项都还没在真机上验证。
 - 图片提问：前端把图片缩到长边 1600 px 并转成 JPEG，以 `FileUIPart`（data URI）随消息发送，一次最多 4 张。后端只接受 `data:image/` 的 data URI，拒绝远程 URL（防 SSRF）；`ASKTOLEARN_LLM_VISION=false` 时拒绝所有带文件的请求。`/chat` 请求体上限 32 MiB。
 - 已知限制：图片随消息历史每轮都会重新发送，长对话里带图片的消息越多，请求越大；对话持久化和历史压缩（Compaction）做完后要重新评估。
@@ -246,7 +254,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - `tests/conftest.py` 清掉 `ASKTOLEARN_*` 环境变量并把工作目录切到临时目录，所以测试里默认的 `data/config.json` 互不影响，也不会读到开发机上真实的配置。测试 `/admin/api` 要用 `TestClient(app, "http://localhost")`（默认的 `testserver` 主机名会被"没有令牌时只允许回环主机"挡掉）；要模拟远程语音服务，替换 `app.state.http_client`。
 - 修改 Agent 行为（指令、capabilities）时，补一个覆盖该行为的测试。
 - 前端用 `vitest` 测逻辑，关键交互手动验证。UI 改动要实际运行后确认，不能只靠类型检查。
-- 验证流式渲染、图片、语音不需要真实服务：写一个临时的 OpenAI 兼容假服务放在仓库外，提供 `/v1/chat/completions`（SSE 分块；检查收到的 `image_url`）、`/v1/audio/transcriptions`（返回 `{"text": ...}`）、`/v1/audio/speech`（返回 WAV），用 `ASKTOLEARN_LLM_BASE_URL`、`ASKTOLEARN_STT_BASE_URL`、`ASKTOLEARN_TTS_BASE_URL` 指向它。
+- 验证流式渲染、图片、语音不需要真实服务：写一个临时的 OpenAI 兼容假服务放在仓库外，提供 `/v1/chat/completions`（SSE 分块；检查收到的 `image_url`）、`/v1/audio/transcriptions`（返回 `{"text": ...}`）、`/v1/audio/speech`（返回 WAV；请求带 `"stream": true` 时分几块依次返回多个各自完整的 WAV），用 `ASKTOLEARN_LLM_BASE_URL`、`ASKTOLEARN_STT_BASE_URL`、`ASKTOLEARN_TTS_BASE_URL` 指向它。
 - 浏览器里验证录音：用 `navigator.mediaDevices.getUserMedia` 的替身返回振荡器产生的 `MediaStream`；验证权限被拒时覆盖成抛 `NotAllowedError`。驱动页面的视口太小会让点击失败，先用 `Emulation.setDeviceMetricsOverride` 放大。
 - 验证配置页：在仓库外的临时目录启动后端（工作目录决定 `data/config.json` 的位置），用假服务当 LLM / STT / TTS。ego-browser 对这个页面的截图会超时（`Page.captureScreenshot`），改用无头 Edge：`msedge --headless=new --screenshot=<png> --window-size=900,2700 <url>`，交互则用 `page.evaluate` / `page.fill` 驱动并读 DOM。
 - 验证 Tauri 窗口：启动 exe 前设 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`，再用 CDP 驱动页面和截图。

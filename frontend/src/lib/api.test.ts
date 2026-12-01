@@ -58,12 +58,12 @@ describe("transcribe", () => {
 });
 
 describe("synthesize", () => {
-  it("发送文本并返回音频数据", async () => {
+  it("发送文本并返回音频字节流", async () => {
     const { request, calls } = respond([new Uint8Array([9, 9]), { headers: { "Content-Type": "audio/wav" } }]);
 
     const audio = await synthesize("你好", undefined, request);
 
-    expect(audio.size).toBe(2);
+    expect(new Uint8Array(await new Response(audio).arrayBuffer())).toEqual(new Uint8Array([9, 9]));
     expect(calls[0].url).toBe("/tts");
     expect(JSON.parse(String(calls[0].init?.body))).toEqual({ text: "你好" });
   });

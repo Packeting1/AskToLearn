@@ -13,21 +13,52 @@ function memoryStorage(initial?: string) {
 }
 
 describe("preferences", () => {
-  it("没保存过时用默认值，默认不自动朗读", () => {
+  it("没保存过时用默认值", () => {
     expect(loadPreferences(memoryStorage())).toEqual(DEFAULT_PREFERENCES);
     expect(DEFAULT_PREFERENCES.autoRead).toBe(false);
+    expect(DEFAULT_PREFERENCES.theme).toBe("system");
+    expect(DEFAULT_PREFERENCES.speechRate).toBe(1);
+    expect(DEFAULT_PREFERENCES.showThinking).toBe(true);
   });
 
   it("保存后能读回来", () => {
     const storage = memoryStorage();
-    savePreferences(storage, { autoRead: true });
-    expect(loadPreferences(storage)).toEqual({ autoRead: true });
+    const saved = savePreferences(storage, {
+      autoRead: true,
+      theme: "dark",
+      fontSize: "large",
+      sendShortcut: "ctrl",
+      speechRate: 1.25,
+      showThinking: false,
+    });
+    expect(loadPreferences(storage)).toEqual(saved);
+    expect(saved.speechRate).toBe(1.25);
+  });
+
+  it("旧版本只存了自动朗读时，其余项补默认值", () => {
+    expect(loadPreferences(memoryStorage('{"autoRead":true}'))).toEqual({
+      ...DEFAULT_PREFERENCES,
+      autoRead: true,
+    });
   });
 
   it("内容损坏或类型不对时回到默认值", () => {
     expect(loadPreferences(memoryStorage("{坏的"))).toEqual(DEFAULT_PREFERENCES);
     expect(loadPreferences(memoryStorage("null"))).toEqual(DEFAULT_PREFERENCES);
     expect(loadPreferences(memoryStorage('{"autoRead":"yes"}'))).toEqual(DEFAULT_PREFERENCES);
+    expect(loadPreferences(memoryStorage('{"theme":"sepia","fontSize":9}'))).toEqual(
+      DEFAULT_PREFERENCES,
+    );
+  });
+
+  it("语速限制在 0.5 到 2 之间", () => {
+    const storage = memoryStorage();
+    expect(savePreferences(storage, { ...DEFAULT_PREFERENCES, speechRate: 5 }).speechRate).toBe(2);
+    expect(savePreferences(storage, { ...DEFAULT_PREFERENCES, speechRate: 0.1 }).speechRate).toBe(
+      0.5,
+    );
+    expect(loadPreferences(memoryStorage('{"speechRate":99}'))?.speechRate).toBe(2);
+    expect(loadPreferences(memoryStorage('{"speechRate":"fast"}'))?.speechRate).toBe(1);
   });
 
   it("存储写入失败时不抛错", () => {
@@ -36,6 +67,6 @@ describe("preferences", () => {
         throw new Error("quota");
       },
     };
-    expect(savePreferences(broken, { autoRead: true })).toEqual({ autoRead: true });
+    expect(savePreferences(broken, { ...DEFAULT_PREFERENCES, autoRead: true }).autoRead).toBe(true);
   });
 });

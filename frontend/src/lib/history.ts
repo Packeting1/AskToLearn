@@ -12,7 +12,7 @@ export interface StoredConversation extends ConversationSummary {
   messages: UIMessage[];
 }
 
-export const TITLE_MAX_CHARS = 30;
+const TITLE_MAX_CHARS = 30;
 
 const DB_NAME = "asktolearn";
 const DB_VERSION = 1;
@@ -74,7 +74,7 @@ function openDatabase(factory: IDBFactory, name: string): Promise<IDBDatabase> {
   });
 }
 
-export interface ListOptions {
+interface ListOptions {
   /** 跳过最近的若干条，用于分页加载。 */
   offset?: number;
   /** 本次最多返回多少条；不传表示不限制。 */
@@ -85,7 +85,10 @@ export interface HistoryStore {
   /** 按最近使用排序的会话列表（可按 offset/limit 分批取），不含消息内容。 */
   list(options?: ListOptions): Promise<ConversationSummary[]>;
   load(id: string): Promise<StoredConversation | undefined>;
-  save(conversation: StoredConversation): Promise<void>;
+  /** 首次保存用第一条提问当标题；之后只更新内容和时间，用户改过的标题不会被覆盖。 */
+  save(conversation: Omit<StoredConversation, "title">): Promise<void>;
+  /** 只改标题，不动消息和排序。 */
+  rename(id: string, title: string): Promise<void>;
   remove(id: string): Promise<void>;
   clear(): Promise<void>;
 }
@@ -100,17 +103,6 @@ export function openHistory(
   name: string = DB_NAME,
 ): HistoryStore {
   const database = openDatabase(factory, name);
-
-  async function removeRecords(db: IDBDatabase, ids: string[]): Promise<void> {
-    if (ids.length === 0) return;
-    const transaction = db.transaction([META_STORE, CONTENT_STORE], "readwrite");
-    const done = transactionDone(transaction);
-    for (const id of ids) {
-      transaction.objectStore(META_STORE).delete(id);
-      transaction.objectStore(CONTENT_STORE).delete(id);
-    }
-    await done;
-  }
 
   return {
     async list(options = {}) {
@@ -166,9 +158,13 @@ export function openHistory(
       const db = await database;
       const transaction = db.transaction([META_STORE, CONTENT_STORE], "readwrite");
       const done = transactionDone(transaction);
-      transaction.objectStore(META_STORE).put({
+      const metas = transaction.objectStore(META_STORE);
+      const existing = (await promisifyRequest(metas.get(conversation.id))) as
+        | ConversationSummary
+        | undefined;
+      metas.put({
         id: conversation.id,
-        title: conversation.title,
+        title: existing?.title ?? deriveTitle(conversation.messages),
         updatedAt: conversation.updatedAt,
       } satisfies ConversationSummary);
       transaction.objectStore(CONTENT_STORE).put({
@@ -178,8 +174,23 @@ export function openHistory(
       await done;
     },
 
+    async rename(id, title) {
+      const db = await database;
+      const transaction = db.transaction(META_STORE, "readwrite");
+      const done = transactionDone(transaction);
+      const metas = transaction.objectStore(META_STORE);
+      const existing = (await promisifyRequest(metas.get(id))) as ConversationSummary | undefined;
+      if (existing) metas.put({ ...existing, title });
+      await done;
+    },
+
     async remove(id) {
-      await removeRecords(await database, [id]);
+      const db = await database;
+      const transaction = db.transaction([META_STORE, CONTENT_STORE], "readwrite");
+      const done = transactionDone(transaction);
+      transaction.objectStore(META_STORE).delete(id);
+      transaction.objectStore(CONTENT_STORE).delete(id);
+      await done;
     },
 
     async clear() {

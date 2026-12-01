@@ -20,7 +20,7 @@ export function useSpeaker(onError: (message: string) => void) {
   const runRef = useRef(0);
   const [state, setState] = useState<SpeakerState | null>(null);
 
-  useEffect(() => () => playerRef.current?.stop(), []);
+  useEffect(() => () => playerRef.current?.close(), []);
 
   const ensurePlayer = useCallback((): SentencePlayer => {
     playerRef.current ??= new SentencePlayer((text, signal) => synthesize(text, signal));
@@ -31,6 +31,14 @@ export function useSpeaker(onError: (message: string) => void) {
   const prime = useCallback(() => {
     ensurePlayer().prime();
   }, [ensurePlayer]);
+
+  /** 本地变速，1 为原速。 */
+  const setRate = useCallback(
+    (rate: number) => {
+      ensurePlayer().setRate(rate);
+    },
+    [ensurePlayer],
+  );
 
   const stop = useCallback(() => {
     runRef.current += 1;
@@ -89,5 +97,5 @@ export function useSpeaker(onError: (message: string) => void) {
     [begin, push, end],
   );
 
-  return { state, speak, begin, push, end, stop, prime };
+  return { state, speak, begin, push, end, stop, prime, setRate };
 }

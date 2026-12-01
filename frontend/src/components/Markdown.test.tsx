@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Markdown } from "./Markdown";
 
@@ -23,6 +23,26 @@ describe("Markdown", () => {
 
   it("渲染表格", () => {
     expect(render("| a | b |\n|---|---|\n| 1 | 2 |")).toContain("<table");
+  });
+
+  // 高亮用的语法库是按需异步加载的：第一次渲染先显示纯文本，加载完再显示着色后的代码。
+  it("代码块按语言高亮，别名（py）也认", async () => {
+    await vi.waitFor(() => {
+      // 关键字被单独包成了带颜色的 <span>。
+      expect(render("```py\ndef f():\n    return 1\n```")).toContain(">return</span>");
+    });
+  });
+
+  it("没写语言的代码块原样显示，不套高亮", () => {
+    const html = render("```\n1 + 1 = 2\n```");
+    expect(html).toContain('class="code-plain"');
+    expect(html).not.toContain("ant-codeHighlighter");
+  });
+
+  it("mermaid 写到一半时当代码显示，不去画图", () => {
+    const html = render("```mermaid\ngraph TD\n  A-->B", false);
+    expect(html).toContain("ant-codeHighlighter");
+    expect(html).not.toContain("ant-mermaid");
   });
 
   it("不会把原始 HTML 当作标签渲染", () => {

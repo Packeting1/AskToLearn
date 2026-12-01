@@ -6,11 +6,16 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   ipa:
     runs-on: macos-latest
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: frontend
@@ -42,18 +47,38 @@ jobs:
 
       - name: 构建（跳过签名）
         run: |
-          perl -pi -e 's/^(\s*)(PRODUCT_BUNDLE_IDENTIFIER = )/$1CODE_SIGNING_ALLOWED = NO;\n$1CODE_SIGNING_REQUIRED = NO;\n$1CODE_SIGN_IDENTITY = "";\n$1$2/' src-tauri/gen/apple/frontend.xcodeproj/project.pbxproj
-          grep -c CODE_SIGNING_ALLOWED src-tauri/gen/apple/frontend.xcodeproj/project.pbxproj
-          set -o pipefail
-          pnpm tauri ios build --ci --export-method debugging 2>&1 | tee build.log || true
-          find src-tauri/gen/apple -maxdepth 4 -name "*.app" -o -name "*.xcarchive" | head
+          shopt -s nullglob
+          PROJS=(src-tauri/gen/apple/*.xcodeproj)
+          [ "${#PROJS[@]}" -eq 1 ] || { echo "应当恰好有一个 .xcodeproj，实际 ${#PROJS[@]} 个"; exit 1; }
+          PBX="${PROJS[0]}/project.pbxproj"
+          test -f "$PBX" || { echo "缺少 $PBX"; exit 1; }
+          # tauri 自己调用 xcodebuild，没法从命令行追加构建设置，只能改工程；已改过就不再插入
+          if ! grep -q 'CODE_SIGNING_ALLOWED = NO' "$PBX"; then
+            perl -pi -e 's/^(\s*)(PRODUCT_BUNDLE_IDENTIFIER = )/$1CODE_SIGNING_ALLOWED = NO;\n$1CODE_SIGNING_REQUIRED = NO;\n$1CODE_SIGN_IDENTITY = "";\n$1$2/' "$PBX"
+          fi
+          grep -c 'CODE_SIGNING_ALLOWED = NO' "$PBX"
+          # 未签名时最后的导出步骤可能报错，但 xcarchive 已经生成；没有 archive 产物则仍然失败
+          set +e
+          pnpm tauri ios build --ci --export-method debugging > build.log 2>&1
+          STATUS=$?
+          set -e
+          tail -n 60 build.log
+          if [ "$STATUS" -ne 0 ]; then
+            if find src-tauri/gen/apple -maxdepth 8 -type d -path "*.xcarchive/Products/Applications/*.app" | grep -q .; then
+              echo "::warning::tauri ios build 退出码 $STATUS，但已生成 xcarchive，继续打包"
+            else
+              echo "::error::tauri ios build 失败（退出码 $STATUS）且没有 xcarchive"
+              exit "$STATUS"
+            fi
+          fi
 
       - name: 打包 IPA
         run: |
-          APP=$(find src-tauri/gen/apple -name "*.app" -path "*iphoneos*" -o -name "*.app" -path "*.xcarchive/*" | head -n 1)
-          test -n "$APP" || { echo "没找到 .app"; exit 1; }
+          APPS=()
+          while IFS= read -r p; do APPS+=("$p"); done < <(find src-tauri/gen/apple -maxdepth 8 -type d -path "*.xcarchive/Products/Applications/*.app")
+          [ "${#APPS[@]}" -eq 1 ] || { echo "应当恰好有一个 .app，实际 ${#APPS[@]} 个：${APPS[*]}"; exit 1; }
           rm -rf Payload && mkdir Payload
-          cp -R "$APP" Payload/
+          cp -R "${APPS[0]}" Payload/
           zip -qry AskToLearn-unsigned.ipa Payload
           ls -lh AskToLearn-unsigned.ipa
 
@@ -62,8 +87,27 @@ jobs:
           name: AskToLearn-unsigned-ipa
           path: frontend/AskToLearn-unsigned.ipa
 
+      - name: 上传构建日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: frontend/build.log
+          if-no-files-found: ignore
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: ipa
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: AskToLearn-unsigned-ipa
+
       - name: 挂到 Release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: frontend/AskToLearn-unsigned.ipa
+          files: AskToLearn-unsigned.ipa

@@ -1,3 +1,4 @@
+import math
 import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -11,8 +12,8 @@ from fastapi.testclient import TestClient
 from asktolearn.app import create_app
 from asktolearn.config import Settings
 from asktolearn.runtime import Services
+from asktolearn.services import fsrs
 from asktolearn.services.learning import (
-    INTERVAL_DAYS,
     MAX_CONCEPT_CHARS,
     MAX_PROFILE_CHARS,
     MAX_QUIZ_RESULTS,
@@ -57,55 +58,115 @@ def _only(store: LearningStore, name: str = "极限"):
 # ---- 掌握度 ----
 
 
-def test_a_correct_answer_moves_up_one_box_and_schedules_the_review(tmp_path: Path) -> None:
+def _iso(moment: datetime) -> str:
+    return moment.isoformat(timespec="seconds")
+
+
+def test_the_first_answer_sets_the_stability_and_schedules_the_review(tmp_path: Path) -> None:
     store = _store(tmp_path)
-    quiz = _Quiz(store)
 
-    for box in range(1, 7):
-        quiz("极限", True)
-        concept = _only(store)
-        assert (concept.attempts, concept.correct, concept.streak, concept.box) == (box,) * 4
-        due = T0 + timedelta(days=INTERVAL_DAYS[box])
-        assert concept.due_at == due.isoformat(timespec="seconds")
-
-    quiz("极限", True)  # 最高一档不再升
-    assert _only(store).box == 6
-
-
-def test_a_wrong_answer_drops_to_box_one_and_resets_the_streak(tmp_path: Path) -> None:
-    store = _store(tmp_path)
-    quiz = _Quiz(store)
-    for _ in range(4):
-        quiz("极限", True)
-
-    quiz("极限", False)
+    _Quiz(store)("极限", True)
 
     concept = _only(store)
-    assert (concept.attempts, concept.correct, concept.streak, concept.box) == (5, 4, 0, 1)
-    assert concept.due_at == (T0 + timedelta(days=1)).isoformat(timespec="seconds")
+    assert (concept.attempts, concept.correct, concept.streak) == (1, 1, 1)
+    assert concept.stability == fsrs.WEIGHTS[2]
+    assert concept.due_at == _iso(T0 + timedelta(days=3))
+    assert concept.last_at == _iso(T0)
 
 
-def test_a_slow_correct_answer_counts_but_does_not_move_up(tmp_path: Path) -> None:
+def test_a_wrong_answer_lowers_the_stability_and_resets_the_streak(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    quiz = _Quiz(store)
+    quiz("极限", True)
+    quiz("极限", True, at=T0 + timedelta(days=3))
+    before = _only(store).stability
+
+    quiz("极限", False, at=T0 + timedelta(days=9))
+
+    concept = _only(store)
+    assert (concept.attempts, concept.correct, concept.streak) == (3, 2, 0)
+    assert concept.stability < before
+    interval = fsrs.interval_days(concept.stability)
+    assert concept.due_at == _iso(T0 + timedelta(days=9 + interval))
+
+
+def test_a_slow_correct_answer_counts_but_is_rated_hard(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    quiz = _Quiz(store)
+
+    quiz("慢", True, elapsed_ms=SLOW_MS + 1)
+    quiz("刚好", True, elapsed_ms=SLOW_MS)  # 刚好 90 秒不算慢
+
+    slow, on_time = _only(store, "慢"), _only(store, "刚好")
+    assert (slow.correct, slow.streak) == (1, 1)
+    assert slow.stability == fsrs.WEIGHTS[1]
+    assert on_time.stability == fsrs.WEIGHTS[2]
+
+
+def test_two_answers_on_the_same_day_use_the_short_term_update(tmp_path: Path) -> None:
     store = _store(tmp_path)
     quiz = _Quiz(store)
     quiz("极限", True)
 
-    quiz("极限", True, elapsed_ms=SLOW_MS + 1)
-    slow = _only(store)
-    assert (slow.correct, slow.streak, slow.box) == (2, 2, 1)
+    quiz("极限", True, at=T0 + timedelta(hours=3))
 
-    quiz("极限", True, elapsed_ms=SLOW_MS)  # 刚好 90 秒不算慢
-    assert _only(store).box == 2
+    expected = fsrs.WEIGHTS[2] * math.exp(fsrs.WEIGHTS[17] * fsrs.WEIGHTS[18])
+    assert _only(store).stability == pytest.approx(expected)
 
 
-def test_a_slow_first_answer_is_due_right_away(tmp_path: Path) -> None:
+def test_retrievability_falls_to_ninety_percent_at_the_due_time(tmp_path: Path) -> None:
     store = _store(tmp_path)
+    _Quiz(store)("极限", True)
+    stability = fsrs.WEIGHTS[2]
 
-    _Quiz(store)("极限", True, elapsed_ms=SLOW_MS + 1)
+    (now,) = store.recent(10, now=T0)
+    assert now.retrievability == 1
+    (later,) = store.recent(10, now=T0 + timedelta(days=stability))
+    assert later.retrievability == pytest.approx(0.9, abs=1e-4)
+    (earlier,) = store.recent(10, now=T0 - timedelta(days=1))
+    assert earlier.retrievability == 1
 
-    concept = _only(store)
-    assert concept.box == 0
-    assert concept.due_at == T0.isoformat(timespec="seconds")
+
+def test_a_leitner_database_is_migrated_and_keeps_its_data(tmp_path: Path) -> None:
+    path = tmp_path / "memory.db"
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "CREATE TABLE concepts (name TEXT PRIMARY KEY, display TEXT NOT NULL,"
+            " attempts INTEGER NOT NULL, correct INTEGER NOT NULL, streak INTEGER NOT NULL,"
+            " box INTEGER NOT NULL, last_at TEXT NOT NULL, due_at TEXT NOT NULL)"
+        )
+        connection.execute(
+            "CREATE TABLE quiz_results (tool_call_id TEXT PRIMARY KEY, concept TEXT NOT NULL,"
+            " correct INTEGER NOT NULL, elapsed_ms INTEGER, at TEXT NOT NULL)"
+        )
+        connection.execute("INSERT INTO quiz_results VALUES ('old-call', 'box0', 1, NULL, 'x')")
+        for box in range(7):
+            connection.execute(
+                "INSERT INTO concepts VALUES (?, ?, 5, 4, 2, ?, ?, ?)",
+                (f"box{box}", f"Box{box}", box, _iso(T0), _iso(T0 + timedelta(days=box))),
+            )
+    store = LearningStore(path)
+
+    migrated = {c.name: c for c in store.recent(10)}
+
+    assert [migrated[f"box{box}"].stability for box in range(7)] == [
+        fsrs.MIN_STABILITY,
+        1,
+        2,
+        4,
+        7,
+        15,
+        30,
+    ]
+    assert migrated["box3"].due_at == _iso(T0 + timedelta(days=3))
+    assert (migrated["box3"].display, migrated["box3"].attempts) == ("Box3", 5)
+    assert (migrated["box3"].correct, migrated["box3"].streak) == (4, 2)
+    # 再开一次不会重复迁移或丢数据，旧的作答记录仍然挡住重发
+    again = LearningStore(path)
+    assert [c.name for c in again.recent(10)].count("box3") == 1
+    assert again.record_quiz("old-call", "box0", True) is False
+    assert again.record_quiz("new-call", "box3", True, at=T0 + timedelta(days=4)) is True
+    assert [c for c in again.recent(10) if c.name == "box3"][0].attempts == 6
 
 
 def test_recording_the_same_call_again_changes_nothing(tmp_path: Path) -> None:
@@ -190,14 +251,16 @@ def test_empty_and_overlong_concept_names_are_rejected(tmp_path: Path) -> None:
 def test_due_lists_overdue_concepts_oldest_first(tmp_path: Path) -> None:
     store = _store(tmp_path)
     quiz = _Quiz(store)
-    quiz("甲", True, at=T0)  # 到期：T0 + 1 天
-    quiz("乙", True, at=T0 - timedelta(days=2))  # 到期：T0 - 1 天
-    quiz("丙", True, at=T0 + timedelta(days=5))  # 还没到
+    quiz("甲", True, at=T0)  # 第一次答对隔 3 天：到期 T0 + 3 天
+    quiz("乙", True, at=T0 - timedelta(days=5))  # 到期 T0 - 2 天
+    quiz("丙", True, at=T0 + timedelta(days=10))  # 还没到
 
-    now = T0 + timedelta(days=1)
+    now = T0 + timedelta(days=3)
     assert [c.name for c in store.due(10, now)] == ["乙", "甲"]
     assert [c.name for c in store.due(1, now)] == ["乙"]
-    assert [c.name for c in store.due(10, T0 + timedelta(days=1) - timedelta(seconds=1))] == ["乙"]
+    assert [c.name for c in store.due(10, now - timedelta(seconds=1))] == ["乙"]
+    assert store.due_total(now) == 2
+    assert store.due_total(now - timedelta(seconds=1)) == 1
 
 
 def test_weak_concepts_are_the_low_rate_or_just_missed_ones(tmp_path: Path) -> None:
@@ -456,6 +519,7 @@ def test_an_empty_learning_view(tmp_path: Path) -> None:
     body = _client(tmp_path).get("/learning").json()
 
     assert body["due"] == body["weak"] == body["recent"] == []
+    assert body["due_total"] == 0
     assert body["stats"] == {"attempts": 0, "correct": 0, "concepts": 0}
     assert body["exam_days_left"] is None
     assert [(i["key"], i["label"], i["value"]) for i in body["profile"]][:2] == [
@@ -484,10 +548,12 @@ def test_the_learning_view_shows_concepts_and_the_profile(tmp_path: Path) -> Non
         "attempts",
         "correct",
         "streak",
-        "box",
         "last_at",
         "due_at",
+        "stability",
+        "retrievability",
     }
+    assert body["due_total"] == 2
     assert body["exam_days_left"] > 0
     exam = next(i for i in body["profile"] if i["key"] == "exam_date")
     assert exam["value"] == "2999-01-01" and exam["updated_at"]
@@ -501,7 +567,7 @@ def test_the_lists_are_capped_at_twenty(tmp_path: Path) -> None:
     body = client.get("/learning").json()
 
     assert len(body["recent"]) == len(body["weak"]) == len(body["due"]) == 20
-    assert body["stats"]["concepts"] == 25
+    assert body["due_total"] == body["stats"]["concepts"] == 25
 
 
 def test_a_concept_can_be_deleted_by_name(tmp_path: Path) -> None:

@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_PREFERENCES, loadPreferences, savePreferences } from "./prefs";
+import {
+  DEFAULT_PREFERENCES,
+  effectiveBoardMode,
+  loadPreferences,
+  savePreferences,
+} from "./prefs";
 
 function memoryStorage(initial?: string) {
   let value = initial ?? null;
@@ -36,9 +41,10 @@ describe("preferences", () => {
       detail: "deep",
       attachBoard: true,
       watchBoard: true,
+      boardMode: "full",
     });
     expect(loadPreferences(storage)).toEqual(saved);
-    expect(saved).toMatchObject({ attachBoard: true, watchBoard: true });
+    expect(saved).toMatchObject({ attachBoard: true, watchBoard: true, boardMode: "full" });
     expect(saved.speechRate).toBe(1.25);
     expect(loadPreferences(storage).thinking).toBe("max");
     expect(loadPreferences(storage).detail).toBe("deep");
@@ -67,6 +73,21 @@ describe("preferences", () => {
     expect(loadPreferences(memoryStorage('{"thinking":"extreme"}')).thinking).toBe("default");
     expect(loadPreferences(memoryStorage('{"thinking":3}')).thinking).toBe("default");
     expect(DEFAULT_PREFERENCES.thinking).toBe("default");
+  });
+
+  it("窄窗口按全屏摆，但不改偏好", () => {
+    expect(effectiveBoardMode("side", false)).toBe("full");
+    expect(effectiveBoardMode("side", true)).toBe("side");
+    expect(effectiveBoardMode("full", true)).toBe("full");
+  });
+
+  it("画板模式默认侧边，只认认识和的值", () => {
+    expect(DEFAULT_PREFERENCES.boardMode).toBe("side");
+    expect(loadPreferences(memoryStorage('{"boardMode":"full"}')).boardMode).toBe("full");
+    expect(loadPreferences(memoryStorage('{"boardMode":"wide"}')).boardMode).toBe("side");
+    expect(
+      savePreferences(memoryStorage(), { ...DEFAULT_PREFERENCES, boardMode: "x" as never }).boardMode,
+    ).toBe("side");
   });
 
   it("旧版本只存了自动朗读时，其余项补默认值", () => {

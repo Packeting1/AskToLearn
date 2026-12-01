@@ -375,10 +375,12 @@ body {
   position: relative;
   flex: 1;
   min-height: 0;
+  overflow: hidden;
   /* 纸张永远是浅色的：发给模型的图要白纸黑字，深色主题下也不跟着变。 */
   background-color: #fdfdfb;
   background-image: radial-gradient(#d8dbe3 1px, transparent 1px);
   background-size: 22px 22px;
+  overscroll-behavior: contain;
 }
 
 .board-canvas {
@@ -387,6 +389,7 @@ body {
   height: 100%;
   cursor: crosshair;
   touch-action: none;
+  overscroll-behavior: contain;
 }
 
 .board-select-box {
@@ -419,6 +422,161 @@ body {
 
 .board-tip {
   font-size: 12px;
+}
+
+/* 全屏：铺满可见视口（软键盘、Pencil 工具栏弹出时按 --vv-height 缩），下面保持挂载但不显示。 */
+.board-panel.board-full {
+  position: fixed;
+  top: var(--vv-top, 0px);
+  right: 0;
+  bottom: auto;
+  left: 0;
+  z-index: 70;
+  width: auto;
+  height: var(--vv-height, 100%);
+  padding-top: var(--safe-top);
+  padding-right: var(--safe-right);
+  padding-left: var(--safe-left);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  animation: board-fade-in 120ms ease-out;
+}
+
+/* 只淡入，不做宽度 / 位置过渡：过渡期间 ResizeObserver 会逐帧触发，画布跟着逐帧重分配。 */
+@keyframes board-fade-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+/* content-visibility 让浏览器跳过排版和绘制，visibility 兜住还不支持它的 WebKit；inert 再挡焦点。 */
+.shell.board-fullscreen > .main,
+.shell.board-fullscreen > .sidebar {
+  content-visibility: hidden;
+  visibility: hidden;
+}
+
+.board-panel:focus {
+  outline: none;
+}
+
+.board-full-bar {
+  flex-wrap: wrap;
+  padding-top: 8px;
+}
+
+/* 工具在左、撤销重做居中、其它操作在右。 */
+.board-full-bar > .board-history {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.board-full-bar > .board-actions {
+  margin-left: 0;
+}
+
+.board-options-list {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.board-options-list label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.board-reference {
+  max-height: 30%;
+  padding: 8px 12px;
+  overflow: auto;
+  font-size: 14px;
+  background: var(--panel);
+  border-bottom: 0.5px solid var(--border);
+  overscroll-behavior: contain;
+}
+
+.board-reference img {
+  display: block;
+  max-width: 100%;
+  max-height: 40vh;
+  margin: 0 auto 8px;
+  border-radius: 8px;
+  object-fit: contain;
+}
+
+.board-reference .markdown {
+  font-size: 14px;
+}
+
+.board-reference-empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.board-scrollbar {
+  position: absolute;
+  right: 3px;
+  width: 3px;
+  background: rgb(31 35 40 / 32%);
+  border-radius: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 220ms ease;
+}
+
+.board-scrollbar.is-visible {
+  opacity: 1;
+}
+
+.board-jump {
+  position: absolute;
+  left: 50%;
+  padding: 4px 10px;
+  font-size: 12px;
+  color: #1f2328;
+  background: rgb(255 255 255 / 92%);
+  border: 0.5px solid #c9ced8;
+  border-radius: 999px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 10%);
+  cursor: pointer;
+  transform: translateX(-50%);
+}
+
+.board-jump.up {
+  top: 6px;
+}
+
+.board-jump.down {
+  bottom: 6px;
+}
+
+.board-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px 12px calc(8px + var(--safe-bottom));
+  background: var(--panel);
+  border-top: 0.5px solid var(--border);
+}
+
+.board-ask .ant-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.board-ask-hint {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
 }
 
 /* 文件阅读器：盖在对话上的一块大浮层，看 PDF / Word / 图片。 */
@@ -1008,6 +1166,19 @@ body {
   }
 }
 
+/* 手机上全屏工具条放不下一行：操作按钮拆到第二行，文字照常显示。 */
+@media (max-width: 600px) {
+  .board-full-bar {
+    row-gap: 4px;
+  }
+
+  .board-full-bar > .board-actions {
+    flex-basis: 100%;
+    justify-content: flex-end;
+    margin-left: 0;
+  }
+}
+
 @media (max-width: 640px) {
   .settings {
     flex-direction: column;
@@ -1541,9 +1712,15 @@ h4.learning-subhead {
     height: 40px;
   }
 
-  .board-head .ant-btn {
+  .board-head .ant-btn,
+  .board-ask .ant-btn {
     min-width: 44px;
     height: 44px;
+  }
+
+  .board-jump {
+    min-height: 36px;
+    padding: 6px 14px;
   }
 
   .conversation-list .ant-conversations-item {

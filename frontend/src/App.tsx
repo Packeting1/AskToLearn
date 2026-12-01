@@ -7,7 +7,7 @@ import {
 } from "@ant-design/icons";
 import { App as AntApp, Badge, Button, ConfigProvider, Drawer, theme } from "antd";
 import type { UIMessage } from "ai";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
 
 import { BoardPanel } from "./components/BoardPanel";
@@ -23,6 +23,7 @@ import { useChildSessions } from "./hooks/useChildSessions";
 import { useDynamicType } from "./hooks/useDynamicType";
 import { useHistory } from "./hooks/useHistory";
 import { useLearningSummary } from "./hooks/useLearningSummary";
+import { useStableCallback } from "./hooks/useStableCallback";
 import { useViewportFit } from "./hooks/useViewportFit";
 import { useWindowWidth } from "./hooks/useWindowWidth";
 import {
@@ -33,7 +34,10 @@ import {
   updateConfig,
 } from "./lib/backend";
 import { type Stroke, boardAnchorId, boardImage, boardSignature } from "./lib/board";
+import { boardReference } from "./lib/boardReference";
+import { type BoardSaver, createBoardSaver } from "./lib/boardSave";
 import { type BoardStore, openBoardStore } from "./lib/boardStore";
+import { escapeAction } from "./lib/boardView";
 import { clientContext } from "./lib/chat";
 import type { BoardSnapshot } from "./lib/clientTools";
 import { fileId } from "./lib/fileId";
@@ -43,7 +47,13 @@ import { openLinksExternally } from "./lib/links";
 import { reviewPrompt, starters } from "./lib/learning";
 import { textOf } from "./lib/messages";
 import { type BookmarkSource, addBookmark, fileSource, quizPrompt } from "./lib/notebook";
-import { type Preferences, getPreferences, updatePreferences } from "./lib/prefs";
+import {
+  type BoardMode,
+  type Preferences,
+  effectiveBoardMode,
+  getPreferences,
+  updatePreferences,
+} from "./lib/prefs";
 import { isIOSDevice, isTouchDevice } from "./lib/platform";
 import { limitQuote } from "./lib/quote";
 
@@ -130,8 +140,13 @@ function Workspace({
   const [boardOpen, setBoardOpen] = useState(false);
   /** 主会话正在回答；画板旁观据此不打扰。 */
   const [answering, setAnswering] = useState(false);
-  /** 画板旁观的提示要预填进主会话输入框的内容。 */
-  const [prefill, setPrefill] = useState<{ id: number; text: string; files: File[] }>();
+  /** 画板旁观的提示要预填进主会话输入框的内容；`send` 为真时预填完直接发出（全屏画板里问 AI）。 */
+  const [prefill, setPrefill] = useState<{
+    id: number;
+    text: string;
+    files: File[];
+    send?: boolean;
+  }>();
   // 记着笔迹属于哪个会话：换会话后、新笔迹还没读回来之前，不能拿旧会话的笔迹去画、去存。
   const [boardState, setBoardState] = useState<{
     id: string;
@@ -162,6 +177,10 @@ function Workspace({
     boardStoreRef.current ??= openBoardStore();
     return boardStoreRef.current;
   }, []);
+  const boardSaver = useRef<BoardSaver | undefined>(undefined);
+  boardSaver.current ??= createBoardSaver((id, strokes) => {
+    void boardStore().then((store) => store.save(id, strokes));
+  });
 
   const online = useBackendOnline(config);
   const capabilities = useCapabilities(config, online);
@@ -176,20 +195,52 @@ function Workspace({
   const width = useWindowWidth();
   const wide = width >= SIDEBAR_MIN_WIDTH;
   const dockBoard = width >= BOARD_DOCK_MIN_WIDTH;
+  // 窄窗口里侧边本来就铺满，直接按全屏摆；不改写偏好，回到宽窗口还是原来的模式。
+  const boardMode: BoardMode = effectiveBoardMode(preferences.boardMode, wide);
+  const boardFull = boardOpen && boardMode === "full";
 
-  // 外接键盘（妙控键盘）上按 Esc 收起画板或阅读器；弹窗、抽屉开着时 Esc 归它们。
+  const setBoardMode = useCallback(
+    (next: BoardMode) => {
+      onPreferences(updatePreferences({ ...getPreferences(), boardMode: next }));
+    },
+    [onPreferences],
+  );
+  const toggleBoardMode = useCallback(() => {
+    setBoardMode(getPreferences().boardMode === "full" ? "side" : "full");
+  }, [setBoardMode]);
+  const closeBoard = useCallback(() => {
+    boardSaver.current?.flush();
+    setBoardOpen(false);
+  }, []);
+
+  // 外接键盘（妙控键盘）上按 Esc：先关阅读器；全屏画板先退回侧边，侧边才关掉。
   const overlayOpen = boardOpen || readerFile !== undefined;
   const modalOpen = settingsOpen || activeChild !== undefined;
   useEffect(() => {
     if (!overlayOpen || modalOpen) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
-      setReader(undefined);
-      setBoardOpen(false);
+      const action = escapeAction({
+        readerOpen: Boolean(readerFile),
+        boardOpen,
+        full: wide && preferences.boardMode === "full",
+      });
+      if (action === "reader") setReader(undefined);
+      else if (action === "side") setBoardMode("side");
+      else if (action === "close") closeBoard();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [overlayOpen, modalOpen]);
+  }, [
+    overlayOpen,
+    modalOpen,
+    readerFile,
+    boardOpen,
+    wide,
+    preferences.boardMode,
+    setBoardMode,
+    closeBoard,
+  ]);
 
   // 浮层关掉后，读屏和键盘的焦点回到打开它的按钮，不要掉到页面最前面。
   const closedOverlay = useRef<"board" | "file" | undefined>(undefined);
@@ -236,8 +287,9 @@ function Workspace({
     };
   }, [readerFile, readerKey, loadByFile]);
 
-  // 一个会话一块画板，换会话就换成那一块。
+  // 一个会话一块画板，换会话就换成那一块；旧会话还没落盘的笔迹先写完再读新的。
   useEffect(() => {
+    boardSaver.current?.flush();
     let active = true;
     const id = session.id;
     void boardStore()
@@ -253,10 +305,25 @@ function Workspace({
   const updateBoard = useCallback(
     (strokes: Stroke[]) => {
       setBoardState({ id: session.id, strokes, updatedAt: Date.now() });
-      void boardStore().then((store) => store.save(session.id, strokes));
+      boardSaver.current?.schedule(session.id, strokes);
     },
-    [boardStore, session.id],
+    [session.id],
   );
+
+  // 页面被切走、关掉时写盘：防抖窗口里的最后一笔不能丢。
+  useEffect(() => {
+    const flush = () => boardSaver.current?.flush();
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, []);
 
   /** 打开一个已经存在的子会话（BTW）。 */
   async function openChild(id: string) {
@@ -326,6 +393,7 @@ function Workspace({
 
   /** 画板里框选的那块开子会话：图片先进输入框，提问之后才建记录。 */
   function askFromBoard(file: File) {
+    boardSaver.current?.flush();
     setBoardOpen(false);
     draftChild(boardAnchorId(session.id), { files: [file] });
   }
@@ -345,6 +413,7 @@ function Workspace({
 
   /** 打开文件时收起画板：两块浮层同时出现会挡住内容。 */
   function openReader(picked: File) {
+    boardSaver.current?.flush();
     setBoardOpen(false);
     setReader((current) => ({ file: picked, key: (current?.key ?? 0) + 1 }));
   }
@@ -383,6 +452,7 @@ function Workspace({
 
   /** 换会话前把抽屉、子会话、画板、阅读器都收起来。 */
   function resetViews() {
+    boardSaver.current?.flush();
     setPrefill(undefined);
     setDrawerOpen(false);
     setActiveChild(undefined);
@@ -435,6 +505,7 @@ function Workspace({
 
   async function deleteConversation(id: string) {
     deleted.current.add(id);
+    boardSaver.current?.flush();
     await history.remove(id);
     void (await boardStore()).clear(id);
     setActiveChild(undefined);
@@ -444,6 +515,7 @@ function Workspace({
 
   async function clearHistory() {
     deleted.current.add(session.id);
+    boardSaver.current?.flush();
     await history.clear();
     void (await boardStore()).clearAll();
     startNew();
@@ -490,7 +562,34 @@ function Workspace({
 
   const status = online === undefined ? "检查连接…" : online ? "已连接" : "无法连接";
   const badge = online === undefined ? "processing" : online ? "success" : "error";
-  const boardSessions = childSessions.filter(fromBoard);
+  const boardSessions = useMemo(() => childSessions.filter(fromBoard), [childSessions, fromBoard]);
+
+  // BoardPanel 是 memo 的：回答流式输出时 App 每一帧都重渲染，这些回调必须引用不变。
+  const onOpenChild = useStableCallback((id: string) => void openChild(id));
+  const onAskBoard = useStableCallback((file: File) => askFromBoard(file));
+  const getQuestion = useStableCallback(lastQuestion);
+  const getReference = useStableCallback(() => {
+    const messages = latest.current?.id === session.id ? latest.current.messages : session.messages;
+    return boardReference(messages);
+  });
+  const onAskNote = useStableCallback((file: File, text: string) => {
+    setPrefill({ id: Date.now(), text, files: [file] });
+    // 预填进输入框：全屏时看不到输入框，先退回侧边；窄窗口没有侧边，直接收起来。
+    setBoardMode("side");
+    if (!wide) closeBoard();
+  });
+  const onAskAI = useStableCallback((file: File, text: string) => {
+    setPrefill({ id: Date.now(), text, files: [file], send: true });
+    // 回答在主会话里流出来，画板退回侧边才看得见；窄窗口没有侧边，直接收起来。
+    setBoardMode("side");
+    if (!wide) closeBoard();
+  });
+  const onAttachBoard = useStableCallback((value: boolean) => {
+    onPreferences(updatePreferences({ ...getPreferences(), attachBoard: value }));
+  });
+  const onWatchBoard = useStableCallback((value: boolean) => {
+    onPreferences(updatePreferences({ ...getPreferences(), watchBoard: value }));
+  });
 
   // 子会话在抽屉和主区域之间切换时会重新挂载，所以初始消息取手里最新的那份。
   const childView = activeChild ? (
@@ -529,9 +628,11 @@ function Workspace({
   ) : null;
 
   return (
-    <div className="shell">
+    <div className={boardFull ? "shell board-fullscreen" : "shell"}>
       {wide ? (
-        <aside className="sidebar">{panel}</aside>
+        <aside className="sidebar" inert={boardFull}>
+          {panel}
+        </aside>
       ) : (
         <Drawer
           open={drawerOpen}
@@ -545,8 +646,11 @@ function Workspace({
         </Drawer>
       )}
 
-      {/* 画板浮在右边，窗口够宽时给主区域留出位置，免得盖住输入框。 */}
-      <main className={boardOpen && dockBoard ? "main board-docked" : "main"}>
+      {/* 画板浮在右边，窗口够宽时给主区域留出位置，免得盖住输入框；全屏时下面保持挂载但不可见、不可聚焦。 */}
+      <main
+        className={boardOpen && boardMode === "side" && dockBoard ? "main board-docked" : "main"}
+        inert={boardFull}
+      >
         <header className={wide ? "topbar" : "topbar topbar-compact"}>
           {!wide && (
             <Button
@@ -575,7 +679,8 @@ function Workspace({
             aria-pressed={boardOpen}
             onClick={() => {
               setReader(undefined);
-              setBoardOpen((open) => !open);
+              if (boardOpen) closeBoard();
+              else setBoardOpen(true);
             }}
           >
             画板
@@ -635,20 +740,26 @@ function Workspace({
 
       {boardOpen && (
         <BoardPanel
+          key={session.id}
           strokes={boardStrokes}
           sessions={boardSessions}
-          onOpenChild={(id) => void openChild(id)}
+          onOpenChild={onOpenChild}
           onStrokes={updateBoard}
-          onAskBoard={askFromBoard}
+          onAskBoard={onAskBoard}
           attachBoard={preferences.attachBoard}
-          onAttachBoard={(value) => onPreferences(updatePreferences({ ...preferences, attachBoard: value }))}
+          onAttachBoard={onAttachBoard}
           canWatch={capabilities.boardGlance}
           watchBoard={preferences.watchBoard}
-          onWatchBoard={(value) => onPreferences(updatePreferences({ ...preferences, watchBoard: value }))}
+          onWatchBoard={onWatchBoard}
           busy={answering}
-          getQuestion={lastQuestion}
-          onAskNote={(file, text) => setPrefill({ id: Date.now(), text, files: [file] })}
-          onClose={() => setBoardOpen(false)}
+          getQuestion={getQuestion}
+          onAskNote={onAskNote}
+          mode={boardMode}
+          canToggleMode={wide}
+          onToggleMode={toggleBoardMode}
+          getReference={getReference}
+          onAskAI={onAskAI}
+          onClose={closeBoard}
         />
       )}
 

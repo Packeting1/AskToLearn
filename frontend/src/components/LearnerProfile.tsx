@@ -88,6 +88,14 @@ export function LearnerProfile({ profile, notes, change }: LearnerProfileProps) 
                     label={`笔记：${note.text}`}
                     onSave={(text) => text && void change(() => updateNote(note.id, text))}
                   />
+                  <Select
+                    className="note-kind"
+                    size="small"
+                    value={note.kind}
+                    onChange={(next) => void change(() => updateNote(note.id, note.text, next))}
+                    options={NOTE_KINDS.map(({ kind: value, label: name }) => ({ value, label: name }))}
+                    aria-label={`分类：${note.text}`}
+                  />
                   <DeleteButton
                     label={`删除笔记：${note.text}`}
                     title="删除这条笔记？"

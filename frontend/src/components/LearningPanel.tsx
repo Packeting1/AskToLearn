@@ -9,6 +9,7 @@ import {
   accuracyPercent,
   deleteConcept,
   dueLabel,
+  dueTotal,
   fetchLearning,
   fetchNotes,
 } from "../lib/learning";
@@ -106,7 +107,7 @@ function Overview({ view }: { view: LearningView }) {
           <span>知识点</span>
         </div>
         <div>
-          <strong>{view.due.length}</strong>
+          <strong>{dueTotal(view)}</strong>
           <span>到期复习</span>
         </div>
       </div>
@@ -159,6 +160,7 @@ export function LearningPanel({ open, onClose, onReview, onChanged }: LearningPa
   const view = data?.view;
   const groups = view && groupConcepts(view);
   const dueNames = view?.due.map((concept) => concept.display) ?? [];
+  const dueCount = view ? dueTotal(view) : 0;
   const removeConcept = (name: string) => void change(() => deleteConcept(name));
 
   return (
@@ -170,8 +172,8 @@ export function LearningPanel({ open, onClose, onReview, onChanged }: LearningPa
       title="我的学习"
       className="learning-drawer"
       extra={
-        <Button type="primary" disabled={dueNames.length === 0} onClick={() => onReview(dueNames)}>
-          开始复习{dueNames.length > 0 && ` (${dueNames.length})`}
+        <Button type="primary" disabled={dueCount === 0} onClick={() => onReview(dueNames)}>
+          开始复习{dueCount > 0 && ` (${dueCount})`}
         </Button>
       }
     >

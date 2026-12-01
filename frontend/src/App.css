@@ -1147,6 +1147,11 @@ h4.learning-subhead {
   margin-top: 12px;
 }
 
+.note-kind {
+  flex: none;
+  width: 92px;
+}
+
 .note-add .ant-select {
   flex: none;
   width: 104px;

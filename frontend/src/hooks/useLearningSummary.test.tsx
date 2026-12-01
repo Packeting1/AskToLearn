@@ -27,10 +27,10 @@ function mount(enabled: boolean) {
 
 const flush = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
 
-function backend(dueNames: string[], kinds: string[]) {
+function backend(dueNames: string[], kinds: string[], dueTotal?: number) {
   fetchMock.mockImplementation(async (input: string) =>
     String(input).endsWith("/learning")
-      ? Response.json({ due: dueNames.map((display) => ({ display })) })
+      ? Response.json({ due: dueNames.map((display) => ({ display })), due_total: dueTotal })
       : Response.json({ notes: kinds.map((kind) => ({ kind })) }),
   );
 }
@@ -50,12 +50,12 @@ describe("useLearningSummary", () => {
     backend(["A", "B"], ["habit", "confusion"]);
     mount(true);
     await flush();
-    expect(latest.summary).toEqual({ dueNames: ["A", "B"], hasConfusion: true });
+    expect(latest.summary).toEqual({ dueNames: ["A", "B"], dueCount: 2, hasConfusion: true });
 
     backend(["A"], ["habit"]);
     act(() => void window.dispatchEvent(new Event("focus")));
     await flush();
-    expect(latest.summary).toEqual({ dueNames: ["A"], hasConfusion: false });
+    expect(latest.summary).toEqual({ dueNames: ["A"], dueCount: 1, hasConfusion: false });
 
     backend([], []);
     act(() => latest.refresh());
@@ -70,7 +70,14 @@ describe("useLearningSummary", () => {
     fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
     act(() => latest.refresh());
     await flush();
-    expect(latest.summary).toEqual({ dueNames: [], hasConfusion: false });
+    expect(latest.summary).toEqual({ dueNames: [], dueCount: 0, hasConfusion: false });
+  });
+
+  it("到期数用后端给的总数，名字仍只有列表里的几个", async () => {
+    backend(["A", "B"], [], 57);
+    mount(true);
+    await flush();
+    expect(latest.summary).toMatchObject({ dueNames: ["A", "B"], dueCount: 57 });
   });
 
   it("没开记忆时不发任何请求", async () => {

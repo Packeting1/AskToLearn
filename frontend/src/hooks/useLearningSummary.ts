@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { BackendConfig } from "../lib/backend";
-import { fetchLearning, fetchNotes } from "../lib/learning";
+import { dueTotal, fetchLearning, fetchNotes } from "../lib/learning";
 
 export interface LearningSummary {
   /** 到期待复习的知识点名（最多 20 个）。 */
   dueNames: string[];
+  /** 到期总数，不受 `dueNames` 条数上限影响。 */
+  dueCount: number;
   /** 笔记里有没有"卡点"。 */
   hasConfusion: boolean;
 }
 
-const EMPTY: LearningSummary = { dueNames: [], hasConfusion: false };
+const EMPTY: LearningSummary = { dueNames: [], dueCount: 0, hasConfusion: false };
 
 /**
  * 侧栏徽标和欢迎页起手按钮用的一点摘要。开着时在挂载、窗口重新获得焦点时取一次，
@@ -30,6 +32,7 @@ export function useLearningSummary(enabled: boolean, config: BackendConfig) {
         if (current.signal.aborted) return;
         setSummary({
           dueNames: view.due.map((concept) => concept.display),
+          dueCount: dueTotal(view),
           hasConfusion: notes.some((note) => note.kind === "confusion"),
         });
       })

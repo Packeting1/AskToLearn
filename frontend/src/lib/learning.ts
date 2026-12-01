@@ -27,6 +27,8 @@ export interface LearningView {
   stats: { attempts: number; correct: number; concepts: number };
   profile: ProfileItem[];
   exam_days_left: number | null;
+  /** 到期知识点总数（`due` 只有前 20 条）；旧后端没有这个字段。 */
+  due_total?: number;
 }
 
 export type NoteKind = "habit" | "confusion" | "other";
@@ -96,8 +98,14 @@ export async function addNote(text: string, kind: NoteKind, request: FetchLike =
   await call(request, "/memory", "POST", { text, kind });
 }
 
-export async function updateNote(id: number, text: string, request: FetchLike = backendRequest) {
-  await call(request, `/memory/${id}`, "PATCH", { text });
+/** `kind` 省略表示不改分类。 */
+export async function updateNote(
+  id: number,
+  text: string,
+  kind?: NoteKind,
+  request: FetchLike = backendRequest,
+) {
+  await call(request, `/memory/${id}`, "PATCH", { text, kind });
 }
 
 export async function deleteNote(id: number, request: FetchLike = backendRequest) {
@@ -106,6 +114,10 @@ export async function deleteNote(id: number, request: FetchLike = backendRequest
 
 export async function clearNotes(request: FetchLike = backendRequest) {
   await call(request, "/memory", "DELETE");
+}
+
+export function dueTotal(view: Pick<LearningView, "due" | "due_total">): number {
+  return view.due_total ?? view.due.length;
 }
 
 export function accuracyPercent(concept: Pick<Concept, "attempts" | "correct">): number {
@@ -140,10 +152,11 @@ export function starters(
   capabilities: Pick<Capabilities, "learning" | "quiz">,
   dueNames: string[],
   hasConfusion: boolean,
+  dueCount = dueNames.length,
 ): Starter[] {
   const result: Starter[] = [];
-  if (capabilities.learning && dueNames.length > 0) {
-    result.push({ label: `复习到期的 ${dueNames.length} 个知识点`, text: reviewPrompt(dueNames) });
+  if (capabilities.learning && dueCount > 0) {
+    result.push({ label: `复习到期的 ${dueCount} 个知识点`, text: reviewPrompt(dueNames) });
   }
   if (capabilities.quiz) result.push({ label: "考我一道题", text: "考我一道题。" });
   if (capabilities.learning && hasConfusion) {

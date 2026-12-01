@@ -1,4 +1,4 @@
-import { BulbOutlined, PictureOutlined } from "@ant-design/icons";
+import { BulbOutlined, HighlightOutlined, PictureOutlined } from "@ant-design/icons";
 import { Attachments, type AttachmentsProps, Sender } from "@ant-design/x";
 import { Button, Flex, type GetRef, Segmented, Tooltip, Typography, Upload } from "antd";
 import type { FileUIPart } from "ai";
@@ -34,6 +34,10 @@ interface ComposerProps {
   onStop: () => void;
   /** 开始录音前调用：正在朗读时要先停下来，否则会被麦克风录进去。 */
   onVoiceStart: () => void;
+  /** 把当前画板导出成图片发出去；没有画板就不传。 */
+  onQuoteBoard?: () => Promise<File | undefined>;
+  /** 打开时先放进输入框的图片（画板里框选出来的那块）。 */
+  initialFiles?: File[];
 }
 
 let pictureCount = 0;
@@ -73,6 +77,8 @@ export function Composer({
   onSend,
   onStop,
   onVoiceStart,
+  onQuoteBoard,
+  initialFiles,
 }: ComposerProps) {
   const [text, setText] = useState("");
   const [images, setImages] = useState<Picture[]>([]);
@@ -118,6 +124,29 @@ export function Composer({
       setNotice(error instanceof Error ? error.message : "无法添加图片");
     } finally {
       setPreparing((count) => count - 1);
+    }
+  }
+
+  // 画板里框选出来的那块，打开输入框就先放进图片列表。
+  const seeded = useRef(false);
+  const addImagesRef = useRef(addImages);
+  useEffect(() => {
+    addImagesRef.current = addImages;
+  });
+  useEffect(() => {
+    if (seeded.current || !initialFiles?.length) return;
+    seeded.current = true;
+    void addImagesRef.current(initialFiles);
+  }, [initialFiles]);
+
+  async function quoteBoard() {
+    if (!onQuoteBoard) return;
+    setNotice(undefined);
+    try {
+      const file = await onQuoteBoard();
+      if (file) await addImages([file]);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "无法读取画板");
     }
   }
 
@@ -288,7 +317,7 @@ export function Composer({
         </>
       }
       prefix={
-        (capabilities.thinking || capabilities.vision) && (
+        (capabilities.thinking || capabilities.vision || onQuoteBoard) && (
           <Flex align="center" gap={4}>
             {capabilities.thinking && (
               <Tooltip title="下一次提问的思考强度，越深越准，出第一个字也越慢">
@@ -299,6 +328,19 @@ export function Composer({
                   onClick={() => setThinkingOpen((open) => !open)}
                 >
                   {thinkingLabel(thinking)}
+                </Button>
+              </Tooltip>
+            )}
+            {capabilities.vision && onQuoteBoard && (
+              <Tooltip title="把现在的画板发给模型一起看">
+                <Button
+                  type="text"
+                  aria-label="画板"
+                  icon={<HighlightOutlined />}
+                  disabled={toolsBusy || images.length >= MAX_IMAGES}
+                  onClick={() => void quoteBoard()}
+                >
+                  画板
                 </Button>
               </Tooltip>
             )}

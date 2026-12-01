@@ -1,0 +1,301 @@
+/* 首次问卷：整屏一张表单，iPad 竖屏铺满可见视口，软键盘弹出时跟着 --vv-* 走。 */
+
+.survey-backdrop {
+  position: fixed;
+  top: var(--vv-top, 0px);
+  right: 0;
+  left: 0;
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--vv-height, 100%);
+  padding: 24px;
+  background: var(--bg);
+}
+
+.survey-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(760px, 100%);
+  height: min(820px, 100%);
+  overflow: hidden;
+  background: var(--bg);
+  border: 0.5px solid var(--border);
+  border-radius: 18px;
+  outline: none;
+  box-shadow: 0 24px 64px rgb(0 0 0 / 18%);
+}
+
+.survey-head {
+  display: flex;
+  flex: none;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 16px calc(16px + var(--safe-right)) 12px calc(16px + var(--safe-left));
+  border-bottom: 0.5px solid var(--border);
+}
+
+.survey-head-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.survey-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.survey-lead {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.survey-head-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+}
+
+.survey-progress {
+  display: flex;
+  flex: none;
+  gap: 12px;
+  align-items: center;
+  padding: 10px calc(16px + var(--safe-right)) 0 calc(16px + var(--safe-left));
+}
+
+.survey-progress .ant-progress {
+  flex: 1;
+  margin: 0;
+}
+
+.survey-progress-text {
+  flex: none;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.survey-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  padding: 12px calc(16px + var(--safe-right)) 16px calc(16px + var(--safe-left));
+  overflow-y: auto;
+}
+
+.survey-foot {
+  display: flex;
+  flex: none;
+  gap: 12px;
+  justify-content: flex-end;
+  padding: 12px calc(16px + var(--safe-right)) calc(12px + var(--safe-bottom))
+    calc(16px + var(--safe-left));
+  border-top: 0.5px solid var(--border);
+}
+
+.survey-loading {
+  align-self: center;
+  margin: 48px 0;
+}
+
+.survey-error {
+  flex: none;
+}
+
+.survey-questions {
+  padding: 4px 16px;
+}
+
+.survey-question + .survey-question {
+  border-top: 0.5px solid var(--border);
+}
+
+.survey-question {
+  padding: 14px 0;
+}
+
+.survey-question-text {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.survey-hint {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.survey-scale {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.survey-chip {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 12px;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.survey-chip.is-picked {
+  color: #fff;
+  background: var(--user-bubble);
+  border-color: var(--user-bubble);
+}
+
+.survey-chip-score {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  font-size: 12px;
+  background: var(--quote);
+  border-radius: 50%;
+}
+
+.survey-chip.is-picked .survey-chip-score {
+  color: var(--user-bubble);
+  background: #fff;
+}
+
+.survey-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.survey-option {
+  min-height: 44px;
+  padding: 8px 14px;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.survey-option.is-picked {
+  color: #fff;
+  background: var(--user-bubble);
+  border-color: var(--user-bubble);
+}
+
+.survey-input {
+  margin-top: 10px;
+}
+
+.survey-card {
+  padding: 12px 16px;
+  background: var(--panel);
+  border-radius: 12px;
+}
+
+/* 卡片里的题目不再套一层白底，否则会像卡片里又一张卡。 */
+.survey-card .survey-questions {
+  padding: 0;
+  background: none;
+  border-radius: 0;
+}
+
+.survey-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.survey-card-title {
+  flex: 1;
+  min-width: 120px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.survey-card-actions {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.survey-tag {
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--muted);
+  background: var(--quote);
+  border-radius: 999px;
+}
+
+.survey-done {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+  padding: 40px 8px;
+  text-align: center;
+}
+
+.survey-done h3 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.survey-done-icon {
+  font-size: 40px;
+  color: var(--user-bubble);
+}
+
+.survey-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: center;
+}
+
+/* 触屏上控件不能再缩小；问卷本身就按 44pt 排的。 */
+@media (pointer: coarse) {
+  .survey-chip,
+  .survey-option {
+    min-height: 48px;
+  }
+}
+
+@media (max-width: 899px) {
+  .survey-backdrop {
+    padding: 0;
+  }
+
+  .survey-panel {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .survey-head {
+    padding-top: calc(12px + var(--safe-top));
+  }
+}

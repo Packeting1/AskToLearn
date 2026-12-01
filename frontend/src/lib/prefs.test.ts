@@ -26,6 +26,12 @@ describe("preferences", () => {
     expect(DEFAULT_PREFERENCES.showThinking).toBe(true);
     expect(DEFAULT_PREFERENCES.attachBoard).toBe(false);
     expect(DEFAULT_PREFERENCES.watchBoard).toBe(false);
+    expect(DEFAULT_PREFERENCES.surveyDismissed).toBe(false);
+  });
+
+  it("问卷的「以后再说」标记只认 true", () => {
+    expect(loadPreferences(memoryStorage('{"surveyDismissed":true}')).surveyDismissed).toBe(true);
+    expect(loadPreferences(memoryStorage('{"surveyDismissed":"yes"}')).surveyDismissed).toBe(false);
   });
 
   it("保存后能读回来", () => {
@@ -44,6 +50,7 @@ describe("preferences", () => {
       boardMode: "full",
       glanceQuietSeconds: 30,
       glanceMinGapSeconds: 120,
+      surveyDismissed: true,
     });
     expect(loadPreferences(storage)).toEqual(saved);
     expect(saved).toMatchObject({
@@ -52,6 +59,7 @@ describe("preferences", () => {
       boardMode: "full",
       glanceQuietSeconds: 30,
       glanceMinGapSeconds: 120,
+      surveyDismissed: true,
     });
     expect(saved.speechRate).toBe(1.25);
     expect(loadPreferences(storage).thinking).toBe("max");

@@ -62,6 +62,8 @@ export interface Preferences {
   glanceQuietSeconds: number;
   /** 画板旁观：两次自动看之间至少隔多少秒，省 token。 */
   glanceMinGapSeconds: number;
+  /** 首启问卷点过「以后再说」：不再自动弹，只能从设置或个人资料进。 */
+  surveyDismissed: boolean;
 }
 
 export const SPEECH_RATE_MIN = 0.5;
@@ -88,6 +90,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   boardMode: "side",
   glanceQuietSeconds: GLANCE_QUIET_DEFAULT,
   glanceMinGapSeconds: GLANCE_GAP_DEFAULT,
+  surveyDismissed: false,
 };
 
 const STORAGE_KEY = "asktolearn.preferences";
@@ -151,6 +154,7 @@ export function loadPreferences(storage: ReadableStorage): Preferences {
         GLANCE_GAP_MAX,
         GLANCE_GAP_DEFAULT,
       ),
+      surveyDismissed: value.surveyDismissed === true,
     };
   } catch {
     return DEFAULT_PREFERENCES;
@@ -182,6 +186,7 @@ export function savePreferences(storage: WritableStorage, preferences: Preferenc
       GLANCE_GAP_MAX,
       GLANCE_GAP_DEFAULT,
     ),
+    surveyDismissed: preferences.surveyDismissed === true,
   };
   try {
     storage.setItem(STORAGE_KEY, JSON.stringify(normalized));

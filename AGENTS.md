@@ -6,7 +6,7 @@
 
 - 路线：先做 **Windows 桌面端**，之后做 **iPad 端**。iPad 端在桌面端稳定前不开始，但设计上必须为它留好接口（见"iPad 约束"）。
 - 已完成：后端和前端脚手架；文字提问 → 流式回答（含 markstream-react 的 Markdown、代码块和 LaTeX 公式渲染）的完整链路；后端访问令牌；前端可配置后端地址；图片提问（选择 / 粘贴，客户端压缩）；语音输入（录音 → 后端 `/stt` → 填入输入框）；回答朗读（逐句 `/tts`）；`/capabilities` 让前端只显示后端已配置的功能；后端配置页 `/admin`（在浏览器里改配置、测试连通性，保存即热更新）。
-- 已完成（界面）：用 antd 6 + `@ant-design/x` 2 重做前端——会话侧栏与历史会话（存本机 IndexedDB）、朗读按钮改为图标、设置里的自动朗读开关、选中文字引用提问、浅色/深色跟随系统。
+- 已完成（界面）：用 antd 6 + `@ant-design/x` 2 重做前端——会话侧栏与历史会话（存本机 IndexedDB）、朗读按钮改为图标、设置里的自动朗读开关、选中文字引用提问、浅色/深色跟随系统；朗读边生成边读（分句合成），公式转成中文念。
 - 未完成：SQLite 存储、Harness 的 Memory 与 Compaction、sidecar 打包（目前桌面端需要手动先启动后端）、令牌的安全存储（目前存在前端 localStorage）。
 - 已决定：LLM 用 OpenCode Go（用户订阅）上的 DeepSeek V4.1 Flash，**思考不关闭**；厂商和模型只在后端配置；iPad 端只填后端地址；STT / TTS 用远程部署的 OpenAI 兼容服务（mlx-audio，地址在部署时用环境变量或配置页填，形如 `http://<语音服务器>:<端口>/v1`）：STT 是 `mlx-community/Qwen3-ASR-1.7B-8bit`，TTS 是 `mlx-community/fish-audio-drama-3-4bit`（用参考音频克隆音色）。
 - 默认模型是离线的 `test`：返回固定文本，用来调试界面。连接真实模型和语音服务在配置页 `/admin` 里填，或见 `backend/.env.example`。STT / TTS 已写入 `backend/data/config.json`，LLM 的 API Key 还没填。
@@ -185,7 +185,9 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 深色模式跟随 `prefers-color-scheme`：antd 用 `theme.darkAlgorithm`（`hooks/useDarkMode`），自定义颜色走 `App.css` 的 CSS 变量，`<html data-theme>` 由 `App` 同步。不要新增直接写死颜色的样式。
 - 会话状态在 `components/ChatView.tsx`：每个会话挂一个实例（`key` 是会话 id），`useChat` 的 `id` 就是会话 id。后端用它经 UUIDv5 派生 OpenCode 会话头，所以**换会话必须换 id，继续旧会话必须沿用同一个 id**。
 - 历史会话存在**本机** IndexedDB，后端不存（每台设备各自一份）：`lib/history.ts`。分两个 store，`conversations` 只存标题和更新时间（列表不用读出图片），`contents` 存消息；图片是压缩后的 JPEG data URI。**不做自动清理**：会话只在用户显式删除时消失，删就整条删（消息不能单独删，也没给消息留删除入口）。列表分批加载（`store.list({ offset, limit })`，侧栏每页 20 条，滚到底再取下一页）；一页没撑满侧栏时 `ConversationPanel` 自动补一页，否则没有滚动条就没法上拉。生成结束后 `ChatView` 把消息交回 `App` 写入；删除会话时用 `deleted` 集合挡住卸载时的补写，否则删掉又会写回来。
-- 自动朗读是偏好项（`lib/prefs.ts`，localStorage 键 `asktolearn.preferences`，默认关）：流结束、`status === "ready"` 且后端 TTS 可用时朗读最后一条助手消息；打开历史会话时不重读旧回答（`restored` 集合）。自动播放没有用户手势，所以 `Composer` 在点击发送的同步流程里调用 `speaker.prime()` 解锁 `<audio>`。
+- 自动朗读是偏好项（`lib/prefs.ts`，localStorage 键 `asktolearn.preferences`，默认关）：后端 TTS 可用时，**回答还在生成就边生成边读**。`ChatView` 盯着最后一条助手消息的文字长度，把新增部分喂给 `useSpeaker.push`，凑够一句就送合成；`status` 变 `ready` 时 `end()` 把剩下的一次读完。打开历史会话不重读旧回答（`restored` 集合），用户点停止/开始录音/发新消息后这条回答不再自动接着读（`skipped` 集合）。自动播放没有用户手势，所以 `Composer` 在点击发送的同步流程里调用 `speaker.prime()` 解锁 `<audio>`。
+- 朗读的分句在 `lib/speechStream.ts`（`SpeechStream`）：句末标点 `。！？!?；;` 和换行切句，`.` 后面跟空白才算句末（`Dr.`、`e.g.` 之类的缩写除外）；不足 12 字并到下一句，超过 100 字在逗号/顿号/空格处切开；代码块整段跳过只留一句提示；`$...$`、`$$...$$` 收齐后才转写，没闭合的公式等下一块增量，所以不会把半截 TeX 念出来。
+- 公式朗读靠 `lib/mathSpeech.ts` 的 `texToSpeech`：分式读作"b 分之 a"、偏导分式读作"f 对 x 的偏导"、上下标读"的平方/下标 0"、求和积分带上范围、希腊字母和比较符号换成中文；认不出的命令丢掉。TTS 模型没有读 LaTeX 的能力，改提示词也不如就地转写可靠。
 - 引用提问：在消息区选中文字后，右下角浮出"引用提问"（`hooks/useSelectionQuote.ts` + `lib/selection.ts`）。摘录时把 KaTeX 的排版结果换回 TeX 原文（读 `annotation[encoding="application/x-tex"]`，行内 `$...$`、独立 `$$...$$`），段落之间空一行、列表写成 `- `、表格用制表符。引用以 `> ...` 引用块 + 空行 + 问题拼成一条提问（`lib/quote.ts`），用户消息气泡再把两者拆开显示。
 - `Sender` 只按文字是否为空决定发送按钮能否点，所以只贴了图片时 `value` 先塞一个空格（`IMAGE_ONLY_VALUE`），提交时 trim。以后升级 x 要先看这条还需要不需要。
 - `ChatView` 里贴底滚动用 `stickRef`：用户往上翻看时不强制滚到底。改动消息列表时保留这个行为。
@@ -206,8 +208,8 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 后端不跑任何语音模型。`ASKTOLEARN_STT_*`、`ASKTOLEARN_TTS_*` 的 base_url 和 model 必须成对设置，未设置的功能在 `/capabilities` 里为 false，前端隐藏对应按钮。`voice`、`lang_code`、`speed`、`instruct`、`ref_audio`、`ref_text` 只在设置后才发给服务端，取值以服务端模型为准。
 - 声音克隆（fish-audio-drama-3）：`ASKTOLEARN_TTS_REF_AUDIO` 是**语音服务器本机上的路径**（形如 `/Users/<用户名>/.mlx-audio/voices/voice.wav`），mlx-audio 服务端用 `os.path.exists` 校验，不存在返回 400；`ASKTOLEARN_TTS_REF_TEXT` 必须是这段音频里说的原话，设了 `ref_text` 就必须有 `ref_audio`。该模型需要 mlx-audio >= 0.6.2，输出 44.1 kHz，磁盘约 22 GB、峰值内存约 26 GB，首次请求要加载模型（后端语音请求超时 120 秒）。带 `ref_audio` 的请求在 mlx-audio 里不走批处理。许可是 Fish Audio Community License，对商用和托管服务有限制，对外提供服务前要读。**克隆请求已在已部署的后端上跑通**（带 `ref_audio` / `ref_text` 返回 200，约 1.7 秒合成 2 秒语音）；声音像不像参考音色，没有人耳确认。若出现 500，可能与 mlx-audio 处理 `ref_audio` 的路径有关，要看服务端日志。
 - 注意 mlx-audio 的 STT 端点默认返回 ndjson，后端请求时固定带 `response_format=json`。
-- 前端把录音在浏览器里解码并重采样为 16 kHz 单声道 WAV，以原始请求体 POST 到 `/stt`（Content-Type 必须是 `audio/*`），所以后端不需要 `python-multipart`。转写结果填入输入框，不自动发送。
-- 朗读：前端用 `toSpeakable` 去掉 Markdown、代码和公式，`splitSentences` 分句，`SentencePlayer` 逐句请求 `/tts` 并预取下一句。后端每次 `/tts` 最多接受 1000 字，前端分句后每句约 100 字以内。
+- 前端把录音在浏览器里解码并重采样为 16 kHz 单声道 WAV，以原始请求体 POST 到 `/stt`（Content-Type 必须是 `audio/*`），所以后端不需要 `python-multipart`。转写结果填入输入框，不自动发送。点麦克风时先停掉正在进行的朗读（`Composer` 的 `onVoiceStart` → `speaker.stop()`），否则朗读声会被录进去；发送消息时同样会先停朗读。
+- 朗读：`SpeechStream` 分句 → `toSpeakable` 清理（代码块、Markdown 标记）→ `texToSpeech` 念公式 → `SentencePlayer` 逐句请求 `/tts` 并预取下一句。后端 `/tts` 每次返回一整段 WAV，所以"流式"停在句子这一级：一句合成完就开始播，同时合成下一句。要做句内流式（PCM 边合成边播）得后端改成转发 mlx-audio 的流式输出，前端还要改播放方式，目前没做。后端每次 `/tts` 最多接受 1000 字，前端分句后每句不超过约 100 字。
 - 浏览器和 WebView 通常要求用户手势才能播放音频。iPad（Safari 内核）上尤其严格：`SentencePlayer` 复用同一个 `<audio>` 元素，并在点击的同步流程里先播一段静音解锁。不要改成每句新建 `Audio`。
 - 各平台的麦克风权限（Windows WebView2、iOS）都要实际验证，不要假设可用。Windows 上 WebView2 默认弹权限提示（已确认麦克风权限状态为 `prompt`，但没有真实点过"允许"录一次音）；iPad 上 `getUserMedia` 需要安全上下文，Tauri iOS 还要在 Info.plist 里写麦克风用途说明。这两项都还没在真机上验证。
 - 图片提问：前端把图片缩到长边 1600 px 并转成 JPEG，以 `FileUIPart`（data URI）随消息发送，一次最多 4 张。后端只接受 `data:image/` 的 data URI，拒绝远程 URL（防 SSRF）；`ASKTOLEARN_LLM_VISION=false` 时拒绝所有带文件的请求。`/chat` 请求体上限 32 MiB。

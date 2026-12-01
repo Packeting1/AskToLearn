@@ -1,12 +1,26 @@
+import { texToSpeech } from "./mathSpeech";
+
+/** 独立公式和行内公式：`$$...$$`、`\[...\]`、`$...$`、`\(...\)`。 */
+const MATH = /\$\$([\s\S]*?)\$\$|\\\[([\s\S]*?)\\\]|\$([^$\n]+?)\$|\\\(([\s\S]*?)\\\)/g;
+
+function speakMath(tex: string, display: boolean): string {
+  const spoken = texToSpeech(tex);
+  if (spoken) return ` ${spoken} `;
+  return display ? "\n（此处省略公式）\n" : " ";
+}
+
 /**
  * 把回答的 Markdown 整理成适合朗读的纯文本：
- * 代码块和公式读出来没有意义，用简短提示代替；标记符号去掉。
+ * 代码块读出来没有意义，用简短提示代替；公式转成中文再念（见 `mathSpeech.ts`）；标记符号去掉。
  */
 export function toSpeakable(markdown: string): string {
   return markdown
     .replace(/```[\s\S]*?(?:```|$)/g, "\n（此处省略代码）\n")
-    .replace(/\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]/g, "\n（此处省略公式）\n")
-    .replace(/\$[^$\n]+\$|\\\([\s\S]*?\\\)/g, "公式")
+    .replace(MATH, (_match, displayDollar, displayBracket, inlineDollar, inlineParen) => {
+      const display = displayDollar !== undefined || displayBracket !== undefined;
+      const tex = displayDollar ?? displayBracket ?? inlineDollar ?? inlineParen ?? "";
+      return speakMath(tex, display);
+    })
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/<[^>\n]+>/g, "")
@@ -23,10 +37,10 @@ export function toSpeakable(markdown: string): string {
     .trim();
 }
 
-const SENTENCE = /[^。！？!?；;\n]+[。！？!?；;]*|[。！？!?；;]+/g;
 const CLAUSE = /[^，,、：:]+[，,、：:]*/g;
 
-function splitLong(sentence: string, maxLength: number): string[] {
+/** 一句话太长时先按逗号切，再按字数硬切，保证每段不超过 `maxLength`。 */
+export function splitLong(sentence: string, maxLength: number): string[] {
   if (sentence.length <= maxLength) return [sentence];
   const parts: string[] = [];
   let buffer = "";
@@ -45,27 +59,4 @@ function splitLong(sentence: string, maxLength: number): string[] {
     }
     return pieces;
   });
-}
-
-/**
- * 按句子切开，逐句合成可以更快听到第一句。
- * 太短的句子并到后面一起合成，避免语气断断续续；太长的在逗号处再切。
- */
-export function splitSentences(text: string, minLength = 12, maxLength = 100): string[] {
-  const sentences = (text.match(SENTENCE) ?? [])
-    .map((sentence) => sentence.trim())
-    .filter((sentence) => /[\p{L}\p{N}]/u.test(sentence))
-    .flatMap((sentence) => splitLong(sentence, maxLength));
-
-  const chunks: string[] = [];
-  let buffer = "";
-  for (const sentence of sentences) {
-    buffer = buffer ? `${buffer}${sentence}` : sentence;
-    if (buffer.length >= minLength) {
-      chunks.push(buffer);
-      buffer = "";
-    }
-  }
-  if (buffer) chunks.push(buffer);
-  return chunks;
 }

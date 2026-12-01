@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { synthesize } from "../lib/api";
 import { SentencePlayer } from "../lib/player";
-import { splitSentences, toSpeakable } from "../lib/speech";
+import { SpeechStream } from "../lib/speechStream";
 
 export interface SpeakerState {
   /** 正在朗读（或等待合成）的消息 id。 */
@@ -10,8 +10,13 @@ export interface SpeakerState {
   phase: "loading" | "playing";
 }
 
+/**
+ * 朗读一段回答。回答还在生成时用 `begin` → `push` → `end` 边生成边读：
+ * 每凑够一句就送去合成，第一句不用等整段写完。
+ */
 export function useSpeaker(onError: (message: string) => void) {
   const playerRef = useRef<SentencePlayer | null>(null);
+  const streamRef = useRef<SpeechStream | null>(null);
   const runRef = useRef(0);
   const [state, setState] = useState<SpeakerState | null>(null);
 
@@ -29,34 +34,60 @@ export function useSpeaker(onError: (message: string) => void) {
 
   const stop = useCallback(() => {
     runRef.current += 1;
+    streamRef.current = null;
     playerRef.current?.stop();
     setState(null);
   }, []);
 
-  const speak = useCallback(
-    (id: string, markdown: string) => {
-      const sentences = splitSentences(toSpeakable(markdown));
-      if (sentences.length === 0) {
-        onError("这条回答里没有可以朗读的文字");
-        return;
-      }
-      // play() 必须在点击的同步流程里调用（iPad 对自动播放的限制），所以播放器和计数都在这里同步创建。
+  /** 开始一轮朗读；之后用 push 追加文字、end 收尾。 */
+  const begin = useCallback(
+    (id: string) => {
       const player = ensurePlayer();
       const run = ++runRef.current;
+      streamRef.current = new SpeechStream();
       setState({ id, phase: "loading" });
-      player
-        .play(sentences, () => {
-          if (runRef.current === run) setState({ id, phase: "playing" });
-        })
-        .catch((error: unknown) => {
-          if (runRef.current === run) onError(error instanceof Error ? error.message : "朗读失败");
-        })
-        .finally(() => {
-          if (runRef.current === run) setState(null);
-        });
+      player.begin(() => {
+        if (runRef.current === run) setState({ id, phase: "playing" });
+      });
     },
-    [ensurePlayer, onError],
+    [ensurePlayer],
   );
 
-  return { state, speak, stop, prime };
+  /** 追加新生成的文字；够一句就送去合成。 */
+  const push = useCallback((delta: string) => {
+    const stream = streamRef.current;
+    if (!stream) return;
+    const sentences = stream.push(delta);
+    if (sentences.length > 0) playerRef.current?.enqueue(sentences);
+  }, []);
+
+  /** 没有更多文字了：剩下的照读，播完清空状态。 */
+  const end = useCallback(() => {
+    const stream = streamRef.current;
+    const player = playerRef.current;
+    const run = runRef.current;
+    streamRef.current = null;
+    if (!stream || !player) return;
+    player.enqueue(stream.flush());
+    void player
+      .finish()
+      .catch((error: unknown) => {
+        if (runRef.current === run) onError(error instanceof Error ? error.message : "朗读失败");
+      })
+      .finally(() => {
+        if (runRef.current === run) setState(null);
+      });
+  }, [onError]);
+
+  /** 整段朗读（已经生成完的回答）。 */
+  const speak = useCallback(
+    (id: string, markdown: string) => {
+      begin(id);
+      push(markdown);
+      end();
+    },
+    [begin, push, end],
+  );
+
+  return { state, speak, begin, push, end, stop, prime };
 }

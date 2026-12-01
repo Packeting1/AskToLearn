@@ -18,6 +18,7 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls
 
 from asktolearn.app import create_app
 from asktolearn.config import Settings
+from asktolearn.services import fsrs
 from asktolearn.services.exercises import BOARD_OMITTED, STUDENT_SKIPPED
 from asktolearn.services.learning import LearningStore
 
@@ -225,6 +226,24 @@ def test_the_server_grades_the_answer_and_ignores_a_claimed_verdict(tmp_path: Pa
     assert (concept.attempts, concept.correct) == (1, 0)
 
 
+def test_a_wrong_answer_is_kept_in_the_mistake_book_once(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    body = _body(
+        _user(),
+        _tool_message("ask_question", "c1", QUIZ, {"choice": 0}),
+        _tool_message("ask_question", "c2", QUIZ, {"choice": 1}),
+    )
+
+    for _ in range(3):
+        assert _post(client, _answering([]), body).status_code == 200
+
+    (mistake,) = _store(tmp_path).mistakes(10)
+    assert (mistake.id, mistake.concept, mistake.choice, mistake.answer) == ("c1", "重要极限", 0, 1)
+    assert (mistake.question, mistake.options) == (QUIZ["question"], QUIZ["options"])
+    assert (mistake.explanation, mistake.resolved_at) == (QUIZ["explanation"], None)
+    assert _store(tmp_path).stats().attempts == 2
+
+
 def test_a_skipped_question_leaves_no_record(tmp_path: Path) -> None:
     body = _body(_user(), _tool_message("ask_question", "c1", QUIZ, {"skipped": True}))
 
@@ -233,7 +252,7 @@ def test_a_skipped_question_leaves_no_record(tmp_path: Path) -> None:
     assert _store(tmp_path).recent(10) == []
 
 
-def test_a_slow_correct_answer_is_not_counted_as_stable(tmp_path: Path) -> None:
+def test_a_slow_correct_answer_is_scheduled_as_hard(tmp_path: Path) -> None:
     body = _body(
         _user(), _tool_message("ask_question", "c1", QUIZ, {"choice": 1, "elapsed_ms": 120_000})
     )
@@ -241,7 +260,7 @@ def test_a_slow_correct_answer_is_not_counted_as_stable(tmp_path: Path) -> None:
     _post(_client(tmp_path), _answering([]), body)
 
     (concept,) = _store(tmp_path).recent(10)
-    assert (concept.correct, concept.box) == (1, 0)
+    assert (concept.correct, concept.stability) == (1, fsrs.WEIGHTS[1])
 
 
 def test_a_failing_store_does_not_stop_the_answer(

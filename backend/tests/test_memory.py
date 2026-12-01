@@ -1,4 +1,5 @@
 import json
+import sqlite3
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -242,6 +243,41 @@ def test_the_remember_tool_stores_a_note(tmp_path: Path, monkeypatch: pytest.Mon
     assert [note.text for note in store.list_notes()] == ["常错极限的复合运算"]
 
 
+def _remember_then_answer(text: str) -> FunctionModel:
+    def reply(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if len(messages) == 1:
+            return ModelResponse(parts=[ToolCallPart("remember", {"text": text})])
+        return ModelResponse(parts=[TextPart("照常回答")])
+
+    return FunctionModel(reply)
+
+
+def test_a_bad_note_makes_the_model_retry_instead_of_failing_the_chat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _store(tmp_path)
+    _use_model(monkeypatch, _remember_then_answer("x" * (MAX_NOTE_CHARS + 1)))
+    agent = build_tutor_agent(_settings(memory_enabled=True), store)
+
+    assert agent.run_sync("你好").output == "照常回答"
+    assert store.list_notes() == []
+
+
+def test_a_memory_write_failure_does_not_drop_the_chat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _store(tmp_path)
+
+    def broken(text: str) -> Note:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(store, "add_note", broken)
+    _use_model(monkeypatch, _remember_then_answer("目标院校：本校计算机"))
+    agent = build_tutor_agent(_settings(memory_enabled=True), store)
+
+    assert agent.run_sync("你好").output == "照常回答"
+
+
 # ---- 接口 ----
 
 
@@ -356,7 +392,7 @@ def test_a_chat_can_remember_and_the_next_turn_sees_it(
     assert "目标院校：本校计算机" in seen[-1][0]
 
 
-def test_a_memory_write_failure_does_not_drop_the_chat(
+def test_a_memory_read_failure_does_not_drop_the_chat(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """记忆文件读不出来时按没有记忆处理，提问本身照常回答。"""

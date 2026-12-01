@@ -17,6 +17,7 @@ from asktolearn.app import create_app
 from asktolearn.config import OFFLINE_MODEL, Settings
 from asktolearn.services import compaction
 from asktolearn.services.compaction import (
+    SUMMARY_INSTRUCTIONS,
     SUMMARY_PREFIX,
     clear_summary_cache,
     compact,
@@ -137,6 +138,13 @@ async def test_compact_does_not_split_a_turn() -> None:
     assert len(result) == 8
 
 
+async def test_compact_always_keeps_the_latest_message() -> None:
+    messages = _history()
+    result = await compact(messages, model=TestModel(custom_output_text=SUMMARY_TEXT), keep_last=0)
+
+    assert result[-1].id == messages[-1].id
+
+
 async def test_compact_leaves_a_short_history_alone() -> None:
     messages = _history(turns=1)
     result = await compact(messages, model=TestModel(custom_output_text=SUMMARY_TEXT), keep_last=6)
@@ -192,12 +200,19 @@ async def test_the_same_history_is_summarized_once_per_chat() -> None:
     assert len(calls) == 3
 
 
-def test_chat_still_answers_with_compaction_enabled() -> None:
-    client = TestClient(create_app(_summary_settings()))
-    response = client.post("/chat", json=_chat_body(_history()))
+def test_chat_still_answers_when_the_summary_fails() -> None:
+    async def stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
+        if SUMMARY_INSTRUCTIONS in (info.instructions or ""):
+            raise RuntimeError("摘要模型挂了")
+        yield "照常回答"
+
+    app = create_app(_summary_settings())
+    client = TestClient(app)
+    with app.state.services.tutor_agent.override(model=FunctionModel(stream_function=stream)):
+        response = client.post("/chat", json=_chat_body(_history()))
 
     assert response.status_code == 200
-    assert "离线测试模型" in response.text
+    assert "照常回答" in response.text
 
 
 def test_the_model_receives_the_summary_instead_of_the_old_turns() -> None:

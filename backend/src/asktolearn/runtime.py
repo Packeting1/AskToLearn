@@ -74,11 +74,10 @@ def build_services(
     memory: MemoryStore | None = None,
 ) -> Services:
     """`stt`、`tts`、`memory` 用于测试时替换；未传入时按配置创建。"""
-    if settings.memory_enabled and settings.memory_path is not None:
-        if memory is None:
-            memory = MemoryStore(settings.memory_path, max_notes=settings.memory_max_notes)
-    else:  # 开关关着时，就算调用方给了 store 也不用
+    if not settings.memory_enabled:  # 开关关着时，就算调用方给了 store 也不用
         memory = None
+    elif memory is None and settings.memory_path is not None:
+        memory = MemoryStore(settings.memory_path, max_notes=settings.memory_max_notes)
     try:
         tutor_agent = build_tutor_agent(settings, memory)
     except Exception as error:  # 缺少密钥等问题在不同厂商的 provider 里是不同的异常类型

@@ -328,6 +328,12 @@ body {
   touch-action: none;
 }
 
+.board-select-box {
+  position: absolute;
+  border: 1.5px dashed #1677ff;
+  pointer-events: none;
+}
+
 .board-empty {
   position: absolute;
   inset: 0;
@@ -1056,10 +1062,14 @@ body {
     font-size: 14px;
   }
 
-  .chat-input .ant-sender-prefix .ant-btn,
-  .board-head .ant-btn {
+  .chat-input .ant-sender-prefix .ant-btn {
     min-width: 40px;
     height: 40px;
+  }
+
+  .board-head .ant-btn {
+    min-width: 44px;
+    height: 44px;
   }
 
   .conversation-list .ant-conversations-item {

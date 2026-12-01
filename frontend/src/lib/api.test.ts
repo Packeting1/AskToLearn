@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { NO_CAPABILITIES, fetchCapabilities, synthesize, transcribe } from "./api";
+import { NO_CAPABILITIES, boardGlance, fetchCapabilities, synthesize, transcribe } from "./api";
 
 function respond(init: ConstructorParameters<typeof Response>) {
   const calls: { url: string; init?: RequestInit }[] = [];
@@ -24,6 +24,7 @@ describe("fetchCapabilities", () => {
         board_view: true,
         ask_student: true,
         learning: true,
+        board_glance: true,
       }),
     ]);
     expect(await fetchCapabilities(request)).toEqual({
@@ -36,6 +37,7 @@ describe("fetchCapabilities", () => {
       boardView: true,
       askStudent: true,
       learning: true,
+      boardGlance: true,
     });
   });
 
@@ -50,6 +52,27 @@ describe("fetchCapabilities", () => {
   it("字段缺失或类型不对时按不支持处理", async () => {
     const { request } = respond([JSON.stringify({ vision: "yes" })]);
     expect(await fetchCapabilities(request)).toEqual(NO_CAPABILITIES);
+  });
+});
+
+describe("boardGlance", () => {
+  const image = "data:image/png;base64,QQ==";
+
+  it("发送图片和问题，返回去掉空白的提示", async () => {
+    const { request, calls } = respond([JSON.stringify({ note: " 第二步符号错了 " })]);
+    expect(await boardGlance(image, "题目", request)).toBe("第二步符号错了");
+    expect(calls[0].url).toContain("/board/glance");
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ image, question: "题目" });
+  });
+
+  it("note 为 null 返回 null", async () => {
+    const { request } = respond([JSON.stringify({ note: null })]);
+    expect(await boardGlance(image, undefined, request)).toBeNull();
+  });
+
+  it("429 抛错，交给调用方吞掉", async () => {
+    const { request } = respond([JSON.stringify({ detail: "太快了" }), { status: 429 }]);
+    await expect(boardGlance(image, undefined, request)).rejects.toThrow("太快了");
   });
 });
 

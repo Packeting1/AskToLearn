@@ -1,0 +1,50 @@
+"""提示词按开关拼装。"""
+
+from asktolearn.agents import prompts
+from asktolearn.agents.prompts import build_instructions
+
+ALWAYS = (prompts.CORE, prompts.EXPLAIN, prompts.QUIZ, prompts.VISUAL, prompts.STUDENT)
+
+
+def _build(**flags: bool) -> str:
+    return build_instructions(
+        **{"web": False, "vision": False, "memory": False, "learning": False, **flags}
+    )
+
+
+def test_the_basic_sections_are_always_there() -> None:
+    text = _build()
+
+    assert all(section in text for section in ALWAYS)
+    for absent in (prompts.BOARD, prompts.PROFILE, prompts.MEMORY, prompts.MEMORY_PROFILE):
+        assert absent not in text
+
+
+def test_the_board_section_needs_vision() -> None:
+    assert prompts.BOARD in _build(vision=True)
+    assert prompts.BOARD not in _build()
+
+
+def test_the_web_section_needs_web() -> None:
+    assert prompts.WEB_INSTRUCTIONS in _build(web=True)
+    assert prompts.WEB_INSTRUCTIONS not in _build()
+
+
+def test_profile_wording_needs_the_learning_store() -> None:
+    assert prompts.PROFILE in _build(learning=True)
+    assert prompts.PROFILE not in _build(memory=True)
+
+
+def test_the_memory_section_needs_memory_and_its_profile_part_needs_learning_too() -> None:
+    assert prompts.MEMORY in _build(memory=True)
+    assert prompts.MEMORY_PROFILE not in _build(memory=True)
+    assert prompts.MEMORY_PROFILE in _build(memory=True, learning=True)
+    assert prompts.MEMORY not in _build(learning=True)
+    assert prompts.MEMORY_PROFILE not in _build(learning=True)
+
+
+def test_the_tool_sections_name_their_tools() -> None:
+    text = _build(vision=True, memory=True, learning=True)
+
+    for name in ("ask_question", "show_visual", "view_board", "ask_student", "forget"):
+        assert name in text

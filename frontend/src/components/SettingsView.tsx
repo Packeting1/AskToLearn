@@ -4,6 +4,7 @@
   DeleteOutlined,
   EyeOutlined,
   FontSizeOutlined,
+  FormOutlined,
   HighlightOutlined,
   InfoCircleOutlined,
   LineChartOutlined,
@@ -39,6 +40,7 @@ import {
   thinkingLabel,
   updatePreferences,
 } from "../lib/prefs";
+import { type SurveyStatus, statusLabel } from "../lib/survey";
 import { ChoiceList, type Row, SettingsGroup } from "./settings/Rows";
 import { Sheet } from "./settings/Sheet";
 
@@ -56,6 +58,8 @@ interface SettingsViewProps {
   hasHistory: boolean;
   /** 个人资料卡上的目标与倒计时。 */
   profile: { initial: string; title: string; subtitle: string };
+  /** 问卷入口；后端没有问卷接口时不给。 */
+  survey?: { status: SurveyStatus | undefined; onOpen: () => void };
   onSaveConfig: (config: BackendConfig) => void;
   onPreferences: (preferences: Preferences) => void;
   onClose: () => void;
@@ -137,6 +141,7 @@ export function SettingsView({
   hint,
   hasHistory,
   profile,
+  survey,
   onSaveConfig,
   onPreferences,
   onClose,
@@ -364,16 +369,25 @@ export function SettingsView({
   });
 
   if (capabilities.learning) {
-    const rows: Row[] = [
-      {
-        key: "memory",
-        icon: <UserOutlined />,
-        tone: "gray",
-        label: "AI 的记忆",
-        value: "查看、修改",
-        onClick: () => onOpenProfile("memory"),
-      },
-    ];
+    const rows: Row[] = [];
+    if (survey) {
+      rows.push({
+        key: "survey",
+        icon: <FormOutlined />,
+        tone: "blue",
+        label: "个人调查问卷",
+        value: statusLabel(survey.status),
+        onClick: survey.onOpen,
+      });
+    }
+    rows.push({
+      key: "memory",
+      icon: <UserOutlined />,
+      tone: "gray",
+      label: "AI 的记忆",
+      value: "查看、修改",
+      onClick: () => onOpenProfile("memory"),
+    });
     if (onOpenLearning) {
       rows.push({
         key: "learning",

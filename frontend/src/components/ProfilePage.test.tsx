@@ -108,6 +108,9 @@ async function mount(
     onOpenSettings?: () => void;
     onOpenLearning?: (tab: LearningTab) => void;
     onOpenNotebook?: () => void;
+    onOpenAnswers?: () => void;
+    onOpenExams?: () => void;
+    survey?: { status: "none" | "partial" | "done"; updatedAt: string | null; onOpen: () => void };
     onChanged?: () => void;
     capabilities?: Capabilities;
   } = {},
@@ -123,10 +126,13 @@ async function mount(
           capabilities={handlers.capabilities ?? CAPABILITIES}
           summary={SUMMARY}
           focus={handlers.focus}
+          survey={handlers.survey}
           onClose={handlers.onClose ?? (() => {})}
           onOpenSettings={handlers.onOpenSettings}
           onOpenLearning={handlers.onOpenLearning ?? (() => {})}
           onOpenNotebook={handlers.onOpenNotebook ?? (() => {})}
+          onOpenAnswers={handlers.onOpenAnswers}
+          onOpenExams={handlers.onOpenExams}
           onChanged={handlers.onChanged ?? (() => {})}
         />
       </AntApp>,
@@ -307,6 +313,14 @@ describe("个人资料页的学习分析", () => {
     expect(text()).toContain("这个后端还没有学习分析接口");
     expect(button("让AI分析一下我")).toBeUndefined();
   });
+
+  it("问卷比分析新时提醒重新分析", async () => {
+    analysis = { text: "旧的结论", created_at: "2026-12-01T00:00:00+00:00" };
+    await mount({
+      survey: { status: "done", updatedAt: "2026-12-02T00:00:00+00:00", onOpen: () => {} },
+    });
+    expect(text()).toContain("问卷有更新，建议重新分析一次。");
+  });
 });
 
 describe("个人资料页的复查回看", () => {
@@ -326,6 +340,30 @@ describe("个人资料页的复查回看", () => {
     );
     act(() => notebook?.click());
     expect(onOpenNotebook).toHaveBeenCalledTimes(1);
+  });
+
+  it("答题记录、试卷历史和调查问卷各有入口", async () => {
+    const onOpenAnswers = vi.fn();
+    const onOpenExams = vi.fn();
+    const onOpenSurvey = vi.fn();
+    await mount({
+      onOpenAnswers,
+      onOpenExams,
+      survey: { status: "partial", updatedAt: null, onOpen: onOpenSurvey },
+    });
+    const row = (label: string) =>
+      [...document.querySelectorAll<HTMLButtonElement>("button.settings-row")].find((item) =>
+        item.textContent?.includes(label),
+      );
+
+    act(() => row("答题记录")?.click());
+    expect(onOpenAnswers).toHaveBeenCalledTimes(1);
+    act(() => row("试卷历史")?.click());
+    expect(onOpenExams).toHaveBeenCalledTimes(1);
+
+    expect(text()).toContain("填了一部分");
+    act(() => row("个人调查问卷")?.click());
+    expect(onOpenSurvey).toHaveBeenCalledTimes(1);
   });
 });
 

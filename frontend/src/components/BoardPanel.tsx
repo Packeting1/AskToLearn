@@ -2,21 +2,26 @@ import {
   ClearOutlined,
   CloseOutlined,
   DropboxOutlined,
+  RedoOutlined,
   ScissorOutlined,
   UndoOutlined,
 } from "@ant-design/icons";
-import { Button, Flex, Popconfirm, Segmented, Tooltip, Typography } from "antd";
+import { Button, Flex, Segmented, Tooltip, Typography } from "antd";
 import { useEffect, useRef, useState } from "react";
 
+import { useBoardHistory } from "../hooks/useBoardHistory";
 import {
   type BoardPoint,
   type BoardRect,
   type BoardTool,
   PEN_WIDTH,
   type Stroke,
+  type Vec,
   boardImage,
   clampPoint,
+  drawStroke,
   eraseStrokes,
+  inkPressure,
   normalizeRect,
   renderStrokes,
 } from "../lib/board";
@@ -28,8 +33,6 @@ interface BoardPanelProps {
   sessions: ConversationSummary[];
   onOpenChild: (id: string) => void;
   onStrokes: (strokes: Stroke[]) => void;
-  /** 清空画板，连用它开的子会话一起删。 */
-  onClear: () => void;
   /** 拿框选的那一块开子会话。 */
   onAskBoard: (file: File) => void;
   onClose: () => void;
@@ -41,27 +44,36 @@ const TOOLS = [
   { value: "select", label: "框选" },
 ];
 
+/** 两个采样点离得比这近（以画板宽度为单位）就当没动，免得手抖攒出一堆点。 */
+const MIN_POINT_DISTANCE = 0.002;
+
 /** iPadOS 备忘录那样的侧滑画板：随手写写画画，能整块或框选一块发给模型。 */
 export function BoardPanel({
-  strokes,
+  strokes: savedStrokes,
   sessions,
   onOpenChild,
   onStrokes,
-  onClear,
   onAskBoard,
   onClose,
 }: BoardPanelProps) {
+  const { strokes, canUndo, canRedo, commit, undo, redo } = useBoardHistory(
+    savedStrokes,
+    onStrokes,
+  );
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [tool, setTool] = useState<BoardTool>("pen");
-  const [draft, setDraft] = useState<Stroke>();
-  // 正在画的这一笔同时放在 ref 里：一笔的 down/move/up 可能在同一个事件循环里处理完，
-  // 那时读 state 还是旧值，读 ref 才拿得到刚画的点。
-  const draftRef = useRef<Stroke | undefined>(undefined);
+  const [inking, setInking] = useState(false);
+  // 正在画的这一笔只放在 ref 里，每个点直接接着画到画布上，不走 React 状态：
+  // 一笔的 down/move/up 可能在同一个事件循环里处理完，读 state 会拿到旧值。
+  const draft = useRef<Stroke | undefined>(undefined);
+  /** draft 里已经定型、画到画布上的段数。 */
+  const drawn = useRef(0);
   const [selection, setSelection] = useState<BoardRect>();
-  const drawing = useRef(false);
   const erasing = useRef(false);
-  const selectionStart = useRef<BoardPoint | undefined>(undefined);
+  /** 这一次拖动是否已经擦掉过笔迹：第一笔记一个撤销点，之后并进去。 */
+  const erased = useRef(false);
+  const selectionStart = useRef<Vec | undefined>(undefined);
   /** 用过触控笔之后，手指（手掌）碰到画板不再落笔，跟备忘录的"只用 Apple Pencil 绘画"一样。 */
   const penSeen = useRef(false);
 
@@ -77,7 +89,7 @@ export function BoardPanel({
   }, []);
 
   // 画布按设备像素比放大，字迹才不会糊。改 width / height 会清空并重新分配画布，
-  // 所以只在尺寸变了的时候改，落笔时的重画不碰它。
+  // 所以只在尺寸变了的时候改；画完之后要重画，由下面的 effect 负责。
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || size.width === 0 || size.height === 0) return;
@@ -86,40 +98,28 @@ export function BoardPanel({
     canvas.height = Math.round(size.height * ratio);
   }, [size]);
 
+  // 全量重画只在笔迹整体变了（抬笔、撤销、擦除）或画布尺寸变了时发生；一笔画到一半只接着画新增的段。
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || size.width === 0 || size.height === 0) return;
     const context = canvas.getContext("2d");
     if (!context) return;
-    renderStrokes(context, draft ? [...strokes, draft] : strokes, {
-      pixelWidth: canvas.width,
-      pixelHeight: canvas.height,
-    });
-    if (selection) {
-      context.save();
-      context.setLineDash([6, 4]);
-      context.strokeStyle = "#1677ff";
-      context.lineWidth = 1.5;
-      context.strokeRect(
-        selection.x * canvas.width,
-        selection.y * canvas.height,
-        selection.width * canvas.width,
-        selection.height * canvas.height,
-      );
-      context.restore();
-    }
-  }, [draft, selection, size, strokes]);
+    const view = { scale: canvas.width, x: 0, y: 0 };
+    renderStrokes(context, strokes, view);
+    if (draft.current) drawn.current = drawStroke(context, draft.current, view);
+  }, [size, strokes]);
 
-  function pointAt(canvas: HTMLCanvasElement, clientX: number, clientY: number): BoardPoint {
+  /** 画板坐标：以宽度为单位，y 不超出画布当前的高度。 */
+  function pointAt(canvas: HTMLCanvasElement, clientX: number, clientY: number): Vec {
     const rect = canvas.getBoundingClientRect();
-    return clampPoint({
-      x: (clientX - rect.left) / rect.width,
-      y: (clientY - rect.top) / rect.height,
-    });
+    return clampPoint(
+      { x: (clientX - rect.left) / rect.width, y: (clientY - rect.top) / rect.width },
+      rect.height / rect.width,
+    );
   }
 
-  function pointOf(event: React.PointerEvent<HTMLCanvasElement>): BoardPoint {
-    return pointAt(event.currentTarget, event.clientX, event.clientY);
+  function heightOf(canvas: HTMLCanvasElement): number {
+    return canvas.clientHeight / canvas.clientWidth;
   }
 
   /** 手掌误触：已经用过笔，又来了一个手指的指针。 */
@@ -128,14 +128,29 @@ export function BoardPanel({
     return event.pointerType === "touch" && penSeen.current;
   }
 
+  function erase(point: Vec) {
+    const next = eraseStrokes(strokes, point);
+    if (next.length === strokes.length) return;
+    commit(next, erased.current);
+    erased.current = true;
+  }
+
+  /** 把一笔新增的点接着画到画布上。 */
+  function extend(canvas: HTMLCanvasElement, stroke: Stroke) {
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    drawn.current = drawStroke(context, stroke, { scale: canvas.width, x: 0, y: 0 }, drawn.current);
+  }
+
   function handleDown(event: React.PointerEvent<HTMLCanvasElement>) {
     if (palm(event)) return;
+    const canvas = event.currentTarget;
     try {
-      event.currentTarget.setPointerCapture(event.pointerId);
+      canvas.setPointerCapture(event.pointerId);
     } catch {
       // 有些环境（老 Safari、合成的指针事件）拿不到指针捕获，不影响按坐标画。
     }
-    const point = pointOf(event);
+    const point = pointAt(canvas, event.clientX, event.clientY);
     if (tool === "select") {
       selectionStart.current = point;
       setSelection(undefined);
@@ -143,47 +158,49 @@ export function BoardPanel({
     }
     if (tool === "eraser") {
       erasing.current = true;
-      onStrokes(eraseStrokes(strokes, point));
+      erased.current = false;
+      erase(point);
       return;
     }
-    drawing.current = true;
-    const stroke: Stroke = { width: PEN_WIDTH, points: [point] };
-    draftRef.current = stroke;
-    setDraft(stroke);
+    const stroke: Stroke = {
+      width: PEN_WIDTH,
+      points: [{ ...point, p: inkPressure(event.pointerType, event.pressure) }],
+    };
+    draft.current = stroke;
+    drawn.current = 0;
+    setInking(true);
+    extend(canvas, stroke);
   }
 
   function handleMove(event: React.PointerEvent<HTMLCanvasElement>) {
-    if (!drawing.current && !erasing.current && !selectionStart.current) return;
+    const current = draft.current;
+    if (!current && !erasing.current && !selectionStart.current) return;
     if (palm(event)) return;
-    const point = pointOf(event);
+    const canvas = event.currentTarget;
+    const point = pointAt(canvas, event.clientX, event.clientY);
     if (erasing.current) {
-      const next = eraseStrokes(strokes, point);
-      if (next.length !== strokes.length) onStrokes(next);
+      erase(point);
       return;
     }
     if (selectionStart.current) {
-      setSelection(normalizeRect(selectionStart.current, point));
+      setSelection(normalizeRect(selectionStart.current, point, heightOf(canvas)));
       return;
     }
-    const current = draftRef.current;
     if (!current) return;
     // 触控笔每秒上报 240 个点，浏览器默认合并成每帧一个，笔迹会有棱角；把被合并的点也捡回来。
-    const canvas = event.currentTarget;
     const raw = event.nativeEvent.getCoalescedEvents?.() ?? [];
-    const points = (raw.length > 0 ? raw : [event.nativeEvent]).map((item) =>
-      pointAt(canvas, item.clientX, item.clientY),
-    );
-    let last = current.points[current.points.length - 1];
     const added: BoardPoint[] = [];
-    for (const next of points) {
-      if (last && Math.hypot(next.x - last.x, next.y - last.y) < 0.002) continue;
-      added.push(next);
-      last = next;
+    let last = current.points[current.points.length - 1];
+    for (const item of raw.length > 0 ? raw : [event.nativeEvent]) {
+      const next = pointAt(canvas, item.clientX, item.clientY);
+      if (Math.hypot(next.x - last.x, next.y - last.y) < MIN_POINT_DISTANCE) continue;
+      last = { ...next, p: inkPressure(item.pointerType, item.pressure, last.p) };
+      added.push(last);
     }
     if (added.length === 0) return;
-    const next = { ...current, points: [...current.points, ...added] };
-    draftRef.current = next;
-    setDraft(next);
+    const stroke = { ...current, points: [...current.points, ...added] };
+    draft.current = stroke;
+    extend(canvas, stroke);
   }
 
   function handleUp(event: React.PointerEvent<HTMLCanvasElement>) {
@@ -193,18 +210,22 @@ export function BoardPanel({
       return;
     }
     if (selectionStart.current) {
-      const rect = normalizeRect(selectionStart.current, pointOf(event));
+      const canvas = event.currentTarget;
+      const rect = normalizeRect(
+        selectionStart.current,
+        pointAt(canvas, event.clientX, event.clientY),
+        heightOf(canvas),
+      );
       selectionStart.current = undefined;
       // 手一抖点一下就留个框，太小了直接丢掉。
       setSelection(rect.width * rect.height < 0.002 ? undefined : rect);
       return;
     }
-    if (!drawing.current) return;
-    drawing.current = false;
-    const stroke = draftRef.current;
-    draftRef.current = undefined;
-    setDraft(undefined);
-    if (stroke) onStrokes([...strokes, stroke]);
+    const stroke = draft.current;
+    if (!stroke) return;
+    draft.current = undefined;
+    setInking(false);
+    commit([...strokes, stroke]);
   }
 
   async function askSelection() {
@@ -218,7 +239,6 @@ export function BoardPanel({
   return (
     <section className="board-panel" role="dialog" aria-label="画板">
       <header className="board-head">
-        <Typography.Text strong>画板</Typography.Text>
         <Segmented
           size="small"
           value={tool}
@@ -229,34 +249,36 @@ export function BoardPanel({
           }}
         />
         <Flex gap={2}>
-          <Tooltip title="撤销上一笔">
+          <Tooltip title="撤销">
             <Button
               type="text"
               size="small"
               aria-label="撤销"
               icon={<UndoOutlined />}
-              disabled={strokes.length === 0}
-              onClick={() => onStrokes(strokes.slice(0, -1))}
+              disabled={!canUndo}
+              onClick={undo}
             />
           </Tooltip>
-          <Popconfirm
-            title="清空画板？"
-            description="用这块画板开的子会话会一起删掉。"
-            okText="清空"
-            okButtonProps={{ danger: true }}
-            cancelText="算了"
-            onConfirm={onClear}
-          >
-            <Tooltip title="清空画板">
-              <Button
-                type="text"
-                size="small"
-                aria-label="清空画板"
-                icon={<ClearOutlined />}
-                disabled={strokes.length === 0}
-              />
-            </Tooltip>
-          </Popconfirm>
+          <Tooltip title="重做">
+            <Button
+              type="text"
+              size="small"
+              aria-label="重做"
+              icon={<RedoOutlined />}
+              disabled={!canRedo}
+              onClick={redo}
+            />
+          </Tooltip>
+          <Tooltip title="清空画板（可撤销）">
+            <Button
+              type="text"
+              size="small"
+              aria-label="清空画板"
+              icon={<ClearOutlined />}
+              disabled={strokes.length === 0}
+              onClick={() => commit([])}
+            />
+          </Tooltip>
           <Tooltip title="收起画板">
             <Button
               type="text"
@@ -278,7 +300,18 @@ export function BoardPanel({
           onPointerUp={handleUp}
           onPointerCancel={handleUp}
         />
-        {strokes.length === 0 && !draft && (
+        {selection && (
+          <div
+            className="board-select-box"
+            style={{
+              left: selection.x * size.width,
+              top: selection.y * size.width,
+              width: selection.width * size.width,
+              height: selection.height * size.width,
+            }}
+          />
+        )}
+        {strokes.length === 0 && !inking && (
           <p className="board-empty">在这儿随手写、画。写完了回输入框按「画板」发给模型。</p>
         )}
       </div>

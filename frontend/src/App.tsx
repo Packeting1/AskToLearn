@@ -283,21 +283,6 @@ function Workspace({
     setReader((current) => ({ file: picked, key: (current?.key ?? 0) + 1 }));
   }
 
-  /** 清空画板：笔迹删掉，用这块画板开的子会话也一起删。 */
-  const clearBoard = useCallback(async () => {
-    setBoardState({ id: session.id, strokes: [] });
-    await (await boardStore()).clear(session.id);
-    const anchorId = boardAnchorId(session.id);
-    const opened = (await refreshChildren(session.id)).filter(
-      (item) => item.anchor?.messageId === anchorId,
-    );
-    await Promise.all(opened.map((item) => history.remove(item.id)));
-    setChildSessions(await refreshChildren(session.id));
-    setActiveChild((current) =>
-      current && opened.some((item) => item.id === current.id) ? undefined : current,
-    );
-  }, [boardStore, history, refreshChildren, session.id]);
-
   /** 换会话前把抽屉、子会话、画板、阅读器都收起来。 */
   function resetViews() {
     setDrawerOpen(false);
@@ -467,7 +452,6 @@ function Workspace({
           sessions={boardSessions}
           onOpenChild={(id) => void openChild(id)}
           onStrokes={updateBoard}
-          onClear={() => void clearBoard()}
           onAskBoard={askFromBoard}
           onClose={() => setBoardOpen(false)}
         />

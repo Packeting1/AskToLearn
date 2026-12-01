@@ -10,6 +10,7 @@ import type { Capabilities } from "../lib/api";
 import { transport } from "../lib/chat";
 import { describeError } from "../lib/errors";
 import { textOf } from "../lib/messages";
+import type { SendShortcut } from "../lib/prefs";
 import { Composer } from "./Composer";
 import { MessageList } from "./MessageList";
 
@@ -21,6 +22,9 @@ interface ChatViewProps {
   initialMessages: UIMessage[];
   capabilities: Capabilities;
   autoRead: boolean;
+  speechRate: number;
+  sendShortcut: SendShortcut;
+  showThinking: boolean;
   onPersist: (id: string, messages: UIMessage[]) => void;
 }
 
@@ -29,6 +33,9 @@ export function ChatView({
   initialMessages,
   capabilities,
   autoRead,
+  speechRate,
+  sendShortcut,
+  showThinking,
   onPersist,
 }: ChatViewProps) {
   // 每次换会话都重新挂载（key 是会话 id），所以 id 和初始消息只在挂载时读取一次；
@@ -48,7 +55,10 @@ export function ChatView({
     end,
     stop: stopSpeaking,
     prime,
+    setRate,
   } = useSpeaker(setSpeechError);
+
+  useEffect(() => setRate(speechRate), [setRate, speechRate]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -63,8 +73,9 @@ export function ChatView({
   }, [messages, status]);
 
   // 自动朗读只读这次新生成的回答：打开历史会话时不重读以前的回答。
-  const restored = useRef(
-    new Set(initialMessages.filter((message) => message.role === "assistant").map((m) => m.id)),
+  const [restored] = useState(
+    () =>
+      new Set(initialMessages.filter((message) => message.role === "assistant").map((m) => m.id)),
   );
   const spoken = useRef(new Set<string>());
   /** 用户手动停掉的回答，流式更新时不要自己又接着读。 */
@@ -77,7 +88,7 @@ export function ChatView({
     if (!autoRead || !capabilities.tts) return;
     const last = messages[messages.length - 1];
     if (!last || last.role !== "assistant") return;
-    if (restored.current.has(last.id) || skipped.current.has(last.id)) return;
+    if (restored.has(last.id) || skipped.current.has(last.id)) return;
     const text = textOf(last);
     const generating = status === "submitted" || status === "streaming";
 
@@ -112,7 +123,7 @@ export function ChatView({
       spoken.current.add(last.id);
       speak(last.id, text);
     }
-  }, [autoRead, capabilities.tts, messages, status, begin, push, end, speak]);
+  }, [autoRead, capabilities.tts, messages, status, restored, begin, push, end, speak]);
 
   // 生成结束后把整段会话存到本机；流式过程中不写，免得每来几个字就落一次盘。
   const savedRef = useRef<UIMessage[]>(initialMessages);
@@ -166,6 +177,8 @@ export function ChatView({
     clearError();
     setSpeechError(undefined);
     interruptSpeech();
+    // 自动朗读时没有用户手势可用，所以趁点击发送（或点建议词）的这一刻解锁播放器，iPad 的 Safari 才不会拦。
+    if (autoRead && capabilities.tts) prime();
     if (images.length === 0) void sendMessage({ text });
     else if (text) void sendMessage({ text, files: images });
     else void sendMessage({ files: images });
@@ -195,6 +208,7 @@ export function ChatView({
             status={status}
             capabilities={capabilities}
             speaking={speaking}
+            showThinking={showThinking}
             onSpeak={readMessage}
             onStopSpeak={interruptSpeech}
             onSuggestion={send}
@@ -206,7 +220,7 @@ export function ChatView({
               type="error"
               showIcon
               closable
-              message={`出错了：${describeError(error)}`}
+              title={`出错了：${describeError(error)}`}
               afterClose={clearError}
             />
           )}
@@ -216,7 +230,7 @@ export function ChatView({
               type="warning"
               showIcon
               closable
-              message={`朗读失败：${speechError}`}
+              title={`朗读失败：${speechError}`}
               afterClose={() => setSpeechError(undefined)}
             />
           )}
@@ -229,10 +243,10 @@ export function ChatView({
             busy={busy}
             capabilities={capabilities}
             quote={quote}
+            sendShortcut={sendShortcut}
             onQuoteChange={setQuote}
             onSend={send}
             onStop={() => void stop()}
-            onPrime={prime}
             onVoiceStart={interruptSpeech}
           />
         </div>
@@ -246,7 +260,7 @@ export function ChatView({
           icon={<MessageOutlined />}
           onPointerDown={(event) => event.preventDefault()}
           onMouseDown={(event) => event.preventDefault()}
-          onClick={() => takeQuote(pending.text)}
+          onClick={() => takeQuote(pending)}
         >
           引用提问
         </Button>

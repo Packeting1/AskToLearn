@@ -1,5 +1,5 @@
-import { MenuOutlined, PlusOutlined, SettingOutlined } from "@ant-design/icons";
-import { App as AntApp, Badge, Button, ConfigProvider, Drawer, Grid, Tooltip, theme } from "antd";
+import { MenuOutlined } from "@ant-design/icons";
+import { App as AntApp, Badge, Button, ConfigProvider, Drawer, Grid, theme } from "antd";
 import type { UIMessage } from "ai";
 import { useCallback, useEffect, useRef, useState } from "react";
 import "./App.css";
@@ -8,7 +8,7 @@ import { ConversationPanel } from "./components/ConversationPanel";
 import { ChatView } from "./components/ChatView";
 import { SettingsModal } from "./components/SettingsModal";
 import { useCapabilities } from "./hooks/useCapabilities";
-import { useDarkMode } from "./hooks/useDarkMode";
+import { DarkModeContext, useDarkMode } from "./hooks/useDarkMode";
 import { useHistory } from "./hooks/useHistory";
 import {
   type BackendConfig,
@@ -18,7 +18,8 @@ import {
   updateConfig,
 } from "./lib/backend";
 import { newConversationId } from "./lib/history";
-import { getPreferences, updatePreferences } from "./lib/prefs";
+import { openLinksExternally } from "./lib/links";
+import { type Preferences, getPreferences, updatePreferences } from "./lib/prefs";
 import { isIOSDevice } from "./lib/platform";
 
 const HEALTH_INTERVAL_MS = 15_000;
@@ -29,13 +30,14 @@ interface Session {
 }
 
 function useBackendOnline(config: BackendConfig): boolean | undefined {
-  const [online, setOnline] = useState<boolean>();
+  // 连同检查的是哪个地址一起记下，换了地址就不再沿用上一个地址的结果。
+  const [checked, setChecked] = useState<{ config: BackendConfig; ok: boolean }>();
 
   useEffect(() => {
     const controller = new AbortController();
     const check = () => {
       void checkHealth(config, controller.signal).then((ok) => {
-        if (!controller.signal.aborted) setOnline(ok);
+        if (!controller.signal.aborted) setChecked({ config, ok });
       });
     };
     check();
@@ -46,14 +48,19 @@ function useBackendOnline(config: BackendConfig): boolean | undefined {
     };
   }, [config]);
 
-  return online;
+  return checked?.config === config ? checked.ok : undefined;
 }
 
-function Workspace({ dark }: { dark: boolean }) {
+function Workspace({
+  preferences,
+  onPreferences,
+}: {
+  preferences: Preferences;
+  onPreferences: (preferences: Preferences) => void;
+}) {
   // iPad 上不能运行后端，首次启动必须先填写服务器地址。
   const [firstRun, setFirstRun] = useState(() => isIOSDevice() && !hasSavedConfig(localStorage));
   const [config, setConfig] = useState(getConfig);
-  const [preferences, setPreferences] = useState(getPreferences);
   const [settingsOpen, setSettingsOpen] = useState(firstRun);
   const [session, setSession] = useState<Session>(() => ({
     id: newConversationId(),
@@ -66,10 +73,6 @@ function Workspace({ dark }: { dark: boolean }) {
   const history = useHistory();
   const screens = Grid.useBreakpoint();
   const wide = screens.lg ?? window.innerWidth >= 992;
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = dark ? "dark" : "light";
-  }, [dark]);
 
   const save = history.save;
   const deleted = useRef(new Set<string>());
@@ -100,6 +103,12 @@ function Workspace({ dark }: { dark: boolean }) {
     deleted.current.add(id);
     await history.remove(id);
     if (id === session.id) startNew();
+  }
+
+  async function clearHistory() {
+    deleted.current.add(session.id);
+    await history.clear();
+    startNew();
   }
 
   const panel = (
@@ -152,18 +161,6 @@ function Workspace({ dark }: { dark: boolean }) {
           )}
           <span className="topbar-title">{title}</span>
           <Badge status={badge} text={status} className="topbar-status" />
-          <div className="spacer" />
-          <Tooltip title="新对话">
-            <Button type="text" aria-label="新对话" icon={<PlusOutlined />} onClick={startNew} />
-          </Tooltip>
-          <Tooltip title="设置">
-            <Button
-              type="text"
-              aria-label="设置"
-              icon={<SettingOutlined />}
-              onClick={() => setSettingsOpen(true)}
-            />
-          </Tooltip>
         </header>
 
         <ChatView
@@ -172,6 +169,9 @@ function Workspace({ dark }: { dark: boolean }) {
           initialMessages={session.messages}
           capabilities={capabilities}
           autoRead={preferences.autoRead}
+          speechRate={preferences.speechRate}
+          sendShortcut={preferences.sendShortcut}
+          showThinking={preferences.showThinking}
           onPersist={persist}
         />
       </main>
@@ -179,16 +179,18 @@ function Workspace({ dark }: { dark: boolean }) {
       {settingsOpen && (
         <SettingsModal
           config={config}
-          autoRead={preferences.autoRead}
+          preferences={preferences}
           hint={
             firstRun
               ? "请输入服务器上后端的地址，例如 http://192.168.1.10:8000"
               : undefined
           }
+          hasHistory={history.items.length > 0}
+          onClearHistory={() => void clearHistory()}
           onClose={() => setSettingsOpen(false)}
-          onSave={(next, autoRead) => {
-            setConfig(updateConfig(next));
-            setPreferences(updatePreferences({ autoRead }));
+          onSave={(nextConfig, nextPreferences) => {
+            setConfig(updateConfig(nextConfig));
+            onPreferences(updatePreferences(nextPreferences));
             setFirstRun(false);
             setSettingsOpen(false);
           }}
@@ -199,7 +201,16 @@ function Workspace({ dark }: { dark: boolean }) {
 }
 
 export default function App() {
-  const dark = useDarkMode();
+  const [preferences, setPreferences] = useState(getPreferences);
+  const dark = useDarkMode(preferences.theme);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    document.documentElement.dataset.font = preferences.fontSize;
+  }, [dark, preferences.fontSize]);
+
+  useEffect(openLinksExternally, []);
+
   return (
     <ConfigProvider
       theme={{
@@ -207,9 +218,11 @@ export default function App() {
         token: { colorPrimary: "#2f6fed", borderRadius: 10 },
       }}
     >
-      <AntApp className="app-root">
-        <Workspace dark={dark} />
-      </AntApp>
+      <DarkModeContext value={dark}>
+        <AntApp className="app-root">
+          <Workspace preferences={preferences} onPreferences={setPreferences} />
+        </AntApp>
+      </DarkModeContext>
     </ConfigProvider>
   );
 }

@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   type BackendConfig,
   DEFAULT_BASE_URL,
   backendFetch,
+  checkHealth,
   loadConfig,
   normalizeBaseUrl,
   saveConfig,
@@ -106,5 +107,51 @@ describe("backendFetch", () => {
     await fetcher("/chat");
 
     expect(calls.map((call) => call.url)).toEqual(["http://a/chat", "http://b/chat"]);
+  });
+});
+
+describe("checkHealth", () => {
+  const config: BackendConfig = { baseUrl: "http://x", token: "" };
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  /** 一直不回应，直到请求被取消。 */
+  function hangingFetch() {
+    return vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted")));
+        }),
+    );
+  }
+
+  it("按 /health 的状态码判断", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response("ok")).mockResolvedValueOnce(new Response("", { status: 503 })));
+
+    expect(await checkHealth(config)).toBe(true);
+    expect(await checkHealth(config)).toBe(false);
+  });
+
+  it("服务一直不回应时，超时就当作连不上", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", hangingFetch());
+
+    const result = checkHealth(config);
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(await result).toBe(false);
+  });
+
+  it("调用方取消时立刻结束", async () => {
+    vi.stubGlobal("fetch", hangingFetch());
+    const controller = new AbortController();
+
+    const result = checkHealth(config, controller.signal);
+    controller.abort();
+
+    expect(await result).toBe(false);
   });
 });

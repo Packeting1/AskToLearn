@@ -102,18 +102,3 @@ export function selectedQuote(
   const quote = limitQuote(rangeToQuote(range));
   return quote || undefined;
 }
-
-export interface SelectionAnchor {
-  /** 选区顶部在视口里的位置。 */
-  top: number;
-  bottom: number;
-  /** 选区水平中心。 */
-  center: number;
-}
-
-export function selectionAnchor(selection: Selection | null): SelectionAnchor | undefined {
-  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return undefined;
-  const rect = selection.getRangeAt(0).getBoundingClientRect();
-  if (rect.width === 0 && rect.height === 0) return undefined;
-  return { top: rect.top, bottom: rect.bottom, center: rect.left + rect.width / 2 };
-}

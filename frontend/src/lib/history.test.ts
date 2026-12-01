@@ -16,8 +16,12 @@ function imageMessage(id: string): UIMessage {
   };
 }
 
-function conversation(id: string, updatedAt: number, messages: UIMessage[]): StoredConversation {
-  return { id, title: deriveTitle(messages), updatedAt, messages };
+function conversation(
+  id: string,
+  updatedAt: number,
+  messages: UIMessage[],
+): Omit<StoredConversation, "title"> {
+  return { id, updatedAt, messages };
 }
 
 function freshStore() {
@@ -93,6 +97,23 @@ describe("openHistory", () => {
 
     const items = await store.list();
     expect(items).toEqual([{ id: "c1", title: "第一问", updatedAt: 5 }]);
+    expect((await store.load("c1"))?.messages).toHaveLength(2);
+  });
+
+  it("改过标题后继续对话，标题保留；改名不动消息和排序", async () => {
+    const store = freshStore();
+    await store.save(conversation("c1", 1, [message("m1", "第一问")]));
+    await store.save(conversation("c2", 2, [message("m2", "另一条")]));
+
+    await store.rename("c1", "极限专题");
+    await store.rename("missing", "不存在");
+    expect(await store.list()).toEqual([
+      { id: "c2", title: "另一条", updatedAt: 2 },
+      { id: "c1", title: "极限专题", updatedAt: 1 },
+    ]);
+
+    await store.save(conversation("c1", 9, [message("m1", "第一问"), message("m3", "追问")]));
+    expect((await store.list())[0]).toEqual({ id: "c1", title: "极限专题", updatedAt: 9 });
     expect((await store.load("c1"))?.messages).toHaveLength(2);
   });
 

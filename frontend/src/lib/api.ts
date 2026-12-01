@@ -1,4 +1,5 @@
 import { type FetchLike, backendFetch, getConfig } from "./backend";
+import { detailOf } from "./errors";
 
 export interface Capabilities {
   vision: boolean;
@@ -12,11 +13,8 @@ const backendRequest = backendFetch(getConfig);
 
 async function failureMessage(response: Response): Promise<string> {
   try {
-    const body: unknown = await response.json();
-    if (typeof body === "object" && body !== null && "detail" in body) {
-      const { detail } = body as { detail: unknown };
-      if (typeof detail === "string") return detail;
-    }
+    const detail = detailOf(await response.json());
+    if (detail) return detail;
   } catch {
     // 响应不是 JSON，使用下面的通用提示。
   }
@@ -60,11 +58,12 @@ export async function transcribe(
   return typeof body.text === "string" ? body.text : "";
 }
 
+/** 合成一句话。返回的字节流边合成边到达，格式见 `WavStreamDecoder`。 */
 export async function synthesize(
   text: string,
   signal?: AbortSignal,
   request: FetchLike = backendRequest,
-): Promise<Blob> {
+): Promise<ReadableStream<Uint8Array>> {
   const response = await ensureOk(
     await request("/tts", {
       method: "POST",
@@ -73,5 +72,6 @@ export async function synthesize(
       signal,
     }),
   );
-  return response.blob();
+  if (!response.body) throw new Error("当前环境不支持流式读取音频");
+  return response.body;
 }

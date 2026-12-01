@@ -2,9 +2,9 @@ import { texToSpeech } from "./mathSpeech";
 import { splitLong, toSpeakable } from "./speech";
 
 /** 太短的句子攒着，和下一句一起合成，语气不会断断续续。 */
-export const MIN_SENTENCE_CHARS = 12;
+const MIN_SENTENCE_CHARS = 12;
 /** 一直没有句末标点时，最长攒到这么多字就要切。 */
-export const MAX_SENTENCE_CHARS = 100;
+const MAX_SENTENCE_CHARS = 100;
 
 const STOPS = new Set(["。", "！", "？", "!", "?", "；", ";", "\n"]);
 const ABBREVIATIONS = new Set([
@@ -25,6 +25,20 @@ const ABBREVIATIONS = new Set([
 ]);
 const SOFT_BREAKS = new Set(["，", ",", "、", "：", ":", "；", ";"]);
 const MARKERS = ["```", "$$", "\\[", "\\("];
+/** 公式的开头和收尾；`$$` 要排在 `$` 前面才不会被当成两个行内公式。 */
+const MATH_DELIMITERS = [
+  ["$$", "$$"],
+  ["\\[", "\\]"],
+  ["\\(", "\\)"],
+  ["$", "$"],
+] as const;
+
+/** 太长的句子切开；只有标点或空白的片段不送去合成。 */
+function pieces(spoken: string): string[] {
+  return splitLong(spoken.trim(), MAX_SENTENCE_CHARS)
+    .map((piece) => piece.trim())
+    .filter((piece) => /[\p{L}\p{N}]/u.test(piece));
+}
 
 function sentenceEnd(text: string): number {
   for (let index = 0; index < text.length; index++) {
@@ -61,6 +75,8 @@ export class SpeechStream {
   private cursor = 0;
   private mode: "text" | "fence" | "inline" | "display" = "text";
   private math = "";
+  /** 当前公式的收尾符，和它的开头配对。 */
+  private closer = "";
   /** 已经清理过、等着切句的正文。 */
   private buffer = "";
   /** 攒着还没够长的句子。 */
@@ -75,30 +91,33 @@ export class SpeechStream {
 
   /** 生成结束：剩下的不管有没有句末标点都读出去。 */
   flush(): string[] {
-    if (this.mode !== "text") {
-      const spoken = texToSpeech(this.math);
-      this.math = "";
-      if (spoken) this.buffer += ` ${spoken} `;
-      if (this.mode === "fence") this.buffer += "\n（此处省略代码）\n";
+    // 结尾处留着等下文的半个分隔符，到这里不会再有下文了。
+    this.advance(true);
+    if (this.mode === "fence") {
+      this.buffer += "\n（此处省略代码）\n";
       this.mode = "text";
+    } else if (this.mode !== "text") {
+      this.closeMath();
     }
-    if (this.cursor < this.raw.length) {
-      this.buffer += this.raw.slice(this.cursor);
-      this.cursor = this.raw.length;
-    }
-    const tail = toSpeakable(this.buffer);
-    const merged = `${this.chunk}${tail}`.trim();
+    const out = pieces(`${this.chunk}${toSpeakable(this.buffer)}`);
     this.buffer = "";
     this.chunk = "";
     this.raw = "";
     this.cursor = 0;
-    if (!merged) return [];
-    return splitLong(merged, MAX_SENTENCE_CHARS).filter((piece) => /[\p{L}\p{N}]/u.test(piece));
+    return out;
   }
 
-  private advance(): void {
+  /** 把公式收尾：转成中文放进正文。 */
+  private closeMath(): void {
+    const spoken = texToSpeech(this.math);
+    this.math = "";
+    this.buffer += this.mode === "display" ? `\n${spoken || "（此处省略公式）"}\n` : ` ${spoken} `;
+    this.mode = "text";
+  }
+
+  private advance(final = false): void {
     const raw = this.raw;
-    const limit = safeLimit(raw);
+    const limit = final ? raw.length : safeLimit(raw);
     while (this.cursor < limit) {
       if (this.mode === "fence") {
         const end = raw.indexOf("```", this.cursor);
@@ -112,24 +131,25 @@ export class SpeechStream {
         continue;
       }
       if (this.mode !== "text") {
-        const delimiter = this.mode === "display" ? "$$" : "$";
-        const end = raw.indexOf(delimiter, this.cursor);
-        if (end < 0 || end >= limit) {
+        const found = raw.indexOf(this.closer, this.cursor);
+        const end = found >= 0 && found < limit ? found : -1;
+        // 行内的 $ 不跨行（和 toSpeakable 一致）：到换行还没收尾，说明它只是个美元符号，如 "$5"。
+        const newline = this.closer === "$" ? raw.indexOf("\n", this.cursor) : -1;
+        if (newline >= 0 && newline < limit && (end < 0 || newline < end)) {
+          this.buffer += `$${this.math}${raw.slice(this.cursor, newline)}`;
+          this.math = "";
+          this.cursor = newline;
+          this.mode = "text";
+          continue;
+        }
+        if (end < 0) {
           this.math += raw.slice(this.cursor, limit);
           this.cursor = limit;
           return;
         }
         this.math += raw.slice(this.cursor, end);
-        this.cursor = end + delimiter.length;
-        const spoken = texToSpeech(this.math);
-        this.math = "";
-        if (this.mode === "display") {
-          this.buffer += `\n${spoken || "（此处省略公式）"}\n`;
-          this.mode = "text";
-          continue;
-        }
-        this.mode = "text";
-        this.buffer += ` ${spoken} `;
+        this.cursor = end + this.closer.length;
+        this.closeMath();
         continue;
       }
       if (raw.startsWith("```", this.cursor)) {
@@ -137,15 +157,12 @@ export class SpeechStream {
         this.mode = "fence";
         continue;
       }
-      if (raw.startsWith("$$", this.cursor) || raw.startsWith("\\[", this.cursor)) {
-        this.cursor += 2;
-        this.mode = "display";
-        this.math = "";
-        continue;
-      }
-      if (raw[this.cursor] === "$" || raw.startsWith("\\(", this.cursor)) {
-        this.cursor += raw[this.cursor] === "$" ? 1 : 2;
-        this.mode = "inline";
+      const delimiter = MATH_DELIMITERS.find(([open]) => raw.startsWith(open, this.cursor));
+      if (delimiter) {
+        const [open, close] = delimiter;
+        this.cursor += open.length;
+        this.mode = open === "$$" || open === "\\[" ? "display" : "inline";
+        this.closer = close;
         this.math = "";
         continue;
       }
@@ -156,14 +173,6 @@ export class SpeechStream {
 
   private drain(): string[] {
     const out: string[] = [];
-    const take = (spoken: string) => {
-      for (const piece of splitLong(spoken.trim(), MAX_SENTENCE_CHARS)) {
-        const clean = piece.trim();
-        // 只有标点或空白的片段不送去合成。
-        if (clean && /[\p{L}\p{N}]/u.test(clean)) out.push(clean);
-      }
-    };
-
     let rest = this.buffer;
     while (rest) {
       const end = sentenceEnd(rest);
@@ -172,7 +181,7 @@ export class SpeechStream {
       rest = rest.slice(end);
       this.chunk += candidate;
       if (this.chunk.trim().length >= MIN_SENTENCE_CHARS) {
-        take(this.chunk);
+        out.push(...pieces(this.chunk));
         this.chunk = "";
       }
     }
@@ -183,7 +192,7 @@ export class SpeechStream {
       const cut = softBreak(this.buffer, MAX_SENTENCE_CHARS);
       this.chunk += toSpeakable(this.buffer.slice(0, cut));
       this.buffer = this.buffer.slice(cut);
-      take(this.chunk);
+      out.push(...pieces(this.chunk));
       this.chunk = "";
     }
     return out;

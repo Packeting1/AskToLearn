@@ -34,11 +34,12 @@ export function ConversationPanel({
   const listRef = useRef<HTMLDivElement>(null);
 
   // 一页没撑满侧栏时没有滚动条，用户没法上拉，先补到能滚为止。
+  // 不依赖 loadingMore：读失败后它会变回 false，依赖它就会没完没了地重试（onLoadMore 自己防重入）。
   useEffect(() => {
     const element = listRef.current;
-    if (!element || !hasMore || loadingMore) return;
+    if (!element || !hasMore) return;
     if (element.scrollHeight <= element.clientHeight + 8) onLoadMore();
-  }, [items.length, hasMore, loadingMore, onLoadMore]);
+  }, [items.length, hasMore, onLoadMore]);
 
   function askRename(item: ConversationItemType) {
     const current = items.find((entry) => entry.id === item.key)?.title ?? "";
@@ -82,7 +83,7 @@ export function ConversationPanel({
         <span>AskToLearn</span>
       </div>
 
-      <Button className="new-chat" block icon={<PlusOutlined />} onClick={onNew}>
+      <Button block icon={<PlusOutlined />} onClick={onNew}>
         新对话
       </Button>
 

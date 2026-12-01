@@ -1,15 +1,10 @@
 import type { UIMessage } from "ai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import {
-  type ConversationSummary,
-  type HistoryStore,
-  deriveTitle,
-  openHistory,
-} from "../lib/history";
+import { type ConversationSummary, type HistoryStore, openHistory } from "../lib/history";
 
 /** 侧栏一次显示 20 条，滚到底再取下一页。 */
-export const PAGE_SIZE = 20;
+const PAGE_SIZE = 20;
 
 /**
  * 会话保存在本机 IndexedDB。存储不可用（隐私模式等）时列表为空，
@@ -78,12 +73,7 @@ export function useHistory() {
       // 空会话不落库，也不会因为变空而被删掉：删除只由用户发起。
       if (messages.length === 0) return;
       try {
-        await store.save({
-          id,
-          title: deriveTitle(messages),
-          updatedAt: Date.now(),
-          messages,
-        });
+        await store.save({ id, updatedAt: Date.now(), messages });
         await refresh();
       } catch {
         // 写不进去就算了，下一轮再试。
@@ -99,8 +89,7 @@ export function useHistory() {
       const trimmed = title.trim();
       if (!trimmed) return;
       try {
-        const stored = await store.load(id);
-        if (stored) await store.save({ ...stored, title: trimmed, updatedAt: Date.now() });
+        await store.rename(id, trimmed);
         await refresh();
       } catch {
         // 同上。
@@ -121,5 +110,27 @@ export function useHistory() {
     [store, refresh],
   );
 
-  return { items, hasMore, loadingMore, loadMore, save, load, rename, remove, refresh };
+  /** 清空本机保存的全部会话。 */
+  const clear = useCallback(async () => {
+    try {
+      await store.clear();
+      loadedCount.current = 0;
+      setItems([]);
+      setHasMore(false);
+    } catch {
+      // 同上。
+    }
+  }, [store]);
+
+  return {
+    items,
+    hasMore,
+    loadingMore,
+    loadMore,
+    save,
+    load,
+    rename,
+    remove,
+    clear,
+  };
 }

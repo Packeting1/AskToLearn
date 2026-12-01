@@ -10,10 +10,18 @@ export function useCapabilities(config: BackendConfig, online: boolean | undefin
   useEffect(() => {
     if (!online) return;
     const controller = new AbortController();
-    void fetchCapabilities(undefined, controller.signal).then((result) => {
-      if (!controller.signal.aborted) setCapabilities(result);
-    });
-    return () => controller.abort();
+    const load = () => {
+      void fetchCapabilities(undefined, controller.signal).then((result) => {
+        if (!controller.signal.aborted) setCapabilities(result);
+      });
+    };
+    load();
+    // 在后端配置页改了功能开关，回到应用时要能看到，不用等断线重连。
+    window.addEventListener("focus", load);
+    return () => {
+      controller.abort();
+      window.removeEventListener("focus", load);
+    };
   }, [config, online]);
 
   return online ? capabilities : NO_CAPABILITIES;

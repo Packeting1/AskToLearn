@@ -12,23 +12,24 @@ export function describeMicError(error: unknown): string {
   return error instanceof Error ? error.message : "录音失败";
 }
 
-/** AI SDK 把非 2xx 响应的正文原样当作错误信息，后端的错误是 {"detail": "..."}。 */
-function detailOf(message: string): string | undefined {
+/** 后端的错误响应是 {"detail": "..."}，取出其中的说明。 */
+export function detailOf(body: unknown): string | undefined {
+  if (typeof body !== "object" || body === null || !("detail" in body)) return undefined;
+  return typeof body.detail === "string" ? body.detail : undefined;
+}
+
+/** AI SDK 把非 2xx 响应的正文原样当作错误信息。 */
+function detailInMessage(message: string): string | undefined {
   try {
-    const body: unknown = JSON.parse(message);
-    if (typeof body === "object" && body !== null && "detail" in body) {
-      const { detail } = body as { detail: unknown };
-      if (typeof detail === "string") return detail;
-    }
+    return detailOf(JSON.parse(message));
   } catch {
-    // 不是 JSON，按原文处理。
+    return undefined; // 不是 JSON，按原文处理。
   }
-  return undefined;
 }
 
 export function describeError(error: Error): string {
   if (NETWORK_ERROR.test(error.message)) {
     return "无法连接后端。请确认后端已启动，并在“设置”里检查后端地址。";
   }
-  return detailOf(error.message) ?? error.message;
+  return detailInMessage(error.message) ?? error.message;
 }

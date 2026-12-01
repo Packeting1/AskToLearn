@@ -1,4 +1,6 @@
-import { useSyncExternalStore } from "react";
+import { createContext, useContext, useSyncExternalStore } from "react";
+
+import type { ThemeMode } from "../lib/prefs";
 
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 
@@ -17,7 +19,20 @@ function snapshot(): boolean {
   return supported() && window.matchMedia(DARK_QUERY).matches;
 }
 
-/** 跟随系统的深色模式，antd 主题和 markstream 的公式配色都用它。 */
-export function useDarkMode(): boolean {
-  return useSyncExternalStore(subscribe, snapshot, () => false);
+/**
+ * App 最终用的明暗。antd 组件自己跟着 ConfigProvider 走；
+ * 不归 antd 管的部分（代码高亮、图表、公式配色）从这里取。
+ */
+export const DarkModeContext = createContext(false);
+
+export function useIsDark(): boolean {
+  return useContext(DarkModeContext);
+}
+
+/** 是否用深色：设置里选了浅色/深色就用它，选"跟随系统"时听系统的。 */
+export function useDarkMode(mode: ThemeMode = "system"): boolean {
+  const systemDark = useSyncExternalStore(subscribe, snapshot, () => false);
+  if (mode === "dark") return true;
+  if (mode === "light") return false;
+  return systemDark;
 }

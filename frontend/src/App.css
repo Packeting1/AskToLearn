@@ -1090,30 +1090,6 @@ body {
   color: inherit;
 }
 
-/* 设置：左侧分类导航，右侧表单；窄屏时导航移到上方。 */
-.settings {
-  display: flex;
-  gap: 16px;
-  min-height: 320px;
-  margin-top: 16px;
-}
-
-.settings-nav {
-  flex: none;
-  width: 150px;
-  background: transparent;
-  border-inline-end: 1px solid var(--border);
-}
-
-.settings-body {
-  flex: 1;
-  min-width: 0;
-}
-
-.settings-result {
-  margin-top: 12px;
-}
-
 /* 手机宽度：顶栏只留图标，聊天区和阅读器收紧边距。 */
 @media (max-width: 520px) {
   .topbar {
@@ -1184,18 +1160,6 @@ body {
     flex-basis: 100%;
     justify-content: flex-end;
     margin-left: 0;
-  }
-}
-
-@media (max-width: 640px) {
-  .settings {
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .settings-nav {
-    width: auto;
-    border-inline-end: 0;
   }
 }
 
@@ -1285,6 +1249,31 @@ h4.learning-subhead {
 .exam-countdown {
   margin: 4px 0;
   color: var(--muted);
+}
+
+/* 学情页签末尾那一行：画像和笔记搬去个人资料了，这里只留入口。 */
+.learning-profile-link {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 20px;
+  padding: 0 12px;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  background: var(--ant-color-fill-quaternary);
+  border: 0;
+  border-radius: 12px;
+}
+
+.learning-profile-link-hint {
+  flex: 1;
+  font-size: 13px;
+  color: var(--muted);
+  text-align: end;
 }
 
 .exam-countdown {
@@ -1481,12 +1470,6 @@ h4.learning-subhead {
 }
 
 .concept-meta {
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.note-group-title {
-  margin-top: 8px;
   font-size: 12px;
   color: var(--muted);
 }

@@ -1,0 +1,587 @@
+﻿import {
+  BgColorsOutlined,
+  BookOutlined,
+  DeleteOutlined,
+  EyeOutlined,
+  FontSizeOutlined,
+  HighlightOutlined,
+  InfoCircleOutlined,
+  LineChartOutlined,
+  LinkOutlined,
+  RadarChartOutlined,
+  ReadOutlined,
+  RightOutlined,
+  SoundOutlined,
+  ThunderboltOutlined,
+  UserOutlined,
+} from "@ant-design/icons";
+import { Alert, App as AntApp, Button, Input, Slider } from "antd";
+import { useState } from "react";
+
+import pkg from "../../package.json";
+import { useWindowWidth } from "../hooks/useWindowWidth";
+import { type Capabilities, fetchCapabilities } from "../lib/api";
+import { type BackendConfig, backendFetch, checkHealth, normalizeBaseUrl } from "../lib/backend";
+import {
+  DETAIL_OPTIONS,
+  type FontSize,
+  type Preferences,
+  type SendShortcut,
+  SPEECH_RATE_MAX,
+  SPEECH_RATE_MIN,
+  type ThemeMode,
+  THINKING_OPTIONS,
+  detailLabel,
+  thinkingLabel,
+  updatePreferences,
+} from "../lib/prefs";
+import { ChoiceList, type Row, SettingsGroup } from "./settings/Rows";
+import { Sheet } from "./settings/Sheet";
+
+/** 宽到这里左右分栏；iPad 竖屏、iPhone、台前调度的小窗口都是推入式导航。 */
+const WIDE_MIN_WIDTH = 900;
+
+interface SettingsViewProps {
+  config: BackendConfig;
+  preferences: Preferences;
+  capabilities: Capabilities;
+  online: boolean | undefined;
+  /** 首次在 iPad 上启动时的提示。 */
+  hint?: string;
+  /** 本机是否已经有历史会话，决定"清空"能不能点。 */
+  hasHistory: boolean;
+  /** 个人资料卡上的目标与倒计时。 */
+  profile: { initial: string; title: string; subtitle: string };
+  onSaveConfig: (config: BackendConfig) => void;
+  onPreferences: (preferences: Preferences) => void;
+  onClose: () => void;
+  /** `focus` 让个人资料页直接停在记忆那一段。 */
+  onOpenProfile: (focus?: "memory") => void;
+  onOpenLearning?: () => void;
+  onOpenNotebook?: () => void;
+  onClearHistory: () => void;
+}
+
+type Page = "connection" | "theme" | "font" | "detail" | "thinking" | "shortcut" | "speech";
+
+const PAGE_TITLES: Record<Page, string> = {
+  connection: "连接",
+  theme: "主题",
+  font: "正文字号",
+  detail: "讲解细度",
+  thinking: "思考强度",
+  shortcut: "发送快捷键",
+  speech: "朗读语速",
+};
+
+const THEMES: { value: ThemeMode; label: string }[] = [
+  { value: "system", label: "跟随系统" },
+  { value: "light", label: "浅色" },
+  { value: "dark", label: "深色" },
+];
+
+const FONT_SIZES: { value: FontSize; label: string }[] = [
+  { value: "small", label: "小" },
+  { value: "medium", label: "中" },
+  { value: "large", label: "大" },
+];
+
+const SHORTCUTS: { value: SendShortcut; label: string }[] = [
+  { value: "enter", label: "Enter 发送" },
+  { value: "ctrl", label: "Ctrl+Enter 发送" },
+];
+
+const CAPABILITY_ROWS: { key: keyof Capabilities; label: string }[] = [
+  { key: "vision", label: "图片提问" },
+  { key: "stt", label: "语音输入" },
+  { key: "tts", label: "朗读" },
+  { key: "learning", label: "学习与记忆" },
+  { key: "thinking", label: "思考强度" },
+  { key: "boardGlance", label: "画板旁观" },
+];
+
+function labelOf<T extends string>(options: { value: T; label: string }[], value: T): string {
+  return options.find((option) => option.value === value)?.label ?? value;
+}
+
+/** 列表里只放"主机 + 路径"，完整地址在详情页里看。 */
+function hostOf(baseUrl: string): string {
+  try {
+    const url = new URL(baseUrl);
+    return `${url.host}${url.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return baseUrl;
+  }
+}
+
+export function SettingsView({
+  config,
+  preferences,
+  capabilities,
+  online,
+  hint,
+  hasHistory,
+  profile,
+  onSaveConfig,
+  onPreferences,
+  onClose,
+  onOpenProfile,
+  onOpenLearning,
+  onOpenNotebook,
+  onClearHistory,
+}: SettingsViewProps) {
+  const { modal } = AntApp.useApp();
+  const wide = useWindowWidth() >= WIDE_MIN_WIDTH;
+  const [selected, setSelected] = useState<Page | null>(null);
+  // 宽窗口没有"列表页"：没选过就停在连接页，右边不留空。
+  const page = selected ?? (wide ? "connection" : null);
+  const [baseUrl, setBaseUrl] = useState(config.baseUrl);
+  const [token, setToken] = useState(config.token);
+  const [testing, setTesting] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string }>();
+
+  const patch = (values: Partial<Preferences>) =>
+    onPreferences(updatePreferences({ ...preferences, ...values }));
+
+  const nextConfig: BackendConfig = { baseUrl: normalizeBaseUrl(baseUrl), token: token.trim() };
+  const dirty = nextConfig.baseUrl !== config.baseUrl || nextConfig.token !== config.token;
+
+  function saveConfig() {
+    if (!baseUrl.trim()) {
+      setResult({ ok: false, text: "先填写后端地址" });
+      return;
+    }
+    onSaveConfig(nextConfig);
+    setBaseUrl(nextConfig.baseUrl);
+    setToken(nextConfig.token);
+  }
+
+  async function testConnection() {
+    if (!baseUrl.trim()) {
+      setResult({ ok: false, text: "先填写后端地址" });
+      return;
+    }
+    const target = nextConfig;
+    setTesting(true);
+    setResult(undefined);
+    try {
+      if (!(await checkHealth(target))) {
+        setResult({ ok: false, text: "连不上这个地址，检查地址、网络和后端是否在运行" });
+        return;
+      }
+      const found = await fetchCapabilities(backendFetch(() => target));
+      const features = [
+        found.vision && "图片提问",
+        found.stt && "语音输入",
+        found.tts && "朗读",
+        found.learning && "学习与记忆",
+      ].filter((item) => item !== false && item !== undefined);
+      setResult({
+        ok: true,
+        text:
+          features.length > 0
+            ? `连接成功，后端支持：${features.join("、")}`
+            : "连接成功，但后端没有启用图片、语音输入、朗读和学习记录",
+      });
+    } finally {
+      setTesting(false);
+    }
+  }
+
+  function askClearHistory() {
+    modal.confirm({
+      title: "清空本机所有会话？",
+      content: "只删除这台设备上保存的会话和画板，后端和别的设备不受影响，删除后无法恢复。",
+      okText: "清空",
+      okButtonProps: { danger: true },
+      cancelText: "取消",
+      onOk: () => {
+        onClearHistory();
+        onClose();
+      },
+    });
+  }
+
+  const groups: { title: string; rows: Row[]; footer?: string }[] = [
+    {
+      title: "连接",
+      rows: [
+        {
+          key: "address",
+          icon: <LinkOutlined />,
+          label: "后端地址",
+          value: hostOf(config.baseUrl),
+          onClick: () => setSelected("connection"),
+        },
+        {
+          key: "status",
+          icon: <LinkOutlined />,
+          tone: "green",
+          label: "连接状态",
+          value: online === undefined ? "检查中" : online ? "已连接" : "连不上",
+          onClick: () => setSelected("connection"),
+        },
+      ],
+    },
+    {
+      title: "外观",
+      rows: [
+        {
+          key: "theme",
+          icon: <BgColorsOutlined />,
+          tone: "gray",
+          label: "主题",
+          value: labelOf(THEMES, preferences.theme),
+          onClick: () => setSelected("theme"),
+        },
+        {
+          key: "font",
+          icon: <FontSizeOutlined />,
+          tone: "gray",
+          label: "正文字号",
+          value: labelOf(FONT_SIZES, preferences.fontSize),
+          onClick: () => setSelected("font"),
+        },
+        {
+          key: "thinking-display",
+          icon: <EyeOutlined />,
+          tone: "green",
+          label: "显示思考过程",
+          checked: preferences.showThinking,
+          onCheckedChange: (checked) => patch({ showThinking: checked }),
+        },
+      ],
+      footer: "iOS / iPadOS 上字号还会跟着系统的「文字大小」一起缩放。",
+    },
+    {
+      title: "回答",
+      rows: [
+        {
+          key: "detail",
+          icon: <ReadOutlined />,
+          tone: "orange",
+          label: "讲解细度",
+          value: detailLabel(preferences.detail),
+          onClick: () => setSelected("detail"),
+        },
+        ...(capabilities.thinking
+          ? [
+              {
+                key: "thinking",
+                icon: <ThunderboltOutlined />,
+                tone: "orange",
+                label: "思考强度",
+                value: thinkingLabel(preferences.thinking),
+                onClick: () => setSelected("thinking"),
+              } satisfies Row,
+            ]
+          : []),
+        {
+          key: "shortcut",
+          icon: <RadarChartOutlined />,
+          tone: "gray",
+          label: "发送快捷键",
+          value: labelOf(SHORTCUTS, preferences.sendShortcut),
+          onClick: () => setSelected("shortcut"),
+        },
+        {
+          key: "auto-read",
+          icon: <SoundOutlined />,
+          tone: "red",
+          label: "自动朗读回答",
+          checked: preferences.autoRead,
+          onCheckedChange: (checked) => patch({ autoRead: checked }),
+        },
+        {
+          key: "rate",
+          icon: <SoundOutlined />,
+          tone: "red",
+          label: "朗读语速",
+          value: `${preferences.speechRate.toFixed(2)}x`,
+          onClick: () => setSelected("speech"),
+        },
+      ],
+      footer: "自动朗读需要后端开启朗读；iPad 上第一次可能要手动允许一次。",
+    },
+  ];
+
+  groups.push({
+    title: "画板",
+    rows: [
+      {
+        key: "attach",
+        icon: <HighlightOutlined />,
+        tone: "orange",
+        label: "随消息自动附带画板",
+        checked: preferences.attachBoard,
+        onCheckedChange: (checked) => patch({ attachBoard: checked }),
+      },
+      ...(capabilities.boardGlance
+        ? [
+            {
+              key: "watch",
+              icon: <HighlightOutlined />,
+              tone: "orange",
+              label: "画板旁观",
+              checked: preferences.watchBoard,
+              onCheckedChange: (checked) => patch({ watchBoard: checked }),
+            } satisfies Row,
+          ]
+        : []),
+    ],
+    footer: "画板旁观只看不打断你；发现明显错误才提示一句。",
+  });
+
+  if (capabilities.learning) {
+    const rows: Row[] = [
+      {
+        key: "memory",
+        icon: <UserOutlined />,
+        tone: "gray",
+        label: "AI 的记忆",
+        value: "查看、修改",
+        onClick: () => onOpenProfile("memory"),
+      },
+    ];
+    if (onOpenLearning) {
+      rows.push({
+        key: "learning",
+        icon: <LineChartOutlined />,
+        tone: "green",
+        label: "我的学习",
+        onClick: onOpenLearning,
+      });
+    }
+    if (onOpenNotebook) {
+      rows.push({
+        key: "notebook",
+        icon: <BookOutlined />,
+        tone: "orange",
+        label: "笔记本",
+        onClick: onOpenNotebook,
+      });
+    }
+    groups.push({ title: "学习与记忆", rows });
+  }
+
+  groups.push({
+    title: "本机数据",
+    rows: [
+      {
+        key: "clear",
+        icon: <DeleteOutlined />,
+        tone: "red",
+        label: "清空全部会话",
+        danger: true,
+        onClick: hasHistory ? askClearHistory : undefined,
+      },
+    ],
+    footer: "会话和画板只保存在这台设备上，删掉就找不回来。",
+  });
+
+  groups.push({
+    title: "关于",
+    rows: [
+      {
+        key: "version",
+        icon: <InfoCircleOutlined />,
+        tone: "gray",
+        label: "版本",
+        value: pkg.version,
+      },
+    ],
+    footer: `AskToLearn ${pkg.version}：界面是 antd 6 与 @ant-design/x 2，AI 层是 pydantic-ai。iPad 上不能跑后端，只填服务器上的地址和访问令牌。感谢 markstream-react、KaTeX 与 pydantic-ai 的作者。`,
+  });
+
+  const pageBody = () => {
+    if (page === null) return null;
+    switch (page) {
+      case "connection":
+        return (
+          <>
+            <div className="settings-group">
+              <label className="settings-field">
+                <span className="settings-field-label">后端地址</span>
+                <Input
+                  value={baseUrl}
+                  onChange={(event) => setBaseUrl(event.target.value)}
+                  placeholder="http://127.0.0.1:8000"
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+              </label>
+              <label className="settings-field">
+                <span className="settings-field-label">访问令牌</span>
+                <Input.Password
+                  value={token}
+                  onChange={(event) => setToken(event.target.value)}
+                  placeholder="后端没设置令牌就不填"
+                  autoComplete="new-password"
+                />
+              </label>
+            </div>
+            {hint && <p className="settings-footnote">{hint}</p>}
+            <div className="settings-actions">
+              <Button type="primary" onClick={saveConfig} disabled={!baseUrl.trim()}>
+                保存
+              </Button>
+              <Button loading={testing} onClick={() => void testConnection()}>
+                测试连接
+              </Button>
+              {dirty && <span className="settings-footnote">改完记得保存。</span>}
+            </div>
+            {result && (
+              <Alert
+                className="settings-result"
+                type={result.ok ? "success" : "error"}
+                showIcon
+                title={result.text}
+              />
+            )}
+            <SettingsGroup
+              title="后端能力"
+              rows={[
+                {
+                  key: "now",
+                  label: "连接状态",
+                  value: online === undefined ? "检查中" : online ? "已连接" : "连不上",
+                },
+                ...CAPABILITY_ROWS.map(({ key, label }) => ({
+                  key,
+                  label,
+                  value: capabilities[key] ? "开" : "关",
+                })),
+              ]}
+              footer="这些开关在后端配置页 /admin 里改；这里只显示，改完切回应用就会刷新。"
+            />
+            <p className="settings-footnote">
+              桌面端默认是本机的 127.0.0.1:8000；iPad 上填同一局域网里电脑的地址，或云端地址。
+              换了地址会立刻重新连接。
+            </p>
+          </>
+        );
+      case "theme":
+        return (
+          <>
+            <ChoiceList
+              label="主题"
+              value={preferences.theme}
+              options={THEMES}
+              onChange={(value) => patch({ theme: value })}
+            />
+            <p className="settings-footnote">选「跟随系统」时和 iPad 的深色模式一起切换。</p>
+          </>
+        );
+      case "font":
+        return (
+          <>
+            <ChoiceList
+              label="正文字号"
+              value={preferences.fontSize}
+              options={FONT_SIZES}
+              onChange={(value) => patch({ fontSize: value })}
+            />
+            <p className="settings-footnote">只影响消息正文。</p>
+          </>
+        );
+      case "detail":
+        return (
+          <>
+            <ChoiceList
+              label="讲解细度"
+              value={preferences.detail}
+              options={DETAIL_OPTIONS}
+              onChange={(value) => patch({ detail: value })}
+            />
+            <p className="settings-footnote">
+              速览只给结论和一句依据；详解会把每一步的依据写出来，先例子后抽象。
+            </p>
+          </>
+        );
+      case "thinking":
+        return (
+          <>
+            <ChoiceList
+              label="思考强度"
+              value={preferences.thinking}
+              options={THINKING_OPTIONS}
+              onChange={(value) => patch({ thinking: value })}
+            />
+            <p className="settings-footnote">
+              选「默认」时用后端配置的值。只有 DeepSeek 方言支持逐条调整，其他后端不显示这一页。
+            </p>
+          </>
+        );
+      case "shortcut":
+        return (
+          <>
+            <ChoiceList
+              label="发送快捷键"
+              value={preferences.sendShortcut}
+              options={SHORTCUTS}
+              onChange={(value) => patch({ sendShortcut: value })}
+            />
+            <p className="settings-footnote">选 Ctrl+Enter 时，直接按 Enter 是换行。</p>
+          </>
+        );
+      case "speech":
+        return (
+          <>
+            <div className="settings-group">
+              <div className="settings-row">
+                <span className="settings-label">语速</span>
+                <span className="settings-value">{preferences.speechRate.toFixed(2)}x</span>
+              </div>
+              <div className="settings-slider">
+                <Slider
+                  min={SPEECH_RATE_MIN}
+                  max={SPEECH_RATE_MAX}
+                  step={0.05}
+                  value={preferences.speechRate}
+                  onChange={(value) => patch({ speechRate: value })}
+                  marks={{ 0.5: "0.5x", 1: "1x", 1.5: "1.5x", 2: "2x" }}
+                  tooltip={{ formatter: (value) => `${value}x` }}
+                />
+              </div>
+            </div>
+            <p className="settings-footnote">本地变速不变调，不改后端配置。</p>
+          </>
+        );
+    }
+  };
+
+  return (
+    <Sheet
+      title={wide ? "设置" : page ? PAGE_TITLES[page] : "设置"}
+      onClose={onClose}
+      onBack={wide ? undefined : page ? () => setSelected(null) : undefined}
+    >
+      <div className="settings-columns" data-view={page ? "detail" : "list"}>
+        <div className="settings-list">
+          <button type="button" className="profile-card" onClick={() => onOpenProfile()}>
+            <span className="profile-avatar">{profile.initial}</span>
+            <span className="profile-card-text">
+              <span className="profile-card-title">{profile.title}</span>
+              <span className="profile-card-sub">{profile.subtitle}</span>
+            </span>
+            <RightOutlined className="settings-chevron" />
+          </button>
+          {groups.map((group) => (
+            <SettingsGroup
+              key={group.title}
+              title={group.title}
+              rows={group.rows}
+              footer={group.footer}
+            />
+          ))}
+        </div>
+        {page && (
+          <div className="settings-detail">
+            <h3 className="settings-detail-title">{PAGE_TITLES[page]}</h3>
+            {pageBody()}
+          </div>
+        )}
+      </div>
+    </Sheet>
+  );
+}

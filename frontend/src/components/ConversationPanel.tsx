@@ -28,6 +28,8 @@ interface ConversationPanelProps {
   learning?: { dueCount: number; onOpen: () => void };
   /** 同一个开关下的"笔记本"（收藏的摘录）。 */
   onOpenNotebook?: () => void;
+  /** 侧栏最上面的个人资料行。 */
+  profile?: { initial: string; title: string; subtitle: string; onOpen: () => void };
 }
 
 export function ConversationPanel({
@@ -43,6 +45,7 @@ export function ConversationPanel({
   onLoadMore,
   learning,
   onOpenNotebook,
+  profile,
 }: ConversationPanelProps) {
   const { modal } = AntApp.useApp();
   const listRef = useRef<HTMLDivElement>(null);
@@ -152,6 +155,15 @@ export function ConversationPanel({
       </div>
 
       <div className="sidebar-footer">
+        {profile && (
+          <button type="button" className="sidebar-profile" onClick={profile.onOpen}>
+            <span className="profile-avatar">{profile.initial}</span>
+            <span className="sidebar-profile-text">
+              <span className="sidebar-profile-title">{profile.title}</span>
+              <span className="sidebar-profile-sub">{profile.subtitle}</span>
+            </span>
+          </button>
+        )}
         {learning && (
           <Button type="text" block icon={<LineChartOutlined />} onClick={learning.onOpen}>
             我的学习

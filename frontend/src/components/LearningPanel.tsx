@@ -1,32 +1,36 @@
+import { RightOutlined } from "@ant-design/icons";
 import { Alert, App as AntApp, Button, Drawer, Empty, Progress, Spin, Tabs } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   type Concept,
+  type LearningTab,
   type LearningView,
-  type Note,
   accuracyPercent,
   deleteConcept,
   dueLabel,
   dueTotal,
   fetchLearning,
-  fetchNotes,
 } from "../lib/learning";
 import { type MistakeList, fetchMistakes } from "../lib/mistakes";
 import { type PlanView as PlanData, fetchPlan, todayOpenCount } from "../lib/plan";
 import { DeleteButton } from "./LearningControls";
-import { LearnerProfile } from "./LearnerProfile";
 import { MistakeReview } from "./MistakeReview";
 import { PlanView } from "./PlanView";
 
 interface LearningPanelProps {
   open: boolean;
+  /** 当前页签；从个人资料点"错题本"直接落到错题本。 */
+  tab: LearningTab;
+  onTabChange: (tab: LearningTab) => void;
   onClose: () => void;
   /** 带着到期的知识点名开一个新对话。 */
   onReview: (dueNames: string[]) => void;
   /** 带着这句话开一个新对话并直接发送。 */
   onAsk: (text: string) => void;
-  /** 面板里改了东西（删了知识点、笔记），外面的摘要要跟着刷新。 */
+  /** 学情页签里那一行"AI 了解到的你"：去个人资料看、改。 */
+  onOpenProfile: () => void;
+  /** 面板里改了东西（删了知识点、计划），外面的摘要要跟着刷新。 */
   onChanged: () => void;
 }
 
@@ -120,11 +124,19 @@ function Overview({ view }: { view: LearningView }) {
   );
 }
 
-export function LearningPanel({ open, onClose, onReview, onAsk, onChanged }: LearningPanelProps) {
+export function LearningPanel({
+  open,
+  tab,
+  onTabChange,
+  onClose,
+  onReview,
+  onAsk,
+  onOpenProfile,
+  onChanged,
+}: LearningPanelProps) {
   const { message } = AntApp.useApp();
   const [data, setData] = useState<{
     view: LearningView;
-    notes: Note[];
     mistakes: MistakeList;
     plan: PlanData;
   }>();
@@ -137,13 +149,12 @@ export function LearningPanel({ open, onClose, onReview, onAsk, onChanged }: Lea
     controller.current = current;
     return Promise.all([
       fetchLearning(current.signal),
-      fetchNotes(current.signal),
       fetchMistakes(current.signal),
       fetchPlan(current.signal),
     ]).then(
-      ([view, notes, mistakes, plan]) => {
+      ([view, mistakes, plan]) => {
         if (current.signal.aborted) return;
-        setData({ view, notes, mistakes, plan });
+        setData({ view, mistakes, plan });
         setFailed(false);
       },
       () => {
@@ -203,6 +214,8 @@ export function LearningPanel({ open, onClose, onReview, onAsk, onChanged }: Lea
         <>
           {failed && <Alert type="warning" showIcon title="刷新失败，显示的是上一次的数据。" />}
           <Tabs
+            activeKey={tab}
+            onChange={(key) => onTabChange(key as LearningTab)}
             items={[
               {
                 key: "learning",
@@ -222,7 +235,11 @@ export function LearningPanel({ open, onClose, onReview, onAsk, onChanged }: Lea
                         <ConceptGroup title="最近" items={groups.recent} onDelete={removeConcept} />
                       </section>
                     )}
-                    <LearnerProfile profile={view.profile} notes={data.notes} change={change} />
+                    <button type="button" className="learning-profile-link" onClick={onOpenProfile}>
+                      <span>AI 了解到的你</span>
+                      <span className="learning-profile-link-hint">去看、去改</span>
+                      <RightOutlined />
+                    </button>
                   </>
                 ),
               },

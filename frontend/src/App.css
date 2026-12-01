@@ -1,29 +1,53 @@
+/* 配色取自 iOS 的系统色：分组背景、次级背景、分隔线、系统蓝。 */
 :root {
-  --bg: #f5f6f8;
+  --bg: #f2f2f7;
   --panel: #ffffff;
-  --border: #e6e8ee;
-  --muted: #6b7686;
-  --quote: #f0f2f6;
-  --user-bubble: #e9effc;
+  --border: rgb(60 60 67 / 16%);
+  --muted: rgb(60 60 67 / 62%);
+  --quote: rgb(120 120 128 / 12%);
+  --user-bubble: #007aff;
+  --glass: rgb(255 255 255 / 68%);
+  --glass-edge: rgb(255 255 255 / 70%);
+  --glass-shadow: 0 8px 32px rgb(0 0 0 / 12%);
   --chat-font-size: 14px;
+  --topbar-h: calc(var(--safe-top) + 52px);
 
   font-family:
-    system-ui,
     -apple-system,
+    BlinkMacSystemFont,
+    "SF Pro Text",
+    "PingFang SC",
     "Segoe UI",
     "Microsoft YaHei",
     sans-serif;
   color-scheme: light;
+  -webkit-font-smoothing: antialiased;
 }
 
 :root[data-theme="dark"] {
-  --bg: #131519;
-  --panel: #1a1d23;
-  --border: #2a2f38;
-  --muted: #98a2b3;
-  --quote: #20242c;
-  --user-bubble: #22304a;
+  --bg: #000000;
+  --panel: #1c1c1e;
+  --border: rgb(84 84 88 / 55%);
+  --muted: rgb(235 235 245 / 60%);
+  --quote: rgb(118 118 128 / 24%);
+  --user-bubble: #0a84ff;
+  --glass: rgb(44 44 46 / 62%);
+  --glass-edge: rgb(255 255 255 / 14%);
+  --glass-shadow: 0 8px 32px rgb(0 0 0 / 50%);
   color-scheme: dark;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --topbar-h: calc(var(--safe-top) + 60px);
+  }
+}
+
+/* 减少透明度（辅助功能）时，玻璃退回实色。 */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass: var(--panel);
+  }
 }
 
 * {
@@ -37,11 +61,39 @@ body,
   margin: 0;
 }
 
+/* 页面本身不许滚：iOS 弹出软键盘、触控笔工具栏时会去滚页面，滚走之后底部就露出黑边。
+   外壳自己跟着可见视口（见 hooks/useViewportFit）。 */
 body {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  overflow: hidden;
   background: var(--bg);
   overscroll-behavior: none;
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* 界面上的控件不是正文：不让长按、拖动选中它们，也不弹出 iOS 的图片 / 链接菜单。 */
+.topbar,
+.sidebar,
+.board-head,
+.board-foot,
+.reader-head,
+.selection-toolbar,
+.answer-actions,
+.ant-btn,
+.ant-segmented,
+.ant-sender-prefix,
+.ant-sender-actions-list {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* 键盘开着时 Home 条被盖住，不用再给它留位置。 */
+:root[data-keyboard="open"] {
+  --safe-bottom: 0px;
 }
 
 /* iPhone / iPad 上 viewport-fit=cover 让页面铺到刘海和 Home 条下面，
@@ -63,14 +115,21 @@ body {
   padding-top: calc(16px + var(--safe-top));
 }
 
-.ant-drawer .ant-drawer-body > .chat .chat-input {
-  padding-bottom: calc(16px + var(--safe-bottom));
+.shell {
+  position: fixed;
+  top: var(--vv-top, 0px);
+  right: 0;
+  left: 0;
+  display: flex;
+  height: var(--vv-height, 100%);
 }
 
-.shell {
-  position: relative;
-  display: flex;
-  height: 100%;
+/* 弹窗和抽屉也跟着可见视口，输入框在键盘上面。 */
+:root .ant-modal-wrap,
+:root .ant-drawer {
+  top: var(--vv-top, 0px);
+  bottom: auto;
+  height: var(--vv-height, 100%);
 }
 
 /* 会话侧栏 */
@@ -78,7 +137,7 @@ body {
   width: 280px;
   flex: none;
   background: var(--panel);
-  border-right: 1px solid var(--border);
+  border-right: 0.5px solid var(--border);
 }
 
 .sidebar-inner {
@@ -131,11 +190,24 @@ body {
 
 .sidebar-footer {
   padding-top: 8px;
-  border-top: 1px solid var(--border);
+  border-top: 0.5px solid var(--border);
+}
+
+/* 会话列表：圆角行，选中的一行淡蓝底、蓝字，像 iPadOS 的侧栏。 */
+.conversation-list .ant-conversations-item {
+  min-height: 40px;
+  border-radius: 10px;
+}
+
+.conversation-list .ant-conversations-item-active {
+  color: var(--ant-color-primary);
+  background: rgb(0 122 255 / 14%);
+  background: color-mix(in srgb, var(--ant-color-primary) 14%, transparent);
 }
 
 /* 主区域 */
 .main {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -144,22 +216,42 @@ body {
   transition: padding-right 160ms ease;
 }
 
+/* 顶栏是浮在对话上面的一层玻璃：对话从它下面滚过，隐约透出来。 */
 .topbar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 10;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: calc(8px + var(--safe-top)) calc(12px + var(--safe-right)) 8px
-    calc(12px + var(--safe-left));
-  background: var(--panel);
-  border-bottom: 1px solid var(--border);
+  height: var(--topbar-h);
+  padding: var(--safe-top) calc(12px + var(--safe-right)) 0 calc(12px + var(--safe-left));
+  background: var(--glass);
+  border-bottom: 0.5px solid var(--border);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+}
+
+.topbar .ant-btn {
+  color: var(--ant-color-primary);
 }
 
 .topbar-title {
   max-width: 46%;
   overflow: hidden;
+  font-size: 17px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 窄窗口里没有侧栏，标题像 iOS 导航栏那样居中。 */
+.topbar-compact .topbar-title {
+  flex: 1;
+  max-width: none;
+  text-align: center;
 }
 
 .topbar-status {
@@ -183,8 +275,8 @@ body {
   flex-direction: column;
   overflow: hidden;
   background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 14px;
+  border: 0.5px solid var(--border);
+  border-radius: 22px;
   box-shadow: 0 12px 40px rgb(0 0 0 / 18%);
   animation: board-slide-in 160ms ease-out;
 }
@@ -205,7 +297,7 @@ body {
   align-items: center;
   gap: 8px;
   padding: 8px 10px 8px 12px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 0.5px solid var(--border);
 }
 
 .board-head > .ant-flex {
@@ -249,7 +341,7 @@ body {
   align-items: center;
   min-height: 44px;
   padding: 6px 12px;
-  border-top: 1px solid var(--border);
+  border-top: 0.5px solid var(--border);
 }
 
 .board-tip {
@@ -268,8 +360,8 @@ body {
   margin: 0 auto;
   overflow: hidden;
   background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 14px;
+  border: 0.5px solid var(--border);
+  border-radius: 22px;
   box-shadow: 0 16px 48px rgb(0 0 0 / 22%);
   animation: board-slide-in 160ms ease-out;
 }
@@ -279,7 +371,7 @@ body {
   align-items: center;
   gap: 8px;
   padding: 8px 10px 8px 12px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 0.5px solid var(--border);
 }
 
 .reader-icon {
@@ -447,17 +539,27 @@ body {
 
 
 .chat {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
 }
 
+/* 输入区浮在消息上面，消息从它下面滚过；--input-h 是它的高度（ChatView 量出来），
+   底部留出同样的空白，最后一条消息才不会被盖住。 */
 .chat-scroll {
   flex: 1;
   min-height: 0;
-  padding: 20px calc(16px + var(--safe-right)) 8px calc(16px + var(--safe-left));
+  padding: 20px calc(16px + var(--safe-right)) calc(var(--input-h, 96px) + 8px)
+    calc(16px + var(--safe-left));
   overflow-y: auto;
+  scroll-padding-bottom: calc(var(--input-h, 96px) + 8px);
+}
+
+/* 主区域的消息要从顶栏下面开始。 */
+.main .chat-scroll {
+  padding-top: calc(var(--topbar-h) + 12px);
 }
 
 .chat-column {
@@ -467,8 +569,19 @@ body {
 }
 
 .chat-input {
-  padding: 8px calc(16px + var(--safe-right)) calc(16px + var(--safe-bottom))
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 5;
+  padding: 8px calc(16px + var(--safe-right)) calc(12px + var(--safe-bottom))
     calc(16px + var(--safe-left));
+  /* 容器本身不挡住下面的消息，只有输入框和操作条接收点击。 */
+  pointer-events: none;
+}
+
+.chat-input > * {
+  pointer-events: auto;
 }
 
 .chat-alert {
@@ -486,9 +599,19 @@ body {
   max-width: 85%;
 }
 
+/* 提问：像"信息"里发出去的那一条，蓝底白字、大圆角。 */
 .bubble-user .ant-bubble-content {
-  background: var(--user-bubble);
+  padding: 9px 14px;
+  color: #fff;
   white-space: normal;
+  background: var(--user-bubble);
+  border-radius: 20px;
+}
+
+.bubble-user .question-quote {
+  color: rgb(255 255 255 / 85%);
+  background: rgb(255 255 255 / 16%);
+  border-left-color: rgb(255 255 255 / 70%);
 }
 
 .bubble-answer {
@@ -503,8 +626,8 @@ body {
 .bubble-answer .ant-bubble-content {
   padding: 14px 18px;
   background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  border: 0.5px solid var(--border);
+  border-radius: 20px;
 }
 
 .question-text {
@@ -537,7 +660,7 @@ body {
   overflow-wrap: anywhere;
   background: var(--quote);
   border-left: 3px solid var(--ant-color-primary);
-  border-radius: 4px;
+  border-radius: 8px;
 }
 
 .answer-sources {
@@ -646,16 +769,13 @@ body {
     display: none;
   }
 
-  .chat-scroll {
-    padding-top: 12px;
-  }
-
   .bubble-user {
     max-width: 92%;
   }
 
   .bubble-answer .ant-bubble-content {
     padding: 10px 12px;
+    border-radius: 16px;
   }
 
   .question-images img {
@@ -674,9 +794,14 @@ body {
     max-width: 120px;
   }
 
+  .chat-input {
+    padding-right: calc(10px + var(--safe-right));
+    padding-left: calc(10px + var(--safe-left));
+  }
+
   .file-reader,
   .board-panel {
-    border-radius: 12px;
+    border-radius: 18px;
   }
 }
 
@@ -726,16 +851,54 @@ body {
   text-align: center;
 }
 
-.welcome .ant-prompts {
-  width: 100%;
-  max-width: 640px;
-}
-
 /* 输入区：引用条用的是 Sender.Header，只调整文字。 */
 .quote-text {
   margin: 0;
   font-size: 13px;
   white-space: pre-wrap;
+}
+
+/* 输入框是一块浮在消息上的玻璃：文字区占满一整行，工具和发送放在下面一行。
+   原来三样挤在一行，窗口一窄文字区就只剩一条缝。 */
+.chat-input .ant-sender {
+  overflow: hidden;
+  background: var(--glass);
+  border: 0.5px solid var(--glass-edge);
+  border-radius: 24px;
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+}
+
+.chat-input .ant-sender-content {
+  display: grid;
+  grid-template-areas:
+    "input input"
+    "prefix suffix";
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 4px 8px 6px 12px;
+}
+
+.chat-input .ant-sender-input {
+  grid-area: input;
+  min-width: 0;
+  padding: 6px 4px;
+  font-size: 16px;
+}
+
+.chat-input .ant-sender-prefix {
+  grid-area: prefix;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.chat-input .ant-sender-actions-list {
+  grid-area: suffix;
+}
+
+.chat-input .ant-sender-footer {
+  padding: 0 16px 8px;
 }
 
 /* 选中正文后的操作条，浮在选区上方，不挡住正在看的内容。 */
@@ -745,11 +908,28 @@ body {
   display: flex;
   gap: 2px;
   padding: 4px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+  background: var(--glass);
+  border: 0.5px solid var(--glass-edge);
+  border-radius: 999px;
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
   transform: translateX(-50%);
+}
+
+/* 触屏上 iOS 自己的选中菜单会出现在选区旁边，我们的操作条改停在输入框上方，不去抢位置。 */
+.chat-input .selection-toolbar.docked {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  margin-bottom: 4px;
+}
+
+.file-reader .selection-toolbar.docked {
+  position: absolute;
+  top: auto;
+  bottom: 16px;
+  left: 50%;
 }
 
 .selection-toolbar .ant-btn {
@@ -850,4 +1030,44 @@ body {
 
 .markdown > :last-child {
   margin-bottom: 0;
+}
+
+/* 手指和触控笔：可点的地方不小于 44pt（图标按钮至少 40），滚动条不画出来。 */
+@media (pointer: coarse) {
+  .topbar .ant-btn {
+    min-width: 44px;
+    height: 44px;
+  }
+
+  .answer-actions .ant-btn {
+    width: 40px;
+    height: 36px;
+  }
+
+  .selection-toolbar .ant-btn {
+    height: 40px;
+    padding: 0 14px;
+    font-size: 14px;
+  }
+
+  .chat-input .ant-sender-prefix .ant-btn,
+  .board-head .ant-btn {
+    min-width: 40px;
+    height: 40px;
+  }
+
+  .conversation-list .ant-conversations-item {
+    min-height: 44px;
+  }
+
+  ::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* 没有悬停的设备上，提示条点一下就粘在那儿不消失，只会挡住内容。 */
+@media (hover: none) {
+  .ant-tooltip {
+    display: none !important;
+  }
 }

@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { isIOSDevice } from "./platform";
+import { isIOSDevice, isTouchDevice } from "./platform";
+
+describe("isTouchDevice", () => {
+  it("主要指针是手指时为真", () => {
+    expect(isTouchDevice({ matchMedia: () => ({ matches: true }) as MediaQueryList })).toBe(true);
+  });
+
+  it("鼠标和没有 matchMedia 的环境为假", () => {
+    expect(isTouchDevice({ matchMedia: () => ({ matches: false }) as MediaQueryList })).toBe(false);
+    expect(isTouchDevice({} as Window)).toBe(false);
+  });
+});
 
 describe("isIOSDevice", () => {
   it("识别 iPhone 和旧版 iPad", () => {

@@ -416,8 +416,8 @@ export function FileViewer({
 
       {pending && (
         <div
-          className="selection-toolbar"
-          style={{ top: pending.top, left: pending.left }}
+          className={pending.docked ? "selection-toolbar docked" : "selection-toolbar"}
+          style={pending.docked ? undefined : { top: pending.top, left: pending.left }}
           onPointerDown={(event) => event.preventDefault()}
           onMouseDown={(event) => event.preventDefault()}
         >

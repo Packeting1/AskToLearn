@@ -33,7 +33,7 @@ from asktolearn.services.learning import (
     MAX_PROFILE_CHARS,
     PROFILE_KEYS,
     LearningStore,
-    WrongAnswer,
+    QuizSnapshot,
 )
 
 logger = logging.getLogger(__name__)
@@ -228,20 +228,19 @@ def record_answers(messages: Sequence[UIMessage], learning: LearningStore | None
                 if graded is None or graded.choice is None:
                     continue
                 quiz = graded.quiz
-                wrong = (
-                    None
-                    if graded.correct
-                    else WrongAnswer(
-                        quiz.question, quiz.options, quiz.answer, graded.choice, quiz.explanation
-                    )
-                )
                 try:
                     learning.record_quiz(
                         part.tool_call_id,
                         quiz.concept,
                         graded.correct,
                         graded.elapsed_ms,
-                        wrong=wrong,
+                        snapshot=QuizSnapshot(
+                            quiz.question,
+                            quiz.options,
+                            quiz.answer,
+                            graded.choice,
+                            quiz.explanation,
+                        ),
                     )
                 except ValueError as error:
                     logger.warning("这道题的作答没记上：%s", error)

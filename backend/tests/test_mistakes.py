@@ -9,23 +9,23 @@ from fastapi.testclient import TestClient
 from asktolearn.app import create_app
 from asktolearn.config import Settings
 from asktolearn.runtime import Services
-from asktolearn.services.learning import MAX_MISTAKES, LearningStore, WrongAnswer
+from asktolearn.services.learning import MAX_MISTAKES, LearningStore, QuizSnapshot
 
 T0 = datetime(2026, 3, 1, 8, 0, tzinfo=UTC)
 
 
-def _wrong(choice: int = 0) -> WrongAnswer:
-    return WrongAnswer("1+1 等于几？", ["1", "2", "3"], 1, choice, "加法")
+def _snapshot(choice: int = 0) -> QuizSnapshot:
+    return QuizSnapshot("1+1 等于几？", ["1", "2", "3"], 1, choice, "加法")
 
 
 def _store(tmp_path: Path) -> LearningStore:
     return LearningStore(tmp_path / "memory.db")
 
 
-def test_a_wrong_answer_is_recorded_with_the_question(tmp_path: Path) -> None:
+def test_a_snapshot_answer_is_recorded_with_the_question(tmp_path: Path) -> None:
     store = _store(tmp_path)
 
-    store.record_quiz("c1", " 加法  运算 ", False, at=T0, wrong=_wrong())
+    store.record_quiz("c1", " 加法  运算 ", False, at=T0, snapshot=_snapshot())
 
     (mistake,) = store.mistakes(10)
     assert (mistake.id, mistake.concept) == ("c1", "加法 运算")
@@ -38,7 +38,7 @@ def test_a_wrong_answer_is_recorded_with_the_question(tmp_path: Path) -> None:
 def test_correct_answers_and_answers_without_a_question_leave_no_mistake(tmp_path: Path) -> None:
     store = _store(tmp_path)
 
-    store.record_quiz("c1", "加法", True, at=T0, wrong=_wrong())
+    store.record_quiz("c1", "加法", True, at=T0, snapshot=_snapshot())
     store.record_quiz("c2", "加法", False, at=T0)
 
     assert store.mistakes(10) == []
@@ -48,12 +48,12 @@ def test_resending_the_same_call_keeps_one_mistake_even_after_it_was_deleted(
     tmp_path: Path,
 ) -> None:
     store = _store(tmp_path)
-    assert store.record_quiz("c1", "加法", False, at=T0, wrong=_wrong()) is True
+    assert store.record_quiz("c1", "加法", False, at=T0, snapshot=_snapshot()) is True
 
-    assert store.record_quiz("c1", "加法", False, at=T0, wrong=_wrong()) is False
+    assert store.record_quiz("c1", "加法", False, at=T0, snapshot=_snapshot()) is False
     assert len(store.mistakes(10)) == 1
     assert store.delete_mistake("c1") is True
-    assert store.record_quiz("c1", "加法", False, at=T0, wrong=_wrong()) is False
+    assert store.record_quiz("c1", "加法", False, at=T0, snapshot=_snapshot()) is False
     assert store.mistakes(10) == []
     assert store.stats().attempts == 1
 
@@ -62,7 +62,7 @@ def test_a_rejected_concept_name_leaves_no_mistake(tmp_path: Path) -> None:
     store = _store(tmp_path)
 
     with pytest.raises(ValueError, match="不能为空"):
-        store.record_quiz("c1", " ", False, wrong=_wrong())
+        store.record_quiz("c1", " ", False, snapshot=_snapshot())
 
     assert store.mistakes(10) == []
 
@@ -71,7 +71,7 @@ def test_open_mistakes_come_first_and_the_newest_first_within_each_group(tmp_pat
     store = _store(tmp_path)
     for index in range(4):
         store.record_quiz(
-            f"c{index}", "加法", False, at=T0 + timedelta(hours=index), wrong=_wrong()
+            f"c{index}", "加法", False, at=T0 + timedelta(hours=index), snapshot=_snapshot()
         )
     assert store.answer_mistake("c3", 1) is True  # 最新的一道被攻克
 
@@ -89,7 +89,7 @@ def test_only_the_latest_mistakes_are_kept(tmp_path: Path) -> None:
             [(f"old-{index}", "2026-01-01T00:00:00+00:00") for index in range(MAX_MISTAKES)],
         )
 
-    store.record_quiz("new", "加法", False, at=T0, wrong=_wrong())
+    store.record_quiz("new", "加法", False, at=T0, snapshot=_snapshot())
 
     with sqlite3.connect(tmp_path / "memory.db") as connection:
         ids = {row[0] for row in connection.execute("SELECT tool_call_id FROM mistakes")}
@@ -99,7 +99,7 @@ def test_only_the_latest_mistakes_are_kept(tmp_path: Path) -> None:
 
 def test_redoing_correctly_resolves_it_and_counts_as_a_new_answer(tmp_path: Path) -> None:
     store = _store(tmp_path)
-    store.record_quiz("c1", "加法", False, at=T0, wrong=_wrong())
+    store.record_quiz("c1", "加法", False, at=T0, snapshot=_snapshot())
     day_later = T0 + timedelta(days=1)
 
     assert store.answer_mistake("c1", 1, elapsed_ms=4000, at=day_later) is True
@@ -114,7 +114,7 @@ def test_redoing_correctly_resolves_it_and_counts_as_a_new_answer(tmp_path: Path
 
 def test_redoing_wrongly_keeps_it_open_but_still_counts_as_an_answer(tmp_path: Path) -> None:
     store = _store(tmp_path)
-    store.record_quiz("c1", "加法", False, at=T0, wrong=_wrong())
+    store.record_quiz("c1", "加法", False, at=T0, snapshot=_snapshot())
 
     assert store.answer_mistake("c1", 2, at=T0 + timedelta(days=1)) is False
 
@@ -127,7 +127,7 @@ def test_redoing_the_same_mistake_twice_counts_twice_and_keeps_the_first_resolut
     tmp_path: Path,
 ) -> None:
     store = _store(tmp_path)
-    store.record_quiz("c1", "加法", False, at=T0, wrong=_wrong())
+    store.record_quiz("c1", "加法", False, at=T0, snapshot=_snapshot())
 
     store.answer_mistake("c1", 1, at=T0 + timedelta(days=1))
     store.answer_mistake("c1", 1, at=T0 + timedelta(days=5))
@@ -138,7 +138,7 @@ def test_redoing_the_same_mistake_twice_counts_twice_and_keeps_the_first_resolut
 
 def test_redoing_a_missing_mistake_or_an_invalid_choice_changes_nothing(tmp_path: Path) -> None:
     store = _store(tmp_path)
-    store.record_quiz("c1", "加法", False, at=T0, wrong=_wrong())
+    store.record_quiz("c1", "加法", False, at=T0, snapshot=_snapshot())
 
     assert store.answer_mistake("nope", 1) is None
     for choice in (-1, 3):
@@ -151,7 +151,7 @@ def test_redoing_a_missing_mistake_or_an_invalid_choice_changes_nothing(tmp_path
 
 def test_deleting_a_mistake_is_reported(tmp_path: Path) -> None:
     store = _store(tmp_path)
-    store.record_quiz("c1", "加法", False, at=T0, wrong=_wrong())
+    store.record_quiz("c1", "加法", False, at=T0, snapshot=_snapshot())
 
     assert store.delete_mistake("c1") is True
     assert store.delete_mistake("c1") is False
@@ -188,7 +188,7 @@ def test_mistake_endpoints_require_the_token_and_say_501_when_memory_is_off(
 def test_the_mistake_list_has_the_contract_shape(tmp_path: Path) -> None:
     client = _client(tmp_path)
     assert client.get("/learning/mistakes").json() == {"mistakes": [], "open_total": 0}
-    _learning(client).record_quiz("c1", "加法", False, at=T0, wrong=_wrong())
+    _learning(client).record_quiz("c1", "加法", False, at=T0, snapshot=_snapshot())
 
     body = client.get("/learning/mistakes").json()
 
@@ -211,7 +211,7 @@ def test_the_mistake_list_has_the_contract_shape(tmp_path: Path) -> None:
 def test_the_mistake_list_is_capped_at_two_hundred_but_open_total_is_real(tmp_path: Path) -> None:
     client = _client(tmp_path)
     for index in range(205):
-        _learning(client).record_quiz(f"c{index}", "加法", False, at=T0, wrong=_wrong())
+        _learning(client).record_quiz(f"c{index}", "加法", False, at=T0, snapshot=_snapshot())
 
     body = client.get("/learning/mistakes").json()
 
@@ -221,7 +221,7 @@ def test_the_mistake_list_is_capped_at_two_hundred_but_open_total_is_real(tmp_pa
 
 def test_redoing_a_mistake_through_the_api(tmp_path: Path) -> None:
     client = _client(tmp_path)
-    _learning(client).record_quiz("c1", "加法", False, at=T0, wrong=_wrong())
+    _learning(client).record_quiz("c1", "加法", False, at=T0, snapshot=_snapshot())
 
     wrong = client.post("/learning/mistakes/c1/answer", json={"choice": 2})
     right = client.post("/learning/mistakes/c1/answer", json={"choice": 1, "elapsed_ms": 3000})
@@ -235,7 +235,7 @@ def test_redoing_a_mistake_through_the_api(tmp_path: Path) -> None:
 
 def test_bad_redo_requests_are_refused(tmp_path: Path) -> None:
     client = _client(tmp_path)
-    _learning(client).record_quiz("c1", "加法", False, at=T0, wrong=_wrong())
+    _learning(client).record_quiz("c1", "加法", False, at=T0, snapshot=_snapshot())
 
     assert client.post("/learning/mistakes/nope/answer", json={"choice": 0}).status_code == 404
     assert client.post("/learning/mistakes/c1/answer", json={"choice": 3}).status_code == 422
@@ -248,7 +248,7 @@ def test_bad_redo_requests_are_refused(tmp_path: Path) -> None:
 
 def test_a_mistake_can_be_deleted(tmp_path: Path) -> None:
     client = _client(tmp_path)
-    _learning(client).record_quiz("c1", "加法", False, at=T0, wrong=_wrong())
+    _learning(client).record_quiz("c1", "加法", False, at=T0, snapshot=_snapshot())
 
     assert client.delete("/learning/mistakes/c1").status_code == 204
     assert client.delete("/learning/mistakes/c1").status_code == 404

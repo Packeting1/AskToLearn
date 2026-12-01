@@ -1,12 +1,16 @@
-"""非选择题批改：先有评分表，再按评分表逐步骤给分。
+"""非选择题批改：先把参考答案拆成采分点清单，再逐点判命中程度，分数由服务端算。
+
+主观题是踩点得分，不是和参考答案越像分越高：模型只判每个采分点 `hit` / `partial` / `miss`，
+分数按采分点分值换算，禁止按字面相似度打分。
 
 批改发生在响应头之前（学生在等结果），所以全程有超时；模型输出要严格校验
-（总分、步骤分之和、批注坐标），一次不合格重试一遍，再不合格就报错——半份批改比没有更糟。
+（采分点编号对得上、批注坐标在 0–1），一次不合格重试一遍，再不合格就报错——半份批改比没有更糟。
 评分表生成失败不算错：按参考答案的要点均分顶上去，学生照样能拿到批改。
 """
 
 import asyncio
 import logging
+import math
 import re
 import time
 from collections.abc import Callable, Sequence
@@ -29,24 +33,37 @@ MAX_QUESTION_IMAGES = 2
 DEFAULT_SCORE = 10.0
 # 分数和坐标是按小数笔算的，留一点浮点余量。
 TOLERANCE = 0.011
+# 部分命中给一半，半分向上取到这个倍数。
+PARTIAL_ROUND = 0.5
 
 RUBRIC_INSTRUCTIONS = """\
-你在为一道考研主观题制定评分表，参考答案和总分见下。
-- 3–6 个步骤，按解题顺序排（理解题意、方法、关键步骤、结论）。
-- 每一步的 max 是这一步的满分，所有步骤的 max 之和必须等于题目总分。
-- criteria 写清这一步写成什么样才给分（不超过 60 字），要能照着打分。
-- notes 写一句批改时要注意的地方（等价解法、常见错误），没有就留空。
+你在为一道考研主观题制定**采分点清单**（随后用来批改，不比对参考答案原文）。
+参考答案只是参考：主观题答案不唯一，清单要能让人照着在任意一份答案里找采分点。
+- 每个 step 是一个采分点。title 写知识点或论断的名字（不超过 20 字）；criteria 写「答到什么算命中」
+  （不超过 60 字），要允许同义改写、口语化、顺序不同和正确的自编例子，不要写参考答案的原文。
+- 分值：尽量每条 1–2 分；10 分的题一般 4–8 条，分值大的论述点最多 3 分。
+- 四类都要覆盖，不要漏：①基本原理与概念（原理名称 + 它说的内容）；②重要观点与论断
+  （领导人表述、史纲的正确评价）；③结合材料的分析（材料里的关键句 → 对应的原理）；
+  ④答题结构（分点、条理、总—分—总）——这一类只写一条通用点，给 1–2 分，不要拆成几条。
+- 各条 max 之和等于题目总分（系统会按比例换算，尽量写准）。
+- notes 写明：参考答案不是唯一答案，等价表述同样得分；大面积照抄材料不额外加分，
+  但把材料关键句与原理对应起来可以得分。
 """
 
 GRADING_INSTRUCTIONS = """\
-你在批改考研主观题。按给定的评分表逐步骤给分，评语写给学生本人看。
-- 先肯定做对的部分，再指出第一处错误（从前往后数的那一处，不是最严重的）。
-- 每一步得分不超过这一步的满分，所有步骤加起来不超过总分。
-- 解法不同但等价、依据成立的照样给分；只有结果和依据确实不成立才扣分。
-- 证据不足（看不清、没写完、题目没给必要信息）就直说，不要猜学生想写什么。
-- errors 只列确实出错的地方，type 用 concept / method / calculation / reading，evidence 写错在哪。
-- comments 是给学生答案图片准备的批注；有图时带 0–1 的归一化坐标框（x、y、w、h），没有图就只写文字。
-- summary 一两句话说明这次作答的水平，中文，不超过 100 字。
+你在批改考研主观题。评分表是一份采分点清单，你只判每个采分点命中到什么程度，分数由系统算。
+- 逐个采分点判一次：number 是评分表里的序号，1 到 N 每条都要给，不许合并、跳过或新增。
+- hit：意思到了就算。同义改写、口语化、大白话解释、顺序和参考答案不同、只写出正确的原理名称、
+  用自己想的正确例子说明，都算 hit。
+- partial：只写原理没结合材料；只抄材料没点原理（大面积照抄材料不额外加分，
+  但材料里对上了知识点也算 partial）；马原写了相邻的、相关的原理；原理名对但没展开。
+- miss：只有答非所问、原理写错并论证相反、政治立场或史实错误才给。禁止按字面相似度判分，
+  禁止因为措辞和参考答案不一样判 miss。
+- comment 引用考生原话（长的截断），说明为什么这样判。
+- errors 只记真正的错误：原理错（concept）、方法或逻辑错（method）、史实或计算错（calculation）、
+  看错题（reading）。不要拿「和参考答案不一样」当错误。
+- comments 是给学生答案图片的批注；有图时带 0–1 的归一化坐标框（x、y、w、h），没有图就只写文字。
+- summary 让学生能自查：命中了几个采分点、最该补哪一条（不超过 100 字）。
 """
 
 _SPLIT = re.compile(r"[。；;\n]+")
@@ -63,9 +80,9 @@ class RubricStep(BaseModel):
 
 
 class Rubric(BaseModel):
-    """评分表：步骤、每步满分、总分。步骤之和必须等于总分，批改时服务端按它校验。"""
+    """采分点清单：每个点的名字、最多给几分、答到什么算命中；各点分值之和等于总分。"""
 
-    steps: list[RubricStep] = Field(min_length=1, max_length=8)
+    steps: list[RubricStep] = Field(min_length=1, max_length=12)
     total: float = Field(gt=0, le=500)
     notes: str = Field(default="", max_length=500)
 
@@ -77,7 +94,7 @@ class Rubric(BaseModel):
 
 
 class _GeneratedRubric(BaseModel):
-    steps: list[RubricStep] = Field(min_length=3, max_length=6)
+    steps: list[RubricStep] = Field(min_length=2, max_length=12)
     notes: str = Field(default="", max_length=500)
 
 
@@ -100,9 +117,19 @@ class GradeError(BaseModel):
     evidence: str = Field(min_length=1, max_length=600)
 
 
+Verdict = Literal["hit", "partial", "miss"]
+
+
+class _PointVerdict(BaseModel):
+    """模型只判采分点命中到什么程度，分数由 `point_score` 换算。"""
+
+    number: int = Field(ge=1)
+    verdict: Verdict
+    comment: str = Field(default="", max_length=500)
+
+
 class _RawGrade(BaseModel):
-    score: float
-    steps: list[StepScore]
+    steps: list[_PointVerdict] = Field(min_length=1)
     comments: list[Comment] = []
     errors: list[GradeError] = []
     summary: str = Field(min_length=1, max_length=1000)
@@ -153,18 +180,22 @@ def reference_answer(question: Question) -> str:
 
 
 def fallback_rubric(question: Question) -> Rubric:
-    """模型出不来评分表时按参考答案的要点均分：粗一点也好过没有。"""
+    """模型出不来采分点清单时按参考答案的要点均分：粗一点也好过没有。"""
     total = max_score(question)
     points = [part.strip() for part in _SPLIT.split(reference_answer(question)) if part.strip()]
-    points = (points or ["参考答案的要点"])[:4]
+    points = (points or ["参考答案的要点"])[:6]
     share = round(total / len(points), 2)
     steps = [
-        RubricStep(title=f"要点 {index + 1}", max=share, criteria=f"答出：{point[:80]}")
+        RubricStep(title=f"采分点 {index + 1}", max=share, criteria=f"答出：{point[:80]}")
         for index, point in enumerate(points)
     ]
     # 除不尽的零头都给第一步，步骤和照样是总分。
     steps[0] = steps[0].model_copy(update={"max": round(total - share * (len(steps) - 1), 2)})
-    return Rubric(steps=steps, total=total, notes="按参考答案的要点均分（自动生成的评分表）")
+    notes = (
+        "按参考答案的要点均分（自动生成的评分表）：参考答案不是唯一答案，"
+        "同义改写、等价表述同样得分。"
+    )
+    return Rubric(steps=steps, total=total, notes=notes)
 
 
 def outcome(score: float, total: float) -> tuple[bool, fsrs.Rating]:
@@ -175,6 +206,18 @@ def outcome(score: float, total: float) -> tuple[bool, fsrs.Rating]:
     if ratio >= 0.5:
         return True, fsrs.Rating.HARD
     return False, fsrs.Rating.AGAIN
+
+
+def point_score(max_score: float, verdict: Verdict) -> float:
+    """一个采分点得几分：命中给满，部分命中给一半，未命中有 0。
+
+    半分按阅卷习惯向上取到 0.5 的整数倍（3 分的点给 1.5、1 分的点给 0.5），但不超过满分。
+    """
+    if verdict == "hit":
+        return max_score
+    if verdict == "miss":
+        return 0.0
+    return min(max_score, math.ceil(round(max_score, 2)) * PARTIAL_ROUND)
 
 
 def _question_text(question: Question, section: SectionRow | None) -> str:
@@ -193,9 +236,11 @@ def _question_text(question: Question, section: SectionRow | None) -> str:
 
 
 def _rubric_text(rubric: Rubric) -> str:
-    lines = [f"总分 {rubric.total:g} 分，评分表："]
+    lines = [
+        f"总分 {rubric.total:g} 分，共 {len(rubric.steps)} 个采分点（序号就是批改输出的 number）："
+    ]
     lines.extend(
-        f"{index}. {step.title}（满分 {step.max:g} 分）：{step.criteria}"
+        f"{index}. {step.title}（最多 {step.max:g} 分）：{step.criteria}"
         for index, step in enumerate(rubric.steps, start=1)
     )
     if rubric.notes:
@@ -203,33 +248,39 @@ def _rubric_text(rubric: Rubric) -> str:
     return "\n".join(lines)
 
 
-def _normalize(raw: _RawGrade, total: float) -> Graded:
-    """服务端夹取分数、校验步骤和与坐标；越界抛 `ValueError`（当作这次批改不合格）。"""
-    if not raw.steps:
-        raise ValueError("没有按步骤给分")
-    step_sum = sum(step.score for step in raw.steps)
-    if step_sum > total + TOLERANCE:
-        raise ValueError(f"步骤分之和 {step_sum:g} 超过总分 {total:g}")
-    for comment in raw.comments:
+def _check_comments(comments: Sequence[Comment]) -> None:
+    """批注坐标是相对答案图片的 0–1 框，越界算这次批改不合格。"""
+    for comment in comments:
         box = [value for value in (comment.x, comment.y, comment.w, comment.h) if value is not None]
         if any(not 0 <= value <= 1 for value in box):
             raise ValueError("批注坐标必须在 0–1 之间")
-        if (
-            comment.x is not None
-            and comment.w is not None
-            and comment.x + comment.w > 1 + TOLERANCE
-        ):
+        right = (comment.x or 0) + (comment.w or 0)
+        bottom = (comment.y or 0) + (comment.h or 0)
+        if right > 1 + TOLERANCE or bottom > 1 + TOLERANCE:
             raise ValueError("批注框超出了答案图片")
-        if (
-            comment.y is not None
-            and comment.h is not None
-            and comment.y + comment.h > 1 + TOLERANCE
-        ):
-            raise ValueError("批注框超出了答案图片")
+
+
+def _normalize(raw: _RawGrade, rubric: Rubric) -> Graded:
+    """把命中程度换算成分数：每个采分点都要判到，坐标不合格就重来。"""
+    verdicts = {item.number: item for item in raw.steps}
+    if len(verdicts) != len(raw.steps) or set(verdicts) != set(range(1, len(rubric.steps) + 1)):
+        raise ValueError("采分点的编号和评分表对不上")
+    _check_comments(raw.comments)
+    steps = [
+        StepScore(
+            title=point.title,
+            score=point_score(point.max, verdicts[index].verdict),
+            comment=verdicts[index].comment,
+        )
+        for index, point in enumerate(rubric.steps, start=1)
+    ]
+    total = round(sum(step.score for step in steps), 2)
+    if total > rubric.total + TOLERANCE:
+        raise ValueError(f"采分点得分之和 {total:g} 超过总分 {rubric.total:g}")
     return Graded(
-        score=min(max(raw.score, 0.0), total),
-        max_score=total,
-        steps=raw.steps,
+        score=total,
+        max_score=rubric.total,
+        steps=steps,
         comments=raw.comments,
         errors=raw.errors,
         summary=raw.summary,
@@ -272,7 +323,7 @@ async def generate_rubric(
 
 
 def _scaled(question: Question, generated: _GeneratedRubric) -> Rubric:
-    """模型分的步骤分值不一定正好等于题目分值，按比例缩放到总分。"""
+    """模型给的采分点分值不一定正好等于题目分值，按比例缩放到总分。"""
     total = max_score(question)
     scale = total / sum(step.max for step in generated.steps)
     steps = [
@@ -297,13 +348,12 @@ async def grade(
     question_images: Sequence[BinaryContent] = (),
     model_settings: ModelSettings | None = None,
 ) -> Graded:
-    """按评分表批改一份作答；两次都不合格抛 `GradeUnavailable`。"""
-    total = rubric.total
+    """逐个采分点判命中程度，分数由服务端算；两次都不合格抛 `GradeUnavailable`。"""
     prompt: list[str | BinaryContent] = [
         "\n".join(
             (
                 _question_text(question, section),
-                f"【参考答案】\n{reference_answer(question)}",
+                f"【参考答案】（只是参考，不作为比对标准）\n{reference_answer(question)}",
                 _rubric_text(rubric),
                 f"【学生作答】\n{text.strip() if text and text.strip() else '（学生只交了图片）'}",
             )
@@ -315,7 +365,7 @@ async def grade(
     for attempt in (1, 2):
         try:
             raw = await _ask(model, _RawGrade, GRADING_INSTRUCTIONS, prompt, model_settings)
-            return _normalize(raw, total)
+            return _normalize(raw, rubric)
         except asyncio.CancelledError:
             raise
         except Exception as error:  # 模型报错、输出校验不过：再试一次

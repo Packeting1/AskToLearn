@@ -99,8 +99,8 @@ Perplexity 的问题：
 ### 其他已知但未做
 
 - [x] 后端路由 `async def` 里同步调用 SQLite，应放线程池。
-- [ ] `AnswerText` 同时收 anchors 和 sessions；子会话 `title` 常量无人读；`useSelectionQuote` 的 pointerup/keyup 可能与 selectionchange 重复。
-- [ ] `saveChild` 后 `refreshChildren(session.id)` 用闭包里的旧 id（切会话竞态，窄）。
+- [x] `AnswerText` 同时收 anchors 和 sessions；子会话 `title` 常量无人读；`useSelectionQuote` 的 pointerup/keyup 可能与 selectionchange 重复。
+- [x] `saveChild` 后 `refreshChildren(session.id)` 用闭包里的旧 id（切会话竞态，窄）。
 - [ ] 真机 iPad / iPhone 验证（含 Apple Pencil 压感的手感）（黑边、触控笔工具栏、原生选中菜单）仍未做。
 
 ## 四、尚未验证（需要用户在真机上看）

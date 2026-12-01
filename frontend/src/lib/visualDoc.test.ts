@@ -1,3 +1,5 @@
+/// <reference types="node" />
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -67,6 +69,40 @@ describe("buildVisualDoc", () => {
     expect(doc).toContain("margin: 0");
     expect(doc).toContain("background: transparent");
   });
+});
+
+const appCss = readFileSync(new URL("../App.css", import.meta.url), "utf8");
+
+/** 图示的变量对应 App.css 里的哪个变量；`--fg` 来自 antd 的默认文字色，App.css 里没有，不在此列。 */
+const CSS_SOURCE: Record<string, string> = {
+  "--bg": "--panel",
+  "--muted": "--muted",
+  "--accent": "--user-bubble",
+  "--border": "--border",
+};
+
+function cssVariables(selector: RegExp): Map<string, string> {
+  const block = selector.exec(appCss);
+  if (!block) throw new Error(`App.css 里找不到 ${selector}`);
+  return new Map([...block[1].matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+}
+
+describe("THEMES 与 App.css", () => {
+  const sources = {
+    light: /^:root\s*\{([^}]*)\}/m,
+    dark: /^:root\[data-theme="dark"\]\s*\{([^}]*)\}/m,
+  } as const;
+
+  for (const theme of ["light", "dark"] as const) {
+    it(`${theme} 主题的颜色和 App.css 一致`, () => {
+      const css = cssVariables(sources[theme]);
+      const vars = themeMessage(theme).vars;
+      for (const [name, source] of Object.entries(CSS_SOURCE)) {
+        expect(css.get(source), `App.css 缺 ${source}`).toBeDefined();
+        expect(vars[name], `${theme} 的 ${name} 应与 App.css 的 ${source} 一致`).toBe(css.get(source));
+      }
+    });
+  }
 });
 
 describe("themeMessage", () => {

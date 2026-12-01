@@ -219,6 +219,21 @@ def test_question_filters_and_pagination(tmp_path: Path) -> None:
     assert page["total"] == 5 and len(page["questions"]) == 1
 
 
+def test_a_single_question_comes_with_its_section_and_no_answer(tmp_path: Path) -> None:
+    _seed(tmp_path)
+    client = _client(tmp_path)
+
+    response = client.get("/bank/questions/politics-2016-3")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["question"]["id"] == "politics-2016-3"
+    assert not {"answer", "explanation", "solution", "source"} & set(body["question"])
+    assert body["section"]["id"] == body["question"]["section_id"]
+    assert body["section"]["questions"] == []
+    assert client.get("/bank/questions/nope").status_code == 404
+
+
 def _attempt(client: TestClient, body: dict[str, object]) -> dict[str, object]:
     response = client.post("/bank/attempts", json=body)
     assert response.status_code == 200, response.text

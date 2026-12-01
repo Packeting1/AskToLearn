@@ -1,12 +1,8 @@
+import { AudioOutlined, CloseOutlined, PictureOutlined, StopOutlined } from "@ant-design/icons";
+import { Sender } from "@ant-design/x";
+import { Button, Space, Tooltip, Typography } from "antd";
 import type { FileUIPart } from "ai";
-import {
-  type ClipboardEvent,
-  type FormEvent,
-  type KeyboardEvent,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { type Capabilities, transcribe } from "../lib/api";
 import { describeError, describeMicError } from "../lib/errors";
@@ -16,20 +12,38 @@ import { recordingToWav } from "../lib/wav";
 
 const MAX_RECORDING_SECONDS = 120;
 
+/**
+ * Sender 只用文字的为空来判断发送按钮是否可点，所以只贴了图片时先塞一个空格。
+ * 提交时会 trim，这个空格不会进问题里。
+ */
+const IMAGE_ONLY_VALUE = " ";
+
 type RecordingPhase = "idle" | "recording" | "transcribing";
 
 interface ComposerProps {
   busy: boolean;
   capabilities: Capabilities;
+  quote?: string;
+  onQuoteChange: (quote: string | undefined) => void;
   onSend: (text: string, images: FileUIPart[]) => void;
   onStop: () => void;
+  /** 在用户手势里预热朗读播放器，自动朗读才不会被浏览器拦截。 */
+  onPrime: () => void;
 }
 
 function formatSeconds(total: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
-export function Composer({ busy, capabilities, onSend, onStop }: ComposerProps) {
+export function Composer({
+  busy,
+  capabilities,
+  quote,
+  onQuoteChange,
+  onSend,
+  onStop,
+  onPrime,
+}: ComposerProps) {
   const [text, setText] = useState("");
   const [images, setImages] = useState<FileUIPart[]>([]);
   const [phase, setPhase] = useState<RecordingPhase>("idle");
@@ -37,7 +51,6 @@ export function Composer({ busy, capabilities, onSend, onStop }: ComposerProps) 
   const [notice, setNotice] = useState<string>();
   const recorderRef = useRef<Recorder | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => () => recorderRef.current?.cancel(), []);
 
@@ -63,14 +76,8 @@ export function Composer({ busy, capabilities, onSend, onStop }: ComposerProps) 
     }
   }
 
-  function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
-    if (!capabilities.vision) return;
-    const files = Array.from(event.clipboardData.files).filter((file) =>
-      file.type.startsWith("image/"),
-    );
-    if (files.length === 0) return;
-    event.preventDefault();
-    void addImages(files);
+  function removeImage(index: number) {
+    setImages((current) => current.filter((_, i) => i !== index));
   }
 
   async function startVoice() {
@@ -96,7 +103,6 @@ export function Composer({ busy, capabilities, onSend, onStop }: ComposerProps) 
         setNotice("没有识别到内容，请再说一次");
       } else {
         setText((current) => (current.trim() ? `${current.trim()} ${transcript}` : transcript));
-        textareaRef.current?.focus();
       }
     } catch (error) {
       setNotice(error instanceof Error ? describeError(error) : "语音识别失败");
@@ -113,115 +119,137 @@ export function Composer({ busy, capabilities, onSend, onStop }: ComposerProps) 
     if (phase === "recording" && seconds >= MAX_RECORDING_SECONDS) void autoStopRef.current();
   }, [phase, seconds]);
 
-  function submit() {
-    const question = text.trim();
-    if ((!question && images.length === 0) || busy || phase !== "idle") return;
+  function submit(raw: string) {
+    const question = raw.trim();
+    if (busy || phase !== "idle") return;
+    if (!question && images.length === 0) return;
+    onPrime();
     onSend(question, images);
     setText("");
     setImages([]);
     setNotice(undefined);
+    onQuoteChange(undefined);
   }
 
-  function onSubmit(event: FormEvent) {
-    event.preventDefault();
-    submit();
-  }
-
-  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    // 输入法选词时按 Enter 是确认候选词，不能当作发送。
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-      event.preventDefault();
-      submit();
-    }
-  }
-
-  const canSend = (text.trim() !== "" || images.length > 0) && phase === "idle";
-
-  return (
-    <form className="composer" onSubmit={onSubmit}>
-      {notice && (
-        <p className="notice" role="status">
-          {notice}
-        </p>
-      )}
-      {images.length > 0 && (
-        <ul className="attachments">
-          {images.map((image, index) => (
-            <li key={`${image.filename}-${index}`}>
-              <img src={image.url} alt={image.filename ?? "图片"} />
-              <button
-                type="button"
-                className="remove"
-                aria-label="移除图片"
-                onClick={() => setImages((current) => current.filter((_, i) => i !== index))}
-              >
-                ×
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="composer-row">
-        <textarea
-          ref={textareaRef}
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={onKeyDown}
-          onPaste={onPaste}
-          placeholder="输入你的问题，Enter 发送，Shift+Enter 换行"
-          rows={2}
-        />
-        {busy ? (
-          <button type="button" className="secondary" onClick={onStop}>
-            停止
-          </button>
-        ) : (
-          <button type="submit" disabled={!canSend}>
-            发送
-          </button>
+  const toolsBusy = busy || phase !== "idle";
+  const header =
+    quote || images.length > 0 ? (
+      <div className="composer-header">
+        {quote && (
+          <div className="quote-bar">
+            <div className="quote-bar-text">
+              <Typography.Text type="secondary" className="quote-bar-label">
+                引用
+              </Typography.Text>
+              <Typography.Paragraph className="quote-bar-body" ellipsis={{ rows: 2 }}>
+                {quote}
+              </Typography.Paragraph>
+            </div>
+            <Tooltip title="取消引用">
+              <Button
+                type="text"
+                size="small"
+                aria-label="取消引用"
+                icon={<CloseOutlined />}
+                onClick={() => onQuoteChange(undefined)}
+              />
+            </Tooltip>
+          </div>
+        )}
+        {images.length > 0 && (
+          <div className="attachments">
+            {images.map((image, index) => (
+              <div className="attachment" key={`${image.filename}-${index}`}>
+                <img src={image.url} alt={image.filename ?? "图片"} />
+                <Button
+                  className="attachment-remove"
+                  type="text"
+                  size="small"
+                  shape="circle"
+                  aria-label="移除图片"
+                  icon={<CloseOutlined />}
+                  onClick={() => removeImage(index)}
+                />
+              </div>
+            ))}
+          </div>
         )}
       </div>
-      {(capabilities.vision || capabilities.stt) && (
-        <div className="composer-tools">
-          {capabilities.vision && (
-            <>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                multiple
-                hidden
-                onChange={(event) => {
-                  void addImages(Array.from(event.target.files ?? []));
-                  event.target.value = "";
-                }}
-              />
-              <button
-                type="button"
-                className="secondary small"
-                disabled={images.length >= MAX_IMAGES}
-                onClick={() => fileInputRef.current?.click()}
-              >
-                图片
-              </button>
-            </>
-          )}
-          {capabilities.stt && (
-            <button
-              type="button"
-              className={`secondary small${phase === "recording" ? " recording" : ""}`}
-              disabled={phase === "transcribing"}
-              onClick={() => void (phase === "recording" ? finishVoice() : startVoice())}
-            >
-              {phase === "recording"
-                ? `停止录音 ${formatSeconds(seconds)}`
-                : phase === "transcribing"
-                  ? "识别中…"
-                  : "语音"}
-            </button>
-          )}
-        </div>
+    ) : undefined;
+
+  const prefix = capabilities.vision || capabilities.stt ? (
+    <Space size={2} className="composer-tools">
+      {capabilities.vision && (
+        <Tooltip title={images.length >= MAX_IMAGES ? `最多 ${MAX_IMAGES} 张图片` : "添加图片"}>
+          <Button
+            type="text"
+            shape="circle"
+            aria-label="添加图片"
+            icon={<PictureOutlined />}
+            disabled={toolsBusy || images.length >= MAX_IMAGES}
+            onClick={() => fileInputRef.current?.click()}
+          />
+        </Tooltip>
       )}
-    </form>
+      {capabilities.stt && (
+        <Tooltip title={phase === "recording" ? "结束录音" : "语音提问"}>
+          <Button
+            type="text"
+            shape="circle"
+            aria-label={phase === "recording" ? "结束录音" : "语音提问"}
+            danger={phase === "recording"}
+            icon={phase === "recording" ? <StopOutlined /> : <AudioOutlined />}
+            disabled={phase === "transcribing"}
+            onClick={() => void (phase === "recording" ? finishVoice() : startVoice())}
+          />
+        </Tooltip>
+      )}
+    </Space>
+  ) : undefined;
+
+  const status = [
+    phase === "recording" ? `录音中 ${formatSeconds(seconds)}，点停止结束` : undefined,
+    phase === "transcribing" ? "识别中…" : undefined,
+    notice,
+  ].find((line) => line !== undefined);
+
+  return (
+    <div className="composer">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={(event) => {
+          void addImages(Array.from(event.target.files ?? []));
+          event.target.value = "";
+        }}
+      />
+      <Sender
+        value={text === "" && images.length > 0 ? IMAGE_ONLY_VALUE : text}
+        onChange={(next) => {
+          setNotice(undefined);
+          setText(next === IMAGE_ONLY_VALUE ? "" : next);
+        }}
+        onSubmit={submit}
+        onPasteFile={(files) => {
+          if (capabilities.vision) void addImages(Array.from(files));
+        }}
+        loading={busy}
+        onCancel={onStop}
+        placeholder="输入你的问题，Enter 发送，Shift+Enter 换行"
+        autoSize={{ minRows: 1, maxRows: 6 }}
+        header={header}
+        prefix={prefix}
+        footer={
+          status ? (
+            <Typography.Text type={phase === "recording" ? "danger" : "secondary"}>
+              {status}
+            </Typography.Text>
+          ) : undefined
+        }
+      />
+    </div>
   );
 }

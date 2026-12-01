@@ -17,6 +17,16 @@ export function useSpeaker(onError: (message: string) => void) {
 
   useEffect(() => () => playerRef.current?.stop(), []);
 
+  const ensurePlayer = useCallback((): SentencePlayer => {
+    playerRef.current ??= new SentencePlayer((text, signal) => synthesize(text, signal));
+    return playerRef.current;
+  }, []);
+
+  /** 在用户手势（点击发送、按键）里提前解锁播放器，自动朗读时才不会被浏览器拦截。 */
+  const prime = useCallback(() => {
+    ensurePlayer().prime();
+  }, [ensurePlayer]);
+
   const stop = useCallback(() => {
     runRef.current += 1;
     playerRef.current?.stop();
@@ -31,10 +41,10 @@ export function useSpeaker(onError: (message: string) => void) {
         return;
       }
       // play() 必须在点击的同步流程里调用（iPad 对自动播放的限制），所以播放器和计数都在这里同步创建。
-      playerRef.current ??= new SentencePlayer((text, signal) => synthesize(text, signal));
+      const player = ensurePlayer();
       const run = ++runRef.current;
       setState({ id, phase: "loading" });
-      playerRef.current
+      player
         .play(sentences, () => {
           if (runRef.current === run) setState({ id, phase: "playing" });
         })
@@ -45,8 +55,8 @@ export function useSpeaker(onError: (message: string) => void) {
           if (runRef.current === run) setState(null);
         });
     },
-    [onError],
+    [ensurePlayer, onError],
   );
 
-  return { state, speak, stop };
+  return { state, speak, stop, prime };
 }

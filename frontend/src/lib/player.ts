@@ -21,7 +21,7 @@ export class SentencePlayer {
     this.stop();
     const run = new AbortController();
     this.controller = run;
-    this.unlock();
+    this.prime();
 
     const pending = new Map<number, Promise<Blob>>();
     const request = (index: number): Promise<Blob> | undefined => {
@@ -56,7 +56,11 @@ export class SentencePlayer {
     this.audio.pause();
   }
 
-  private unlock(): void {
+  /**
+   * 用一段静音解锁播放器，必须在用户手势（点击、按键）里调用。
+   * 自动朗读时没有手势，提前解锁后换 src 播放才不会被 Safari 拦截。
+   */
+  prime(): void {
     this.silenceUrl ??= URL.createObjectURL(encodeWav(new Float32Array(160), 16_000));
     this.audio.src = this.silenceUrl;
     this.audio.play().catch(() => undefined);

@@ -51,4 +51,32 @@ CREATE TABLE IF NOT EXISTS questions (
 CREATE INDEX IF NOT EXISTS questions_paper ON questions (paper_id, number);
 CREATE INDEX IF NOT EXISTS questions_kind ON questions (kind);
 CREATE INDEX IF NOT EXISTS questions_topic ON questions (topic);
+
+-- 每次作答都留一份：选择、文字、图片、得分和批改结果。`id` 由客户端给（聊天里是 toolCallId），
+-- 同一次作答重发不重复记账。`choice` / `grade` 是 JSON。
+CREATE TABLE IF NOT EXISTS attempts (
+    id TEXT PRIMARY KEY,
+    question_id TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    exam_id TEXT,
+    choice TEXT,
+    text TEXT,
+    image_path TEXT,
+    elapsed_ms INTEGER,
+    viewed_answer INTEGER NOT NULL DEFAULT 0,
+    correct INTEGER,
+    score REAL,
+    max_score REAL,
+    grade TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS attempts_question ON attempts (question_id, created_at);
+
+-- 主观题的评分表：第一次批改时让模型按参考答案生成并缓存，管理员可以改或重新生成。
+CREATE TABLE IF NOT EXISTS rubrics (
+    question_id TEXT PRIMARY KEY,
+    rubric TEXT NOT NULL,
+    source TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 """

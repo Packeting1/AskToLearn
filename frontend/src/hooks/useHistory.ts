@@ -5,7 +5,6 @@ import {
   type ChildAnchor,
   type ConversationSummary,
   type HistoryStore,
-  newConversationId,
   openHistory,
 } from "../lib/history";
 
@@ -94,30 +93,24 @@ export function useHistory() {
   const children = useCallback((parentId: string) => store.children(parentId), [store]);
 
   /**
-   * 新开一个子引用会话：消息里带着主会话到这一刻为止的上下文，
-   * 之后主会话怎么聊都不影响它。
+   * 保存子引用会话。第一次提问时才会真正建记录（`id` 是打开草稿时就定下的），
+   * 所以只是点开引用面板、没提问的话不会留下空会话和气泡。
    */
-  const createChild = useCallback(
-    async (parentId: string, anchor: ChildAnchor, messages: UIMessage[]) => {
-      const id = newConversationId();
+  const saveChild = useCallback(
+    async (
+      id: string,
+      messages: UIMessage[],
+      meta: { parentId: string; anchor: ChildAnchor; contextCount: number },
+    ) => {
       await store.save({
         id,
         updatedAt: Date.now(),
         title: "顺便一提",
-        parentId,
-        anchor,
-        contextCount: messages.length,
+        parentId: meta.parentId,
+        anchor: meta.anchor,
+        contextCount: meta.contextCount,
         messages,
       });
-      return id;
-    },
-    [store],
-  );
-
-  /** 子会话继续聊时保存：上下文条数、挂在哪里都不变，只更新消息和条数。 */
-  const saveChild = useCallback(
-    async (id: string, messages: UIMessage[]) => {
-      await store.save({ id, updatedAt: Date.now(), messages });
     },
     [store],
   );
@@ -168,7 +161,6 @@ export function useHistory() {
     save,
     load,
     children,
-    createChild,
     saveChild,
     rename,
     remove,

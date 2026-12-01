@@ -1,4 +1,4 @@
-import { MenuOutlined } from "@ant-design/icons";
+import { ArrowLeftOutlined, ExpandOutlined, MenuOutlined } from "@ant-design/icons";
 import { App as AntApp, Badge, Button, ConfigProvider, Drawer, Grid, theme } from "antd";
 import type { UIMessage } from "ai";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -69,13 +69,18 @@ function Workspace({
   const [drawerOpen, setDrawerOpen] = useState(false);
   /** 当前主会话上挂着的子引用会话（BTW），显示成正文里的小气泡。 */
   const [childSessions, setChildSessions] = useState<ConversationSummary[]>([]);
-  /** 正在打开的子会话；有值时右侧抽屉显示它。 */
+  /** 正在打开的子会话；有值时右侧抽屉（或放大后的主区域）显示它。 */
   const [activeChild, setActiveChild] = useState<{
     id: string;
     messages: UIMessage[];
     contextCount: number;
     quote?: string;
+    /** 挂回主会话要用的信息：第一次提问时才会真的建记录。 */
+    parentId: string;
+    messageId: string;
   }>();
+  /** 子会话放大到主区域显示。 */
+  const [childExpanded, setChildExpanded] = useState(false);
 
   const online = useBackendOnline(config);
   const capabilities = useCapabilities(config, online);
@@ -107,33 +112,61 @@ function Workspace({
     };
   }, [loadChildren, session.id]);
 
-  /** 打开一个子会话（BTW），抽屉里接着聊。 */
+  /** 打开一个已经存在的子会话（BTW）。 */
   async function openChild(id: string) {
     const stored = await history.load(id);
     if (!stored) return;
+    setChildExpanded(false);
     setActiveChild({
       id: stored.id,
       messages: stored.messages,
       contextCount: stored.contextCount ?? 0,
       quote: stored.anchor?.quote,
+      parentId: stored.parentId ?? session.id,
+      messageId: stored.anchor?.messageId ?? "",
     });
   }
 
   /**
-   * 选中回答里的一段话，新开一个子会话：带上主会话到这一刻为止的全部消息当上下文，
-   * 之后主会话怎么聊都不再进这个子会话。
+   * 选中回答里的一段话，开一个子会话草稿：带上主会话到这一刻为止的全部消息当上下文，
+   * 之后主会话怎么聊都不再进这个子会话。提问之前不落库，也就不会在主会话里留气泡。
    */
-  async function quoteInChild(quote: string, messageId: string) {
-    const id = await history.createChild(session.id, { messageId, quote }, session.messages);
-    setChildSessions(await history.children(session.id));
-    await openChild(id);
+  function quoteInChild(quote: string, messageId: string) {
+    setChildExpanded(false);
+    setActiveChild({
+      id: newConversationId(),
+      messages: session.messages,
+      contextCount: session.messages.length,
+      quote,
+      parentId: session.id,
+      messageId,
+    });
   }
 
   const persistChild = history.saveChild;
   const refreshChildren = history.children;
+  const activeChildRef = useRef(activeChild);
+  useEffect(() => {
+    activeChildRef.current = activeChild;
+  }, [activeChild]);
+
+  // 子会话的消息在生成结束后交回来：第一次保存时建记录（之后气泡才会出现），
+  // 同时更新这里手里的副本，放大/缩小时重新挂载读到的是最新的。
   const persistChildMessages = useCallback(
     (id: string, messages: UIMessage[]) => {
-      void persistChild(id, messages).then(() => refreshChildren(session.id).then(setChildSessions));
+      const child = activeChildRef.current;
+      if (!child || child.id !== id) return;
+      void persistChild(id, messages, {
+        parentId: child.parentId,
+        anchor: { messageId: child.messageId, quote: child.quote ?? "" },
+        contextCount: child.contextCount,
+      })
+        .then(() => refreshChildren(session.id).then(setChildSessions))
+        .then(() =>
+          setActiveChild((current) =>
+            current && current.id === id ? { ...current, messages } : current,
+          ),
+        );
     },
     [persistChild, refreshChildren, session.id],
   );
@@ -142,11 +175,13 @@ function Workspace({
     setSession({ id: newConversationId(), messages: [] });
     setDrawerOpen(false);
     setActiveChild(undefined);
+    setChildExpanded(false);
   }
 
   async function openConversation(id: string) {
     setDrawerOpen(false);
     setActiveChild(undefined);
+    setChildExpanded(false);
     if (id === session.id) return;
     const stored = await history.load(id);
     if (stored) setSession({ id: stored.id, messages: stored.messages });
@@ -156,6 +191,7 @@ function Workspace({
     deleted.current.add(id);
     await history.remove(id);
     setActiveChild(undefined);
+    setChildExpanded(false);
     if (id === session.id) startNew();
   }
 
@@ -185,6 +221,28 @@ function Workspace({
 
   const status = online === undefined ? "检查连接…" : online ? "已连接" : "无法连接";
   const badge = online === undefined ? "processing" : online ? "success" : "error";
+
+  // 子会话在抽屉和主区域之间切换时会重新挂载，所以初始消息取手里最新的那份。
+  const childView = activeChild ? (
+    <ChatView
+      key={activeChild.id}
+      sessionId={activeChild.id}
+      initialMessages={activeChild.messages}
+      contextCount={activeChild.contextCount}
+      initialQuote={activeChild.quote}
+      capabilities={capabilities}
+      autoRead={preferences.autoRead}
+      speechRate={preferences.speechRate}
+      sendShortcut={preferences.sendShortcut}
+      showThinking={preferences.showThinking}
+      thinking={preferences.thinking}
+      onThinking={(level) =>
+        onPreferences(updatePreferences({ ...preferences, thinking: level }))
+      }
+      showSuggestions={false}
+      onPersist={persistChildMessages}
+    />
+  ) : null;
 
   return (
     <div className="shell">
@@ -227,42 +285,58 @@ function Workspace({
           sendShortcut={preferences.sendShortcut}
           showThinking={preferences.showThinking}
           thinking={preferences.thinking}
-          onThinking={(level) => onPreferences(updatePreferences({ ...preferences, thinking: level }))}
+          onThinking={(level) =>
+            onPreferences(updatePreferences({ ...preferences, thinking: level }))
+          }
           childSessions={childSessions}
           onOpenChild={(id) => void openChild(id)}
-          onQuoteChild={(quote, messageId) => void quoteInChild(quote, messageId)}
+          onQuoteChild={(quote, messageId) => quoteInChild(quote, messageId)}
           onPersist={persist}
         />
       </main>
 
+      {/* 放大时抽屉铺满整个窗口，看起来就是主会话页面；会话本身不重挂载，流式输出不会中断。 */}
       <Drawer
         open={activeChild !== undefined}
-        onClose={() => setActiveChild(undefined)}
+        onClose={() => {
+          setChildExpanded(false);
+          setActiveChild(undefined);
+        }}
         placement="right"
-        width={480}
-        title="顺便一提"
-        className="btw-drawer"
+        width={childExpanded ? "100%" : 480}
+        title={
+          childExpanded ? (
+            <Button
+              type="text"
+              size="small"
+              icon={<ArrowLeftOutlined />}
+              onClick={() => {
+                setChildExpanded(false);
+                setActiveChild(undefined);
+              }}
+            >
+              返回主会话
+            </Button>
+          ) : (
+            "顺便一提"
+          )
+        }
+        className={childExpanded ? "btw-drawer btw-drawer-expanded" : "btw-drawer"}
+        extra={
+          childExpanded ? undefined : (
+            <Button
+              type="text"
+              size="small"
+              icon={<ExpandOutlined />}
+              onClick={() => setChildExpanded(true)}
+            >
+              放大
+            </Button>
+          )
+        }
         styles={{ body: { padding: 0, display: "flex", flexDirection: "column" } }}
       >
-        {activeChild && (
-          <ChatView
-            key={activeChild.id}
-            sessionId={activeChild.id}
-            initialMessages={activeChild.messages}
-            contextCount={activeChild.contextCount}
-            initialQuote={activeChild.quote}
-            capabilities={capabilities}
-            autoRead={preferences.autoRead}
-            speechRate={preferences.speechRate}
-            sendShortcut={preferences.sendShortcut}
-            showThinking={preferences.showThinking}
-            thinking={preferences.thinking}
-            onThinking={(level) =>
-              onPreferences(updatePreferences({ ...preferences, thinking: level }))
-            }
-            onPersist={persistChildMessages}
-          />
-        )}
+        {childView}
       </Drawer>
 
       {settingsOpen && (

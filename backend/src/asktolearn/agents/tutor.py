@@ -14,6 +14,7 @@ from asktolearn.agents.context import TutorAgent, TutorDeps, describe_context
 from asktolearn.agents.prompts import build_instructions
 from asktolearn.agents.tools import register_tools
 from asktolearn.agents.web import build_capabilities
+from asktolearn.bank.store import BankStore
 from asktolearn.config import OFFLINE_MODEL, Settings, ThinkingLevel
 from asktolearn.services.learning import LearningStore, build_learning_instructions
 from asktolearn.services.memory import MemoryStore
@@ -119,11 +120,13 @@ def build_tutor_agent(
     learning: LearningStore | None = None,
     plan: PlanStore | None = None,
     survey: SurveyStore | None = None,
+    bank: BankStore | None = None,
 ) -> TutorAgent:
     """`memory` 为 None（记忆没开启）时不注入记忆，也不注册 remember、forget 和 set_profile。
 
     `learning` 给了才有画像和掌握度的提示，以及 set_profile 和 ask_student 的 profile_key；
-    `plan` 给了才有学习计划的提示和 set_plan；`survey` 给了才有学生自评的提示。
+    `plan` 给了才有学习计划的提示和 set_plan；`survey` 给了才有学生自评的提示；
+    `bank` 给了才有真题工具和真题提示，库还没导入时工具自己说一句。
     """
     capabilities = build_capabilities(settings)
     # 静态的在前，每次请求都变的（记忆、学习情况、自评、计划、环境）在后。
@@ -133,6 +136,7 @@ def build_tutor_agent(
             vision=settings.llm_vision,
             memory=memory is not None,
             learning=learning is not None,
+            bank=bank is not None,
         )
     ]
     if memory is not None:
@@ -161,5 +165,12 @@ def build_tutor_agent(
         capabilities=capabilities,
         defer_model_check=True,
     )
-    register_tools(agent, vision=settings.llm_vision, memory=memory, learning=learning, plan=plan)
+    register_tools(
+        agent,
+        vision=settings.llm_vision,
+        memory=memory,
+        learning=learning,
+        plan=plan,
+        bank=bank,
+    )
     return agent

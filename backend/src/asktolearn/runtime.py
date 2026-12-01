@@ -105,16 +105,16 @@ def build_services(
         plan = PlanStore(settings.memory_path)
         survey = SurveyStore(settings.memory_path)
         analysis = AnalysisStore(settings.memory_path)
+    bank = None
+    if settings.bank_path is not None and settings.bank_assets is not None:
+        bank = BankStore(settings.bank_path, settings.bank_assets, settings.bank_report)
     try:
-        tutor_agent = build_tutor_agent(settings, memory, learning, plan, survey)
+        tutor_agent = build_tutor_agent(settings, memory, learning, plan, survey, bank)
     except Exception as error:  # 缺少密钥等问题在不同厂商的 provider 里是不同的异常类型
         raise ConfigError(f"模型配置无效：{error}") from error
     summaries = None
     if settings.compaction_enabled and settings.compaction_path is not None:
         summaries = SummaryStore(settings.compaction_path)
-    bank = None
-    if settings.bank_path is not None and settings.bank_assets is not None:
-        bank = BankStore(settings.bank_path, settings.bank_assets, settings.bank_report)
     return Services(
         settings=settings,
         tutor_agent=tutor_agent,

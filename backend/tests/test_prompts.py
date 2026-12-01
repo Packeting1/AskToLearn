@@ -33,6 +33,12 @@ def test_the_basic_sections_are_always_there() -> None:
         assert absent not in text
 
 
+def test_the_visual_example_fits_a_fixed_height_window() -> None:
+    # svg 只写 width="100%" 时高度跟着宽度走，iPad 这样的宽屏上整张图会超出窗口、被裁掉下半截。
+    assert 'width="100%"' not in prompts.VISUAL
+    assert "max-height" in prompts.VISUAL
+
+
 def test_the_board_section_needs_vision() -> None:
     assert prompts.BOARD in _build(vision=True)
     assert prompts.BOARD not in _build()

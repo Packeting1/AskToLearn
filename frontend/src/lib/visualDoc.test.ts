@@ -47,6 +47,13 @@ describe("buildVisualDoc", () => {
     expect(metas[0].index).toBeLessThan(doc.indexOf(evil));
   });
 
+  it("带着把过高的 svg 压回窗口的脚本，并在加载和窗口变化时运行", () => {
+    const doc = buildVisualDoc("", "light");
+    expect(doc).toContain("style.maxHeight");
+    expect(doc).toContain('addEventListener("resize", fit)');
+    expect(doc.indexOf("style.maxHeight")).toBeLessThan(doc.indexOf("</script>"));
+  });
+
   it("把当前主题的变量和 color-scheme 写进文档", () => {
     const light = buildVisualDoc("", "light");
     expect(light).toContain("--bg: #ffffff;");

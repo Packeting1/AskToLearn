@@ -81,14 +81,14 @@ Perplexity 的问题：
 
 ### CI（`.github/workflows/ios-ipa.yml`）
 
-已合并（a6f52e8）。验证运行 46670805409 因 macOS runner 排队被取消（非代码问题），重新触发后通过才改为 `[x]`；`tee || true` 一项有保留：退出码非 0 但已生成 xcarchive 时只警告，看过 build.log 再决定是否严格失败；release 拆成独立 job，需打 tag 才能验证。
+已合并（a6f52e8）。验证运行 46685154473 在 macOS runner 上通过（2026-12-02 确认，生成未签名 IPA）。保留项：`tee || true` 在退出码非 0 但已生成 xcarchive 时只警告，看过 build.log 再决定是否严格失败；tag 触发的 release job 没验证过；IPA 没在真机上侧载装过。
 
-- [~] `frontend.xcodeproj` 路径写死：用 glob + `test -f`。
-- [~] perl 往 pbxproj 每个 `PRODUCT_BUNDLE_IDENTIFIER` 前插设置，可能与已有键重复：改成幂等做法。
-- [~] `tee ... || true` 吞掉构建失败：失败时上传 `build.log`。
-- [~] `find` 取 `.app` 顺序不确定：锁定 `*.xcarchive/Products/Applications/*.app`。
-- [~] 加 `timeout-minutes` 和 `concurrency`。
-- [~] `permissions: contents: write` 缩到只在 tag 发布时用。
+- [x] `frontend.xcodeproj` 路径写死：用 glob + `test -f`。
+- [x] perl 往 pbxproj 每个 `PRODUCT_BUNDLE_IDENTIFIER` 前插设置，可能与已有键重复：改成幂等做法。
+- [x] `tee ... || true` 吞掉构建失败：失败时上传 `build.log`。
+- [x] `find` 取 `.app` 顺序不确定：锁定 `*.xcarchive/Products/Applications/*.app`。
+- [x] 加 `timeout-minutes` 和 `concurrency`。
+- [x] `permissions: contents: write` 缩到只在 tag 发布时用。
 
 ### 小项
 
@@ -107,7 +107,7 @@ Perplexity 的问题：
 
 - iPad / iPhone：Apple Pencil 压感手感、软键盘与手写工具栏的视口、系统选中菜单与操作条停靠、沙箱可视化在 Safari 里的表现（`color-scheme` 跟随、触摸拖滑块）。
 - `show_visual` 在 iPad 上显示过大：已按根因修复（`541b724`，图形连同控件缩进窗口），只在 Chromium 的 820 / 1180 宽窗口验证过，iPad 真机没看。用户还提到"双指放大缩小不能调整"：视口禁止缩放，沙箱 iframe 里没有缩放手势，没单独处理；真机看过再决定是否在「放大」弹窗里加双指缩放和平移。
-- Tauri 打包后 PDF 的中文 CMap 路径；iOS CI 结果（run 46685154473 一直在排队等 macOS runner）。
+- Tauri 打包后 PDF 的中文 CMap 路径；iOS CI 已通过（run 46685154473，生成未签名 IPA），但没在真机上侧载装过，tag 发布 job 也没验证。
 - 提示词在真实 DeepSeek 网关上的效果：出题时机、是否过度弹窗询问、是否会主动看画板，以及阶段三新增的 `set_plan`、`show_mindmap`、速览 / 详解档位。全部工具链路只用假模型验证过。
 - 画板旁观（`/board/glance`）和附带画板：只用假模型和假图验证过，真实模型"是否只在有明显错误时才开口"没测。
 - `App.css` 改主题色时要同步 `lib/visualDoc.ts` 的 `THEMES`（已有测试会在不一致时失败）。
@@ -125,6 +125,19 @@ Perplexity 的问题：
 - [x] **小缺口**：PDF 页码进 `client_context`；笔记可改分类；到期数不再封顶 20（`due_total`）；`visualDoc.ts` 主题色同步测试。
 - [x] 宽屏上 `show_visual` 图形被裁（用户在 iPad 上报的 bug），见第四节。
 
+### 画板全屏与侧边（用户追加，2026-12-02）
+
+用户原话：画板要支持全屏 / 侧边显示。单单侧边有时候太小不好写。要仔细想想一些上下文情况怎么样才能体验更好，要改进也要考虑最佳性能发挥。
+
+想清楚的几点：
+
+- **模式切换不能丢内容。** 笔迹坐标以画板宽度为单位，侧边的高宽比约 2.5，全屏约 0.7；切到全屏后，侧边时写在下半部分的笔迹会落到画布外，看不到也擦不到。所以先要有**竖向滚动视口**（同时解决现有的"画布外的笔迹碰不到"）：滚轮 / 触控板、两指拖动，用过 Apple Pencil 后单指拖动也滚动；滚动范围到最后一笔为止再多留空白，往下永远能接着写；切模式时保持视口顶部对应的位置不变。
+- **全屏里看不到输入框。** 画板里加「问 AI」：贴底的小输入条，发送时把整块画板连同这句话作为主会话的一条提问，随后自动退回侧边，让回答流出来看得见；主会话正在回答时禁用。旁观提示、框选「就用这块」在全屏里照常显示。
+- **全屏里看不到题。** 顶部有一条可折叠的只读「题目」参照条（最近一次出题的题干，没有就用最近一条提问），默认折叠。
+- **默认值与入口。** 偏好 `boardMode`（侧边 / 全屏，默认侧边，沿用上次）；窗口窄于 768 时侧边本来就是铺满，直接按全屏布局并隐藏切换按钮；Esc 先退回侧边、再关闭。全屏盖住侧栏和对话时，下面的内容保持挂载（流式回答和状态不丢）但不渲染、不可聚焦。
+- **性能。** 画布像素设总量上限，`desynchronized` 低延迟上下文做特性检测；按笔画包围盒（缓存）剔除视口外的笔，重画用 rAF 合并；橡皮命中先用包围盒排除；`boardSignature` 按引用缓存；保存改防抖并在页面隐藏、关闭、切会话时 flush（现在每抬一笔就整块序列化，笔多了是 O(n²)）；面板用 `memo`，流式回答时不跟着重渲染；调整窗口、旋转、切模式只重分配、重画一次。先量再改，量化结果写进汇报。
+
+- [ ] 实现上面这些（分支 `stream/board-full`，任务书在开发机 `C:/Users/Packeting/ego/briefs/board-full.md`）。
 ## 六、阶段四：历年真题题库（政治、数学二、英语二、408）+ 模拟考试
 
 用户原话：加入政治 + 数学二 + 英语二历年考试真题题库，AI 从中出题，并且可以观察历年真题的规则规律、答案分布情况、题型等，这样能更有针对性地教学、考查学生。

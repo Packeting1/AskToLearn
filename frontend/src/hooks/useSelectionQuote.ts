@@ -61,20 +61,22 @@ export function useSelectionQuote(containerRef: RefObject<HTMLElement | null>) {
       timer = window.setTimeout(update, 120);
     };
 
+    // 选区变了一定会有 selectionchange（鼠标、键盘、触摸都一样），不用再听 pointerup / keyup；
+    // 滚动不改选区，但操作条的位置要跟着挪。
     document.addEventListener("selectionchange", schedule);
-    window.addEventListener("pointerup", schedule);
-    window.addEventListener("keyup", schedule);
     window.addEventListener("scroll", schedule, true);
     return () => {
       if (timer !== undefined) window.clearTimeout(timer);
       document.removeEventListener("selectionchange", schedule);
-      window.removeEventListener("pointerup", schedule);
-      window.removeEventListener("keyup", schedule);
       window.removeEventListener("scroll", schedule, true);
     };
   }, [containerRef]);
 
-  const dismiss = useCallback(() => setPending(undefined), []);
+  /** 收起操作条，同时收掉浏览器里的选区。 */
+  const dismiss = useCallback(() => {
+    setPending(undefined);
+    window.getSelection()?.removeAllRanges();
+  }, []);
 
   return { pending, dismiss };
 }

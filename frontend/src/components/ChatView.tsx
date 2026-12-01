@@ -1,12 +1,5 @@
-import {
-  BranchesOutlined,
-  CopyOutlined,
-  MessageOutlined,
-  PauseCircleOutlined,
-  SoundOutlined,
-} from "@ant-design/icons";
 import { useChat } from "@ai-sdk/react";
-import { Alert, App as AntApp, Button } from "antd";
+import { Alert } from "antd";
 import type { FileUIPart, UIMessage } from "ai";
 import { useEffect, useRef, useState } from "react";
 
@@ -14,13 +7,13 @@ import { useSelectionQuote } from "../hooks/useSelectionQuote";
 import { useSpeaker } from "../hooks/useSpeaker";
 import type { Capabilities } from "../lib/api";
 import { thinkingOptions, transport } from "../lib/chat";
-import { copyText } from "../lib/clipboard";
 import { describeError } from "../lib/errors";
 import type { ConversationSummary } from "../lib/history";
 import { textOf } from "../lib/messages";
 import type { SendShortcut, ThinkingLevel } from "../lib/prefs";
 import { Composer } from "./Composer";
 import { MessageList } from "./MessageList";
+import { SelectionToolbar } from "./SelectionToolbar";
 
 const STICK_THRESHOLD_PX = 120;
 const SAVE_DELAY_MS = 500;
@@ -85,7 +78,6 @@ export function ChatView({
   });
   const [speechError, setSpeechError] = useState<string>();
   const [quote, setQuote] = useState<string | undefined>(initialQuote);
-  const { message } = AntApp.useApp();
   const {
     state: speaking,
     speak,
@@ -237,30 +229,12 @@ export function ChatView({
     else void sendMessage({ files: images }, options);
   }
 
-  function takeQuote(text: string) {
-    setQuote(text);
-    finishSelection();
-  }
-
-  /** 操作条消失，同时收掉浏览器里的选区。 */
-  function finishSelection() {
-    dismiss();
-    window.getSelection()?.removeAllRanges();
-  }
-
-  function copySelection(text: string) {
-    finishSelection();
-    void copyText(text).then((ok) =>
-      ok ? message.success("已复制") : message.warning("复制失败，用 Ctrl+C 复制吧"),
-    );
-  }
-
   function speakSelection(text: string) {
     if (speaking?.id === SELECTION_ID) stopSpeaking();
     else speak(SELECTION_ID, text);
-    finishSelection();
   }
 
+  const branchTarget = pending?.messageId;
   // 子会话里前 contextCount 条是继承来的上下文，不在抽屉里显示。
   const visible = contextCount > 0 ? messages.slice(contextCount) : messages;
 
@@ -316,52 +290,16 @@ export function ChatView({
 
       <div className="chat-input" ref={inputRef}>
         {pending && (
-          <div
-            className={pending.docked ? "selection-toolbar docked" : "selection-toolbar"}
-            style={pending.docked ? undefined : { top: pending.top, left: pending.left }}
-            // 点工具条不能把选区弄丢，所以按下时就拦下来。
-            onPointerDown={(event) => event.preventDefault()}
-            onMouseDown={(event) => event.preventDefault()}
-          >
-            <Button
-              type="text"
-              size="small"
-              icon={<CopyOutlined />}
-              onClick={() => copySelection(pending.quote)}
-            >
-              复制
-            </Button>
-            <Button
-              type="text"
-              size="small"
-              icon={speaking?.id === SELECTION_ID ? <PauseCircleOutlined /> : <SoundOutlined />}
-              onClick={() => speakSelection(pending.quote)}
-            >
-              {speaking?.id === SELECTION_ID ? "停止" : "朗读"}
-            </Button>
-            <Button
-              type="text"
-              size="small"
-              icon={<MessageOutlined />}
-              onClick={() => takeQuote(pending.quote)}
-            >
-              引用
-            </Button>
-            {pending.messageId && onQuoteChild && (
-              <Button
-                type="text"
-                size="small"
-                icon={<BranchesOutlined />}
-                onClick={() => {
-                  const { quote: text, messageId } = pending;
-                  finishSelection();
-                  if (messageId) onQuoteChild(text, messageId);
-                }}
-              >
-                子引用
-              </Button>
-            )}
-          </div>
+          <SelectionToolbar
+            pending={pending}
+            dismiss={dismiss}
+            reading={speaking?.id === SELECTION_ID}
+            onRead={speakSelection}
+            onQuote={setQuote}
+            onBranch={
+              branchTarget && onQuoteChild ? (text) => onQuoteChild(text, branchTarget) : undefined
+            }
+          />
         )}
         <div className="chat-column">
           <Composer

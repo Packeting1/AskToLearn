@@ -1,0 +1,114 @@
+// @vitest-environment happy-dom
+import { act, useEffect, useRef } from "react";
+import { type Root, createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { type PendingSelection, useSelectionQuote } from "./useSelectionQuote";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const latest = {} as { pending?: PendingSelection; dismiss: () => void };
+
+function Probe() {
+  const ref = useRef<HTMLDivElement>(null);
+  const result = useSelectionQuote(ref);
+  useEffect(() => {
+    Object.assign(latest, result);
+  });
+  return (
+    <div>
+      <div ref={ref}>
+        <div className="answer" data-message-id="m1">
+          <p id="inside">泰勒公式把函数展开成多项式</p>
+        </div>
+      </div>
+      <p id="outside">侧栏里的文字</p>
+    </div>
+  );
+}
+
+let host: HTMLElement;
+let root: Root;
+
+function select(id: string) {
+  const range = document.createRange();
+  range.selectNodeContents(document.getElementById(id)!);
+  const selection = window.getSelection()!;
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+/** 选区变了浏览器就会发 selectionchange；操作条要等防抖结束才出现。 */
+async function changeSelection() {
+  await act(async () => {
+    document.dispatchEvent(new Event("selectionchange"));
+    await vi.advanceTimersByTimeAsync(150);
+  });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  act(() => root.render(<Probe />));
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  window.getSelection()?.removeAllRanges();
+  vi.useRealTimers();
+});
+
+describe("useSelectionQuote", () => {
+  it("在容器里选中文字：停一会儿后给出引用文字和所属消息", async () => {
+    select("inside");
+    await changeSelection();
+
+    expect(latest.pending?.quote).toBe("泰勒公式把函数展开成多项式");
+    expect(latest.pending?.messageId).toBe("m1");
+  });
+
+  it("连续的选区变化只在停下之后读一次", async () => {
+    const spy = vi.spyOn(window, "getSelection");
+    select("inside");
+    spy.mockClear();
+    await act(async () => {
+      for (let i = 0; i < 5; i++) {
+        document.dispatchEvent(new Event("selectionchange"));
+        await vi.advanceTimersByTimeAsync(30);
+      }
+      await vi.advanceTimersByTimeAsync(150);
+    });
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(latest.pending?.quote).toBeTruthy();
+  });
+
+  it("容器外的选择不出操作条", async () => {
+    select("outside");
+    await changeSelection();
+    expect(latest.pending).toBeUndefined();
+  });
+
+  it("选区取消后操作条收起", async () => {
+    select("inside");
+    await changeSelection();
+    expect(latest.pending).toBeDefined();
+
+    window.getSelection()?.removeAllRanges();
+    await changeSelection();
+    expect(latest.pending).toBeUndefined();
+  });
+
+  it("dismiss 收起操作条，同时清掉浏览器里的选区", async () => {
+    select("inside");
+    await changeSelection();
+
+    act(() => latest.dismiss());
+
+    expect(latest.pending).toBeUndefined();
+    expect(window.getSelection()?.rangeCount).toBe(0);
+  });
+});

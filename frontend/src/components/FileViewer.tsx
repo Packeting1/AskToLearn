@@ -1,25 +1,13 @@
-﻿import {
-  BranchesOutlined,
-  CloseOutlined,
-  CopyOutlined,
-  FileTextOutlined,
-  ScissorOutlined,
-} from "@ant-design/icons";
-import { App as AntApp, Button, Flex, Tooltip } from "antd";
-import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from "pdfjs-dist";
+﻿import { CloseOutlined, FileTextOutlined, ScissorOutlined } from "@ant-design/icons";
+import { Button, Flex, Tooltip } from "antd";
 import { useEffect, useRef, useState } from "react";
 
 import { useSelectionQuote } from "../hooks/useSelectionQuote";
-import { copyText } from "../lib/clipboard";
-import {
-  type CropRect,
-  MAX_PDF_PAGES,
-  cropElement,
-  fileKind,
-  stripUnsafeLinks,
-} from "../lib/fileViewer";
+import { cropImage, fileKind, stripUnsafeLinks } from "../lib/fileViewer";
 import type { ConversationSummary } from "../lib/history";
-import { loadPdfjs } from "../lib/pdf";
+import { CropOverlay } from "./CropOverlay";
+import { PdfPages } from "./PdfPages";
+import { SelectionToolbar } from "./SelectionToolbar";
 
 interface FileViewerProps {
   file: File;
@@ -33,245 +21,9 @@ interface FileViewerProps {
   onClose: () => void;
 }
 
-const MIN_CROP_PX = 12;
-
-/** 关掉文件时把 worker 和缓存放掉，免得连着开几个 PDF 一直占内存。 */
-function freeDocument(loading: PDFDocumentLoadingTask | undefined): void {
-  void loading?.destroy().catch(() => undefined);
-}
-
-interface Corner {
-  x: number;
-  y: number;
-}
-
-function rectBetween(from: Corner, to: Corner): CropRect {
-  return {
-    x: Math.min(from.x, to.x),
-    y: Math.min(from.y, to.y),
-    width: Math.abs(to.x - from.x),
-    height: Math.abs(to.y - from.y),
-  };
-}
-
-/** 在内容上拉一个框，松手就把这块交给调用方。 */
-function CropOverlay({ onCrop }: { onCrop: (rect: CropRect) => void }) {
-  const [rect, setRect] = useState<CropRect>();
-  const start = useRef<Corner | undefined>(undefined);
-
-  function pointOf(event: React.PointerEvent<HTMLDivElement>) {
-    const box = event.currentTarget.getBoundingClientRect();
-    return {
-      x: Math.min(box.width, Math.max(0, event.clientX - box.left)),
-      y: Math.min(box.height, Math.max(0, event.clientY - box.top)),
-    };
-  }
-
-  return (
-    <div
-      className="crop-overlay"
-      onPointerDown={(event) => {
-        try {
-          event.currentTarget.setPointerCapture(event.pointerId);
-        } catch {
-          // 合成事件或老浏览器拿不到指针捕获，按坐标画就行。
-        }
-        start.current = pointOf(event);
-        setRect(undefined);
-      }}
-      onPointerMove={(event) => {
-        const from = start.current;
-        if (!from) return;
-        setRect(rectBetween(from, pointOf(event)));
-      }}
-      onPointerUp={(event) => {
-        const from = start.current;
-        start.current = undefined;
-        if (!from) return;
-        const box = rectBetween(from, pointOf(event));
-        setRect(undefined);
-        if (box.width >= MIN_CROP_PX && box.height >= MIN_CROP_PX) onCrop(box);
-      }}
-      // 系统手势或切到后台会取消指针；不清掉的话，之后悬停也会拉出一个没按下的框。
-      onPointerCancel={() => {
-        start.current = undefined;
-        setRect(undefined);
-      }}
-    >
-      {rect && (
-        <div
-          className="crop-rect"
-          style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
-        />
-      )}
-    </div>
-  );
-}
-
-interface PdfPageProps {
-  doc: PDFDocumentProxy;
-  pageNumber: number;
-  width: number;
-  cropMode: boolean;
-  onCrop: (canvas: HTMLCanvasElement, rect: CropRect) => void;
-}
-
-/** 一页 PDF：画到 canvas 上，再盖一层透明的文字层，选中文字才拿得到原文。 */
-function PdfPage({ doc, pageNumber, width, cropMode, onCrop }: PdfPageProps) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const textRef = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ width: 0, height: 0 });
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    let task: RenderTask | undefined;
-
-    void (async () => {
-      const module = await loadPdfjs();
-      const page = await doc.getPage(pageNumber);
-      const base = page.getViewport({ scale: 1 });
-      // 按可用宽度铺满，最多放大到 1.6 倍，免得小页 PDF 被拉糊。
-      const scale = Math.min(1.6, Math.max(0.2, width / base.width));
-      const viewport = page.getViewport({ scale });
-      const canvas = canvasRef.current;
-      const text = textRef.current;
-      if (cancelled || !canvas || !text) return;
-
-      const ratio = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.round(viewport.width * ratio);
-      canvas.height = Math.round(viewport.height * ratio);
-      canvas.style.width = `${Math.round(viewport.width)}px`;
-      canvas.style.height = `${Math.round(viewport.height)}px`;
-      setSize({ width: Math.round(viewport.width), height: Math.round(viewport.height) });
-
-      const context = canvas.getContext("2d");
-      if (!context) return;
-      task = page.render({
-        canvas,
-        canvasContext: context,
-        viewport,
-        transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0],
-      });
-      await task.promise;
-      if (cancelled) return;
-
-      text.replaceChildren();
-      text.style.setProperty("--total-scale-factor", String(scale));
-      const layer = new module.TextLayer({
-        textContentSource: page.streamTextContent(),
-        container: text,
-        viewport,
-      });
-      await layer.render();
-    })().catch(() => {
-      if (!cancelled) setFailed(true);
-    });
-
-    return () => {
-      cancelled = true;
-      task?.cancel();
-    };
-  }, [doc, pageNumber, width]);
-
-  return (
-    <div
-      className="pdf-page"
-      style={{ width: size.width || undefined, height: size.height || undefined }}
-    >
-      <canvas ref={canvasRef} className="pdf-canvas" />
-      <div ref={textRef} className="textLayer" />
-      {cropMode && size.width > 0 && (
-        <CropOverlay
-          onCrop={(rect) => {
-            const canvas = canvasRef.current;
-            if (canvas) onCrop(canvas, rect);
-          }}
-        />
-      )}
-      {failed && <p className="reader-hint">这一页画不出来。</p>}
-    </div>
-  );
-}
-
-interface PdfViewProps {
-  file: File;
-  cropMode: boolean;
-  onCrop: (canvas: HTMLCanvasElement, rect: CropRect) => void;
-  onError: (message: string) => void;
-}
-
-function PdfView({ file, cropMode, onCrop, onError }: PdfViewProps) {
-  const hostRef = useRef<HTMLDivElement>(null);
-  const [doc, setDoc] = useState<PDFDocumentProxy>();
-  const [width, setWidth] = useState(0);
-  const failure = useRef(onError);
-  useEffect(() => {
-    failure.current = onError;
-  });
-
-  useEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-    const observer = new ResizeObserver(([entry]) =>
-      setWidth(Math.round(entry.contentRect.width)),
-    );
-    observer.observe(host);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    let loading: PDFDocumentLoadingTask | undefined;
-    void (async () => {
-      const module = await loadPdfjs();
-      const data = new Uint8Array(await file.arrayBuffer());
-      // 读文件期间已经被关掉：这时还没有加载任务可销毁，别再创建一个没人释放的。
-      if (!active) return;
-      loading = module.getDocument({ data });
-      const document = await loading.promise;
-      if (!active) return;
-      setDoc(document);
-    })().catch((error: unknown) => {
-      if (active) {
-        failure.current(error instanceof Error ? error.message : "打不开这个 PDF");
-      }
-    });
-    return () => {
-      active = false;
-      freeDocument(loading);
-    };
-  }, [file]);
-
-  const pages = doc ? Math.min(doc.numPages, MAX_PDF_PAGES) : 0;
-
-  return (
-    <div className="pdf-doc" ref={hostRef}>
-      {!doc && <p className="reader-hint">正在打开 PDF…</p>}
-      {doc && doc.numPages > MAX_PDF_PAGES && (
-        <p className="reader-hint">
-          这个 PDF 有 {doc.numPages} 页，先显示前 {MAX_PDF_PAGES} 页。
-        </p>
-      )}
-      {doc &&
-        width > 0 &&
-        Array.from({ length: pages }, (_, index) => (
-          <PdfPage
-            key={index + 1}
-            doc={doc}
-            pageNumber={index + 1}
-            width={width}
-            cropMode={cropMode}
-            onCrop={onCrop}
-          />
-        ))}
-    </div>
-  );
-}
-
 /**
  * 文件阅读器：在软件里看 PDF / Word / 图片，选中文字或框选一块就能开子会话。
- * PDF 和图片的框选都从已经渲染出来的画布上裁，看到什么就发什么。
+ * 框选的 PDF 页重新按更高的清晰度渲染，图片按原图裁，发给模型的是框里的内容。
  */
 export function FileViewer({
   file,
@@ -285,30 +37,18 @@ export function FileViewer({
   const legacyDoc = kind === "word" && file.name.toLowerCase().endsWith(".doc");
   const scrollRef = useRef<HTMLDivElement>(null);
   const { pending, dismiss } = useSelectionQuote(scrollRef);
-  const { message } = AntApp.useApp();
   const [cropMode, setCropMode] = useState(false);
   const [notice, setNotice] = useState<string>();
   const [html, setHtml] = useState<string>();
-  const [imageSrc, setImageSrc] = useState<string>();
   const imageRef = useRef<HTMLImageElement>(null);
 
-  // 用 data URL 而不是 object URL：StrictMode 下 effect 会挂载两次，
-  // object URL 在第一次清理时就被 revoke 掉，图片反而显示不出来。
+  // object URL 在 effect 里建和收：StrictMode 下 effect 会跑两次，放在渲染里建的话第一次清理就把它收掉了。
   useEffect(() => {
-    if (kind !== "image") return;
-    let active = true;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (active) setImageSrc(String(reader.result));
-    };
-    reader.onerror = () => {
-      if (active) setNotice("打不开这张图片");
-    };
-    reader.readAsDataURL(file);
-    return () => {
-      active = false;
-      reader.abort();
-    };
+    const image = imageRef.current;
+    if (!image) return;
+    const url = URL.createObjectURL(file);
+    image.src = url;
+    return () => URL.revokeObjectURL(url);
   }, [file, kind]);
 
   useEffect(() => {
@@ -330,23 +70,14 @@ export function FileViewer({
     };
   }, [file, kind, legacyDoc]);
 
-  async function crop(source: HTMLCanvasElement | HTMLImageElement, rect: CropRect) {
-    setNotice(undefined);
-    const cropped = await cropElement(source, rect);
+  function takeCrop(cropped: File | undefined) {
     if (!cropped) {
       setNotice("这块裁不出来，换一块试试");
       return;
     }
+    setNotice(undefined);
     setCropMode(false);
     onQuoteImage(cropped);
-  }
-
-  function copySelection(text: string) {
-    void copyText(text).then((ok) => {
-      if (ok) message.success("已复制");
-      else message.warning("复制失败，手动选一下吧");
-    });
-    dismiss();
   }
 
   const canCrop = kind === "pdf" || kind === "image";
@@ -393,10 +124,11 @@ export function FileViewer({
       <div className="reader-scroll" ref={scrollRef}>
         <div className="reader-column">
           {kind === "pdf" && (
-            <PdfView
+            <PdfPages
               file={file}
+              scrollRef={scrollRef}
               cropMode={cropMode}
-              onCrop={(canvas, rect) => void crop(canvas, rect)}
+              onCrop={takeCrop}
               onError={(text) => setNotice(`打不开这个 PDF：${text}`)}
             />
           )}
@@ -408,14 +140,14 @@ export function FileViewer({
             ) : (
               !notice && <p className="reader-hint">正在打开 Word…</p>
             ))}
-          {kind === "image" && imageSrc && (
+          {kind === "image" && (
             <div className="reader-image">
-              <img ref={imageRef} src={imageSrc} alt={file.name} />
+              <img ref={imageRef} alt={file.name} onError={() => setNotice("打不开这张图片")} />
               {cropMode && (
                 <CropOverlay
                   onCrop={(rect) => {
                     const image = imageRef.current;
-                    if (image) void crop(image, rect);
+                    if (image) void cropImage(image, rect).then(takeCrop);
                   }}
                 />
               )}
@@ -429,34 +161,12 @@ export function FileViewer({
       </div>
 
       {pending && (
-        <div
-          className={pending.docked ? "selection-toolbar docked" : "selection-toolbar"}
-          style={pending.docked ? undefined : { top: pending.top, left: pending.left }}
-          onPointerDown={(event) => event.preventDefault()}
-          onMouseDown={(event) => event.preventDefault()}
-        >
-          <Button
-            type="text"
-            size="small"
-            icon={<CopyOutlined />}
-            onClick={() => copySelection(pending.quote)}
-          >
-            复制
-          </Button>
-          <Button
-            type="text"
-            size="small"
-            icon={<BranchesOutlined />}
-            onClick={() => {
-              const text = pending.quote;
-              dismiss();
-              window.getSelection()?.removeAllRanges();
-              onQuoteText(text);
-            }}
-          >
-            子会话
-          </Button>
-        </div>
+        <SelectionToolbar
+          pending={pending}
+          dismiss={dismiss}
+          onBranch={onQuoteText}
+          branchLabel="子会话"
+        />
       )}
     </section>
   );

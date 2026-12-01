@@ -1,0 +1,192 @@
+import { MessageOutlined } from "@ant-design/icons";
+import { useChat } from "@ai-sdk/react";
+import { Alert, Button } from "antd";
+import type { FileUIPart, UIMessage } from "ai";
+import { useEffect, useRef, useState } from "react";
+
+import { useSelectionQuote } from "../hooks/useSelectionQuote";
+import { useSpeaker } from "../hooks/useSpeaker";
+import type { Capabilities } from "../lib/api";
+import { transport } from "../lib/chat";
+import { describeError } from "../lib/errors";
+import { hasText, textOf } from "../lib/messages";
+import { Composer } from "./Composer";
+import { MessageList } from "./MessageList";
+
+const STICK_THRESHOLD_PX = 120;
+const SAVE_DELAY_MS = 500;
+
+interface ChatViewProps {
+  sessionId: string;
+  initialMessages: UIMessage[];
+  capabilities: Capabilities;
+  autoRead: boolean;
+  onPersist: (id: string, messages: UIMessage[]) => void;
+}
+
+export function ChatView({
+  sessionId,
+  initialMessages,
+  capabilities,
+  autoRead,
+  onPersist,
+}: ChatViewProps) {
+  // 每次换会话都重新挂载（key 是会话 id），所以 id 和初始消息只在挂载时读取一次；
+  // id 同时是后端派发 OpenCode 会话的依据，继续旧会话时保持不变。
+  const { messages, sendMessage, status, stop, error, clearError } = useChat({
+    id: sessionId,
+    messages: initialMessages,
+    transport,
+  });
+  const [speechError, setSpeechError] = useState<string>();
+  const [quote, setQuote] = useState<string>();
+  const { state: speaking, speak, stop: stopSpeaking, prime } = useSpeaker(setSpeechError);
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+  const stickRef = useRef(true);
+  const { pending, dismiss } = useSelectionQuote(scrollRef);
+
+  const busy = status === "submitted" || status === "streaming";
+
+  // 贴底时跟着新内容滚动；用户往上翻看时不打断。
+  useEffect(() => {
+    if (stickRef.current) endRef.current?.scrollIntoView({ block: "end" });
+  }, [messages, status]);
+
+  // 自动朗读只读这次新生成的回答：打开历史会话时不重读以前的回答。
+  const restored = useRef(
+    new Set(initialMessages.filter((message) => message.role === "assistant").map((m) => m.id)),
+  );
+  const spoken = useRef(new Set<string>());
+  useEffect(() => {
+    if (!autoRead || !capabilities.tts || status !== "ready") return;
+    const lastMessage = messages[messages.length - 1];
+    if (!lastMessage || lastMessage.role !== "assistant" || !hasText(lastMessage)) return;
+    if (restored.current.has(lastMessage.id) || spoken.current.has(lastMessage.id)) return;
+    spoken.current.add(lastMessage.id);
+    speak(lastMessage.id, textOf(lastMessage));
+  }, [autoRead, capabilities.tts, messages, status, speak]);
+
+  // 生成结束后把整段会话存到本机；流式过程中不写，免得每来几个字就落一次盘。
+  const savedRef = useRef<UIMessage[]>(initialMessages);
+  const messagesRef = useRef(messages);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+  useEffect(() => {
+    if (busy || messages === savedRef.current) return;
+    const timer = window.setTimeout(() => {
+      savedRef.current = messages;
+      onPersist(sessionId, messages);
+    }, SAVE_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [busy, messages, onPersist, sessionId]);
+
+  // 切换会话或关掉窗口时，先把还在生成的那段存下来，再中止请求。
+  const latestRef = useRef({ stop, onPersist });
+  useEffect(() => {
+    latestRef.current = { stop, onPersist };
+  }, [stop, onPersist]);
+  useEffect(
+    () => () => {
+      latestRef.current.stop();
+      if (messagesRef.current !== savedRef.current) {
+        savedRef.current = messagesRef.current;
+        latestRef.current.onPersist(sessionId, messagesRef.current);
+      }
+    },
+    [sessionId],
+  );
+
+  function send(text: string, images: FileUIPart[] = []) {
+    clearError();
+    setSpeechError(undefined);
+    stopSpeaking();
+    if (images.length === 0) void sendMessage({ text });
+    else if (text) void sendMessage({ text, files: images });
+    else void sendMessage({ files: images });
+  }
+
+  function takeQuote(text: string) {
+    setQuote(text);
+    dismiss();
+    window.getSelection()?.removeAllRanges();
+  }
+
+  return (
+    <div className="chat">
+      <div
+        className="chat-scroll"
+        ref={scrollRef}
+        onScroll={() => {
+          const element = scrollRef.current;
+          if (!element) return;
+          stickRef.current =
+            element.scrollHeight - element.scrollTop - element.clientHeight < STICK_THRESHOLD_PX;
+        }}
+      >
+        <div className="chat-column">
+          <MessageList
+            messages={messages}
+            status={status}
+            capabilities={capabilities}
+            speaking={speaking}
+            onSpeak={speak}
+            onStopSpeak={stopSpeaking}
+            onSuggestion={send}
+            endRef={endRef}
+          />
+          {error && (
+            <Alert
+              className="chat-alert"
+              type="error"
+              showIcon
+              closable
+              message={`出错了：${describeError(error)}`}
+              afterClose={clearError}
+            />
+          )}
+          {speechError && (
+            <Alert
+              className="chat-alert"
+              type="warning"
+              showIcon
+              closable
+              message={`朗读失败：${speechError}`}
+              afterClose={() => setSpeechError(undefined)}
+            />
+          )}
+        </div>
+      </div>
+
+      <div className="chat-input">
+        <div className="chat-column">
+          <Composer
+            busy={busy}
+            capabilities={capabilities}
+            quote={quote}
+            onQuoteChange={setQuote}
+            onSend={send}
+            onStop={() => void stop()}
+            onPrime={prime}
+          />
+        </div>
+      </div>
+
+      {pending && (
+        <Button
+          className="quote-fab"
+          type="primary"
+          shape="round"
+          icon={<MessageOutlined />}
+          onPointerDown={(event) => event.preventDefault()}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => takeQuote(pending.text)}
+        >
+          引用提问
+        </Button>
+      )}
+    </div>
+  );
+}

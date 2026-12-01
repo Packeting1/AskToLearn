@@ -6,6 +6,7 @@
 
 - 路线：先做 **Windows 桌面端**，之后做 **iPad 端**。iPad 端在桌面端稳定前不开始，但设计上必须为它留好接口（见"iPad 约束"）。
 - 已完成：后端和前端脚手架；文字提问 → 流式回答（含 markstream-react 的 Markdown、代码块和 LaTeX 公式渲染）的完整链路；后端访问令牌；前端可配置后端地址；图片提问（选择 / 粘贴，客户端压缩）；语音输入（录音 → 后端 `/stt` → 填入输入框）；回答朗读（逐句 `/tts`）；`/capabilities` 让前端只显示后端已配置的功能；后端配置页 `/admin`（在浏览器里改配置、测试连通性，保存即热更新）。
+- 已完成（界面）：用 antd 6 + `@ant-design/x` 2 重做前端——会话侧栏与历史会话（存本机 IndexedDB）、朗读按钮改为图标、设置里的自动朗读开关、选中文字引用提问、浅色/深色跟随系统。
 - 未完成：SQLite 存储、Harness 的 Memory 与 Compaction、sidecar 打包（目前桌面端需要手动先启动后端）、令牌的安全存储（目前存在前端 localStorage）。
 - 已决定：LLM 用 OpenCode Go（用户订阅）上的 DeepSeek V4.1 Flash，**思考不关闭**；厂商和模型只在后端配置；iPad 端只填后端地址；STT / TTS 用远程部署的 OpenAI 兼容服务（mlx-audio，地址在部署时用环境变量或配置页填，形如 `http://<语音服务器>:<端口>/v1`）：STT 是 `mlx-community/Qwen3-ASR-1.7B-8bit`，TTS 是 `mlx-community/fish-audio-drama-3-4bit`（用参考音频克隆音色）。
 - 默认模型是离线的 `test`：返回固定文本，用来调试界面。连接真实模型和语音服务在配置页 `/admin` 里填，或见 `backend/.env.example`。STT / TTS 已写入 `backend/data/config.json`，LLM 的 API Key 还没填。
@@ -18,7 +19,8 @@
 |---|---|---|
 | AI 层 | `pydantic-ai`（V2） + 选择性使用 `pydantic-ai-harness` | 见"AI 层约定" |
 | 后端 | Python >=3.11（本机 3.14.8）、FastAPI、`uv`、`httpx` | HTTP/SSE 服务，管理 AI、转发 STT/TTS、存储 |
-| 前端 | Tauri 2 + Vite + TypeScript + React，`pnpm` | 默认选型，可调整。用 AI SDK 的 `useChat` 对接后端 |
+| 前端 | Tauri 2 + Vite + TypeScript + React，`pnpm` | 用 AI SDK 的 `useChat` 对接后端 |
+| 前端组件库 | `antd` 6 + `@ant-design/x` 2 | 用户选定；布局用 antd，消息/输入/会话/欢迎页用 x，见"前端界面约定" |
 | Markdown 渲染 | `markstream-react`（用户指定）+ `katex` + `stream-diffs` | 见"前端渲染约定" |
 | 桌面打包 | Tauri sidecar：后端用 PyInstaller 打成可执行文件，由 Tauri 启动 | iPad 上不可用，见下 |
 | 存储 | SQLite（对话、学习记录） | 待定，见"待定事项" |
@@ -69,11 +71,13 @@ AskToLearn/
 │  └─ tests/
 └─ frontend/
    ├─ src/
-   │  ├─ App.tsx         # 聊天界面
-   │  ├─ components/     # Markdown（markstream-react 封装）、Composer（输入、图片、录音）、Settings
-   │  ├─ hooks/          # useCapabilities、useSpeaker
+   │  ├─ App.tsx         # 外壳：主题与深色模式、侧栏/抽屉、设置、会话切换
+   │  ├─ components/     # ChatView（单个会话：useChat、朗读、自动保存）、MessageList（Bubble / Welcome / Prompts）、
+   │  │                  # Composer（Sender + 图片 + 录音）、ConversationPanel（会话列表）、SettingsModal、Markdown
+   │  ├─ hooks/          # useCapabilities、useSpeaker、useHistory、useSelectionQuote、useDarkMode
    │  └─ lib/            # backend.ts（地址、令牌、请求封装）、chat.ts（useChat 的 transport）、api.ts（/stt /tts /capabilities）、
-   │                     # images.ts（压缩）、wav.ts 与 recorder.ts（录音 → 16 kHz WAV）、speech.ts 与 player.ts（朗读清洗、分句、播放）
+   │                     # images.ts（压缩）、wav.ts 与 recorder.ts（录音 → 16 kHz WAV）、speech.ts 与 player.ts（朗读清洗、分句、播放）、
+   │                     # messages.ts（取文字/图片）、history.ts（IndexedDB 历史）、prefs.ts（偏好）、quote.ts（引用拼接）、selection.ts（选中文字 → 引用）
    └─ src-tauri/         # Rust 壳（sidecar 配置：计划）
 ```
 
@@ -107,6 +111,13 @@ pnpm build
 ```
 
 开发桌面端要开两个终端：一个跑后端，一个跑 `pnpm tauri dev`。首次 `pnpm tauri dev` 要编译 Rust 依赖，需要几分钟。
+
+仓库根目录有两个双击启动的脚本（`.bat` 用 CRLF，见 `.gitattributes`）：
+
+- `start-backend.bat`：在 `backend/` 里 `uv run asktolearn`，缺 `uv` 时提示。
+- `start-frontend.bat`：检查 `pnpm` / `cargo`、1420 端口是否被占用，首次自动 `pnpm install --frozen-lockfile`，然后 `pnpm tauri dev`。
+
+桌面端要先后打开这两个窗口（先后端，后前端）。
 
 ## Docker 部署
 
@@ -167,6 +178,17 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 深色模式通过 `prefers-color-scheme` 传给 `isDark`。
 - `App.css` 里覆盖了 markstream 根节点的 `content-visibility: auto` 和 `contain-intrinsic-size: 800px 600px`。不覆盖时，消息里首个文字出现的那一帧会被撑高到 600px 再收回。升级 `markstream-react` 后检查这条覆盖是否还需要。
 - 生产包较大（单个 chunk 超过 1 MB，含 Shiki 语言包，按需懒加载）。桌面端从本地加载，影响不大；以后做 iPad 或远程部署时再考虑拆包。
+
+## 前端界面约定
+
+- UI 组件库已定：`antd` 6 + `@ant-design/x` 2（用户选的）。布局和表单用 antd；AI 相关组件用 x：`Conversations`（会话列表）、`Bubble`（消息）、`Sender`（输入框）、`Prompts` 与 `Welcome`（欢迎页）。
+- 深色模式跟随 `prefers-color-scheme`：antd 用 `theme.darkAlgorithm`（`hooks/useDarkMode`），自定义颜色走 `App.css` 的 CSS 变量，`<html data-theme>` 由 `App` 同步。不要新增直接写死颜色的样式。
+- 会话状态在 `components/ChatView.tsx`：每个会话挂一个实例（`key` 是会话 id），`useChat` 的 `id` 就是会话 id。后端用它经 UUIDv5 派生 OpenCode 会话头，所以**换会话必须换 id，继续旧会话必须沿用同一个 id**。
+- 历史会话存在**本机** IndexedDB，后端不存（每台设备各自一份）：`lib/history.ts`。分两个 store，`conversations` 只存标题、时间、大小（列表不用读出图片），`contents` 存消息；图片是压缩后的 JPEG data URI。上限 50 条 / 约 1200 万字符，超出时删最旧的，至少保留一条。生成结束后 `ChatView` 把消息交回 `App` 写入；删除会话时用 `deleted` 集合挡住卸载时的补写，否则删掉又会写回来。
+- 自动朗读是偏好项（`lib/prefs.ts`，localStorage 键 `asktolearn.preferences`，默认关）：流结束、`status === "ready"` 且后端 TTS 可用时朗读最后一条助手消息；打开历史会话时不重读旧回答（`restored` 集合）。自动播放没有用户手势，所以 `Composer` 在点击发送的同步流程里调用 `speaker.prime()` 解锁 `<audio>`。
+- 引用提问：在消息区选中文字后，右下角浮出"引用提问"（`hooks/useSelectionQuote.ts` + `lib/selection.ts`）。摘录时把 KaTeX 的排版结果换回 TeX 原文（读 `annotation[encoding="application/x-tex"]`，行内 `$...$`、独立 `$$...$$`），段落之间空一行、列表写成 `- `、表格用制表符。引用以 `> ...` 引用块 + 空行 + 问题拼成一条提问（`lib/quote.ts`），用户消息气泡再把两者拆开显示。
+- `Sender` 只按文字是否为空决定发送按钮能否点，所以只贴了图片时 `value` 先塞一个空格（`IMAGE_ONLY_VALUE`），提交时 trim。以后升级 x 要先看这条还需要不需要。
+- `ChatView` 里贴底滚动用 `stickRef`：用户往上翻看时不强制滚到底。改动消息列表时保留这个行为。
 
 ## 配置页与运行时配置
 
@@ -235,7 +257,6 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 是否需要备用模型（V4.1 Flash 不可用时回退；Go 上的 V4 Pro 额度更少）
 - 是否引入决策模型 Clef-flash（`mlx-community/clef-flash-4bit`）：它不生成文本，只对给定选项打分，用 `clef_mlx.py serve` 提供 SystemOne API（`POST /v1/systemone`），不是 mlx-audio 的模型，需要在用户的 Mac 上另起一个服务。可用来判断科目 / 题型、是否需要深度思考、是否是批改请求，从而选提示词或思考强度。倾向第一版不加，等有真实使用数据证明需要路由再做；做的话作为可选项（配了地址才启用）。
 - TTS 的音色（现用 fish-audio-drama-3 克隆一段参考音频）：克隆音频是否有版权 / 授权问题由用户确认；语速、情绪标签是否使用；STT 是否固定语言
-- 前端 UI 组件库（Markdown 和公式渲染已定：markstream-react + KaTeX）
 - iPad 端后端的部署方式（局域网连桌面，还是云端）、是否上 HTTPS（影响 iPad 上的麦克风）
 - 数据库迁移工具、sidecar 打包后的体积与启动速度
 - 访问令牌的安全存储（现在是前端 localStorage，iPad 上需要换成系统钥匙串之类的方案）

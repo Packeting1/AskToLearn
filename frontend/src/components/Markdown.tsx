@@ -1,23 +1,8 @@
 import MarkdownRender from "markstream-react";
-import { useSyncExternalStore } from "react";
 import "markstream-react/index.css";
 import "katex/dist/katex.min.css";
 
-const DARK_QUERY = "(prefers-color-scheme: dark)";
-
-function subscribeDark(onChange: () => void) {
-  const media = window.matchMedia(DARK_QUERY);
-  media.addEventListener("change", onChange);
-  return () => media.removeEventListener("change", onChange);
-}
-
-function useIsDark(): boolean {
-  return useSyncExternalStore(
-    subscribeDark,
-    () => window.matchMedia(DARK_QUERY).matches,
-    () => false,
-  );
-}
+import { useDarkMode } from "../hooks/useDarkMode";
 
 interface MarkdownProps {
   children: string;
@@ -26,7 +11,7 @@ interface MarkdownProps {
 }
 
 export function Markdown({ children, final }: MarkdownProps) {
-  const isDark = useIsDark();
+  const isDark = useDarkMode();
   return (
     <div className="markdown">
       <MarkdownRender

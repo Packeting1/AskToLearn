@@ -21,6 +21,8 @@ from asktolearn.agents.tutor import build_tutor_agent
 from asktolearn.config import Settings
 from asktolearn.services.learning import LearningStore
 from asktolearn.services.memory import MemoryStore
+from asktolearn.services.notebook import NotebookStore
+from asktolearn.services.plan import PlanStore
 from asktolearn.services.speech import SpeechToText, TextToSpeech, build_stt, build_tts
 from asktolearn.services.summaries import SummaryStore
 
@@ -67,6 +69,9 @@ class Services:
     memory: MemoryStore | None = None
     # 掌握度与画像，和记忆同开关、同文件。
     learning: LearningStore | None = None
+    # 笔记本和学习计划，同样和记忆同开关、同文件。
+    notebook: NotebookStore | None = None
+    plan: PlanStore | None = None
     # 压缩没开启时为 None。
     summaries: SummaryStore | None = None
 
@@ -84,13 +89,13 @@ def build_services(
         memory = None
     elif memory is None and settings.memory_path is not None:
         memory = MemoryStore(settings.memory_path, max_notes=settings.memory_max_notes)
-    learning = (
-        LearningStore(settings.memory_path)
-        if memory is not None and settings.memory_path is not None
-        else None
-    )
+    learning = notebook = plan = None
+    if memory is not None and settings.memory_path is not None:
+        learning = LearningStore(settings.memory_path)
+        notebook = NotebookStore(settings.memory_path)
+        plan = PlanStore(settings.memory_path)
     try:
-        tutor_agent = build_tutor_agent(settings, memory, learning)
+        tutor_agent = build_tutor_agent(settings, memory, learning, plan)
     except Exception as error:  # 缺少密钥等问题在不同厂商的 provider 里是不同的异常类型
         raise ConfigError(f"模型配置无效：{error}") from error
     summaries = None
@@ -103,6 +108,8 @@ def build_services(
         tts=tts or build_tts(settings, client),
         memory=memory,
         learning=learning,
+        notebook=notebook,
+        plan=plan,
         summaries=summaries,
     )
 

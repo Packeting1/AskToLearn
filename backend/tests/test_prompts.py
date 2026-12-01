@@ -16,7 +16,13 @@ def test_the_basic_sections_are_always_there() -> None:
     text = _build()
 
     assert all(section in text for section in ALWAYS)
-    for absent in (prompts.BOARD, prompts.PROFILE, prompts.MEMORY, prompts.MEMORY_PROFILE):
+    for absent in (
+        prompts.BOARD,
+        prompts.PLAN,
+        prompts.PROFILE,
+        prompts.MEMORY,
+        prompts.MEMORY_PROFILE,
+    ):
         assert absent not in text
 
 
@@ -28,6 +34,11 @@ def test_the_board_section_needs_vision() -> None:
 def test_the_web_section_needs_web() -> None:
     assert prompts.WEB_INSTRUCTIONS in _build(web=True)
     assert prompts.WEB_INSTRUCTIONS not in _build()
+
+
+def test_the_plan_section_needs_the_learning_store() -> None:
+    assert prompts.PLAN in _build(learning=True)
+    assert prompts.PLAN not in _build(memory=True)
 
 
 def test_profile_wording_needs_the_learning_store() -> None:

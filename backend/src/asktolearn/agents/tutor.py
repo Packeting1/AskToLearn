@@ -17,6 +17,7 @@ from asktolearn.agents.web import build_capabilities
 from asktolearn.config import OFFLINE_MODEL, Settings, ThinkingLevel
 from asktolearn.services.learning import LearningStore, build_learning_instructions
 from asktolearn.services.memory import MemoryStore
+from asktolearn.services.plan import PlanStore, build_plan_instructions, today_of
 
 logger = logging.getLogger(__name__)
 
@@ -91,13 +92,15 @@ def build_memory_instructions(store: MemoryStore) -> str | None:
     return "\n".join((MEMORY_HEADING, *lines, MEMORY_FOOTNOTE))
 
 
-def _degrading(build: Callable[[], str | None], what: str) -> Callable[[], str | None]:
+def _degrading(
+    build: Callable[[RunContext[TutorDeps]], str | None], what: str
+) -> Callable[[RunContext[TutorDeps]], str | None]:
     """每次请求都重新读一遍，刚记下的事下一次回答就能用上；读不出来（文件被占用、磁盘满）就不带，
     不该让提问本身失败。"""
 
-    def instructions() -> str | None:
+    def instructions(ctx: RunContext[TutorDeps]) -> str | None:
         try:
-            return build()
+            return build(ctx)
         except Exception:
             logger.warning("读取%s失败，这次回答不带%s", what, what, exc_info=True)
             return None
@@ -113,10 +116,12 @@ def build_tutor_agent(
     settings: Settings,
     memory: MemoryStore | None = None,
     learning: LearningStore | None = None,
+    plan: PlanStore | None = None,
 ) -> TutorAgent:
     """`memory` 为 None（记忆没开启）时不注入记忆，也不注册 remember、forget 和 set_profile。
 
-    `learning` 给了才有画像和掌握度的提示，以及 set_profile 和 ask_student 的 profile_key。
+    `learning` 给了才有画像和掌握度的提示，以及 set_profile 和 ask_student 的 profile_key；
+    `plan` 给了才有学习计划的提示和 set_plan。
     """
     capabilities = build_capabilities(settings)
     # 静态的在前，每次请求都变的（记忆、学习情况、环境）在后。
@@ -129,9 +134,18 @@ def build_tutor_agent(
         )
     ]
     if memory is not None:
-        instructions.append(_degrading(lambda: build_memory_instructions(memory), "记忆"))
+        instructions.append(_degrading(lambda _: build_memory_instructions(memory), "记忆"))
     if learning is not None:
-        instructions.append(_degrading(lambda: build_learning_instructions(learning), "学习情况"))
+        instructions.append(_degrading(lambda _: build_learning_instructions(learning), "学习情况"))
+    if plan is not None:
+        instructions.append(
+            _degrading(
+                lambda ctx: build_plan_instructions(
+                    plan, today_of(ctx.deps.local_time if ctx.deps else None)
+                ),
+                "学习计划",
+            )
+        )
     instructions.append(_context_instruction)
     # 模型标识可能依赖启动后才有的环境变量，推迟到第一次请求时再校验。
     agent: TutorAgent = Agent(
@@ -143,5 +157,5 @@ def build_tutor_agent(
         capabilities=capabilities,
         defer_model_check=True,
     )
-    register_tools(agent, vision=settings.llm_vision, memory=memory, learning=learning)
+    register_tools(agent, vision=settings.llm_vision, memory=memory, learning=learning, plan=plan)
     return agent

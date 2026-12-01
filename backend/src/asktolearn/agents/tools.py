@@ -7,6 +7,7 @@
 
 import logging
 import sqlite3
+from datetime import timedelta
 from typing import Annotated
 
 from pydantic import BaseModel, Field, field_validator
@@ -31,6 +32,7 @@ from asktolearn.services.exercises import (
 )
 from asktolearn.services.learning import PROFILE_KEYS, LearningStore
 from asktolearn.services.memory import MemoryStore, NoteKind
+from asktolearn.services.plan import Day, PlanStore, Text, today_of
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +65,13 @@ SET_PROFILE_DESCRIPTION = (
     + "、".join(f"{key}（{label}）" for key, label in PROFILE_KEYS.items())
     + "。"
 )
+
+SET_PLAN_DESCRIPTION = """\
+给学生排学习计划：替换所有未完成的计划项，已完成的保留。一次给出接下来 7–14 天，每天 1–3 项。"""
+MAX_PLAN_ITEMS = 60
+# 允许排到昨天（学生可能在补昨天的），最远约一年多后。
+PLAN_DAYS_BEFORE = 1
+PLAN_DAYS_AFTER = 400
 
 
 class VisualInput(BaseModel):
@@ -202,12 +211,42 @@ def _register_profile_tool(agent: TutorAgent, learning: LearningStore) -> None:
         return f"已记下：{item.label}：{item.value}" if item.value else f"已清除：{item.label}"
 
 
+class PlanEntry(BaseModel):
+    day: Day = Field(description="YYYY-MM-DD")
+    text: Text
+
+
+def _register_plan_tool(agent: TutorAgent, plan: PlanStore) -> None:
+    @agent.tool(name="set_plan", description=SET_PLAN_DESCRIPTION)
+    def set_plan(
+        ctx: RunContext[TutorDeps],
+        items: Annotated[list[PlanEntry], Field(max_length=MAX_PLAN_ITEMS)],
+    ) -> str:
+        today = today_of(ctx.deps.local_time if ctx.deps else None)
+        first, last = (
+            today - timedelta(days=PLAN_DAYS_BEFORE),
+            today + timedelta(days=PLAN_DAYS_AFTER),
+        )
+        for number, item in enumerate(items, 1):
+            if not first.isoformat() <= item.day <= last.isoformat():
+                raise ModelRetry(
+                    f"第 {number} 项的日期 {item.day} 不在 {first} 到 {last} 之间，今天是 {today}。"
+                )
+        try:
+            plan.replace_open([(item.day, item.text) for item in items])
+        except (sqlite3.Error, OSError):
+            logger.warning("写入学习计划失败", exc_info=True)
+            return "这次没能保存计划，请继续回答。"
+        return f"已排好 {len(items)} 项。"
+
+
 def register_tools(
     agent: TutorAgent,
     *,
     vision: bool,
     memory: MemoryStore | None,
     learning: LearningStore | None,
+    plan: PlanStore | None = None,
 ) -> None:
     """出题、询问、展示图形总是有；看画板要模型能看图；记忆和画像的工具要开了记忆。"""
 
@@ -220,3 +259,5 @@ def register_tools(
         _register_memory_tools(agent, memory)
     if learning is not None:
         _register_profile_tool(agent, learning)
+    if plan is not None:
+        _register_plan_tool(agent, plan)

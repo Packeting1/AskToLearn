@@ -13,9 +13,19 @@ export interface LearningSummary {
   hasConfusion: boolean;
   /** 画像里有考试日期、计划却还是空的：欢迎页该提议制定计划。 */
   needsPlan: boolean;
+  /** 画像里的目标院校与专业，侧栏和个人资料卡用。 */
+  goal: string | null;
+  examDaysLeft: number | null;
 }
 
-const EMPTY: LearningSummary = { dueNames: [], dueCount: 0, hasConfusion: false, needsPlan: false };
+const EMPTY: LearningSummary = {
+  dueNames: [],
+  dueCount: 0,
+  hasConfusion: false,
+  needsPlan: false,
+  goal: null,
+  examDaysLeft: null,
+};
 
 /**
  * 侧栏徽标和欢迎页起手按钮用的一点摘要。开着时在挂载、窗口重新获得焦点时取一次，
@@ -40,6 +50,8 @@ export function useLearningSummary(enabled: boolean, config: BackendConfig) {
           needsPlan:
             view.profile.some((item) => item.key === "exam_date" && item.value) &&
             plan.items.length === 0,
+          goal: view.profile.find((item) => item.key === "goal")?.value?.trim() || null,
+          examDaysLeft: view.exam_days_left ?? null,
         });
       })
       .catch(() => {

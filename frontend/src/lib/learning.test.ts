@@ -12,6 +12,7 @@ import {
   dueTotal,
   fetchLearning,
   fetchNotes,
+  profileCard,
   reviewPrompt,
   saveProfile,
   starters,
@@ -125,6 +126,25 @@ describe("dueTotal", () => {
   it("优先用后端给的总数，旧后端没有就退回列表长度", () => {
     expect(dueTotal({ due: [], due_total: 57 })).toBe(57);
     expect(dueTotal({ due: [{} as Concept, {} as Concept] })).toBe(2);
+  });
+});
+
+describe("profileCard", () => {
+  it("有目标时用目标的第一个字，第二行是考试倒计时", () => {
+    expect(profileCard(" 清华 计算机 ", 40)).toEqual({
+      initial: "清",
+      title: "清华 计算机",
+      subtitle: "距考试还有 40 天",
+    });
+  });
+
+  it("没有目标时显示「设置个人资料」，考试日期也没填时提示去填", () => {
+    expect(profileCard(null, null)).toEqual({
+      initial: "我",
+      title: "设置个人资料",
+      subtitle: "填一下目标院校和考试日期",
+    });
+    expect(profileCard("  ", -1).title).toBe("设置个人资料");
   });
 });
 

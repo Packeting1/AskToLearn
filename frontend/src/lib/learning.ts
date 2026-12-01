@@ -22,6 +22,9 @@ export interface ProfileItem {
   updated_at: string | null;
 }
 
+/** 「我的学习」的三个页签；个人资料里的错题本入口直接落到第二个。 */
+export type LearningTab = "learning" | "mistakes" | "plan";
+
 export interface LearningView {
   due: Concept[];
   weak: Concept[];
@@ -116,6 +119,26 @@ export async function deleteNote(id: number, request: FetchLike = backendRequest
 
 export async function clearNotes(request: FetchLike = backendRequest) {
   await call(request, "/memory", "DELETE");
+}
+
+export interface ProfileCard {
+  /** 头像上的一个字。 */
+  initial: string;
+  title: string;
+  subtitle: string;
+}
+
+/** 设置顶部和侧栏底部的个人资料行用的是同一份摘要。 */
+export function profileCard(goal: string | null, examDaysLeft: number | null): ProfileCard {
+  const text = goal?.trim() ?? "";
+  return {
+    initial: text ? [...text][0] : "我",
+    title: text || "设置个人资料",
+    subtitle:
+      examDaysLeft !== null && examDaysLeft >= 0
+        ? `距考试还有 ${examDaysLeft} 天`
+        : "填一下目标院校和考试日期",
+  };
 }
 
 export function dueTotal(view: Pick<LearningView, "due" | "due_total">): number {

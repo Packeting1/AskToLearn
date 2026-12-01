@@ -34,13 +34,31 @@ const FONT_STACK =
   '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif';
 
 // 在模型的脚本之前运行：模型的脚本一开始就抛错，也要能报上去。
+// fit：窗口高度是固定的，而 svg 写 width:100% 时高度跟着宽度走（iPad 上很宽），
+// 整张图会被撑到窗口之外、下半截看不见。内容超高时把最大的那张 svg 压回窗口里（viewBox 会等比缩放居中）。
 const BRIDGE = `(function () {
   var post = function (kind, detail) {
     try { parent.postMessage({ channel: "${VISUAL_CHANNEL}", kind: kind, detail: detail }, "*"); } catch (e) {}
   };
+  var fitted = null, before = "";
+  var fit = function () {
+    if (fitted) { fitted.style.maxHeight = before; fitted = null; }
+    var root = document.documentElement;
+    var over = root.scrollHeight - root.clientHeight;
+    if (over <= 1) return;
+    var best = null, bestH = 0, all = document.querySelectorAll("svg");
+    for (var i = 0; i < all.length; i++) {
+      var h = all[i].getBoundingClientRect().height;
+      if (h > bestH) { best = all[i]; bestH = h; }
+    }
+    if (!best) return;
+    fitted = best; before = best.style.maxHeight;
+    best.style.maxHeight = Math.max(80, Math.floor(bestH - over)) + "px";
+  };
   addEventListener("error", function (e) { post("error", String(e.message)); });
   addEventListener("unhandledrejection", function (e) { post("error", String(e.reason)); });
-  addEventListener("load", function () { post("ready"); });
+  addEventListener("load", function () { post("ready"); fit(); setTimeout(fit, 300); });
+  addEventListener("resize", fit);
   addEventListener("message", function (e) {
     var d = e.data;
     if (e.source !== parent || !d || d.channel !== "${VISUAL_CHANNEL}" || d.kind !== "theme") return;
@@ -88,7 +106,7 @@ export function buildVisualDoc(html: string, theme: VisualTheme): string {
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<meta name="color-scheme" content="${theme}">`,
-    `<style>:root { ${vars} color-scheme: ${theme}; } body { margin: 0; background: transparent; color: var(--fg); font: 14px/1.5 ${FONT_STACK}; touch-action: manipulation; -webkit-text-size-adjust: 100%; }</style>`,
+    `<style>:root { ${vars} color-scheme: ${theme}; } input[type=range] { margin-left: 0; margin-right: 0; } body { margin: 0; background: transparent; color: var(--fg); font: 14px/1.5 ${FONT_STACK}; touch-action: manipulation; -webkit-text-size-adjust: 100%; }</style>`,
     `<script>${BRIDGE}</script>`,
     html,
   ].join("");

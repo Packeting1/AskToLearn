@@ -42,7 +42,7 @@ QUIZ = """\
 # 范式要短：它只是让模型知道"自包含、带标注、控件够大"长什么样。
 _PLOT_EXAMPLE = """\
 <input id=a type=range min=-3 max=3 step=.1 value=1 style="width:100%;height:44px">
-<svg viewBox="-6 -4 12 8" width="100%">
+<svg viewBox="-6 -4 12 8" style="width:100%;max-height:calc(100vh - 52px)">
 <path id=p fill=none stroke="var(--accent,#007aff)" stroke-width=.08 />
 <path d="M-6 0H6M0-4V4" stroke="var(--fg,#111)" stroke-width=.03 />
 <text x=5.5 y=-.2 font-size=.5 fill="var(--fg,#111)">x</text>
@@ -60,6 +60,9 @@ VISUAL = (
   给一个小而聚焦的图：单一概念，可拖滑块或点按钮动起来；再用文字点一句看点。
   不要为了用而用，一次回答最多一个图。
 - html 自包含：不加载外网资源，不用 localStorage；滑块、按钮高度不小于 44px；坐标轴要有标注；
+  图形显示在一个固定高度（默认 320，可用 height 设 200–600）、宽度 300–900 不等的窗口里，
+  整个图连同控件要在窗口内放得下，不要靠滚动：svg 写 viewBox，并限制 max-height
+  （窗口高度 100vh 减去控件高度），不要让它按宽度等比撑高。
   颜色用 var(--fg, #111)、var(--bg, #fff)、var(--accent, #007aff)，前端会按深浅色注入这些变量。
 - 函数图像 + 滑块的写法：
 """

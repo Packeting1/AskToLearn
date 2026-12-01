@@ -9,7 +9,7 @@
 - 未完成：SQLite 存储、Harness 的 Memory 与 Compaction、sidecar 打包（目前桌面端需要手动先启动后端）、令牌的安全存储（目前存在前端 localStorage）。
 - 已决定：LLM 用 OpenCode Go（用户订阅）上的 DeepSeek V4.1 Flash，**思考不关闭**；厂商和模型只在后端配置；iPad 端只填后端地址；STT / TTS 用远程部署的 OpenAI 兼容服务（mlx-audio，地址在部署时用环境变量或配置页填，形如 `http://<语音服务器>:<端口>/v1`）：STT 是 `mlx-community/Qwen3-ASR-1.7B-8bit`，TTS 是 `mlx-community/fish-audio-drama-3-4bit`（用参考音频克隆音色）。
 - 默认模型是离线的 `test`：返回固定文本，用来调试界面。连接真实模型和语音服务在配置页 `/admin` 里填，或见 `backend/.env.example`。STT / TTS 已写入 `backend/data/config.json`，LLM 的 API Key 还没填。
-- **用户的语音服务器目前从开发机连不上**：TCP 能握手，但 HTTP 请求得到空响应（curl 退出码 52），换成真实 IP 也一样；开发机开着 Mihomo（TUN + fake-ip），域名会被解析成 `198.18.x.x`，要先排查服务器和代理规则。STT、TTS 都没有对真实服务器测过，参考音频路径是否存在也没验证。排查后在配置页点"测试"。
+- **语音服务器**：开发机（开着 Mihomo TUN + fake-ip）连不上它，但部署好的后端连得上。2026-12-01 对已部署的后端实测：TTS（带声音克隆参数）返回 44.1 kHz 单声道 WAV，把这段 WAV 回灌 STT 得到原句，往返一致。开发机上要测语音，连已部署的后端，或用假服务。
 - 如果文档和实际代码不一致，以代码为准，并同步更新本文件。
 
 ## 技术栈
@@ -128,7 +128,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 依赖里的编译包（uvloop、pydantic-core、httptools 等）在 `uv.lock` 里都有 CPython 3.14 的 manylinux 轮子，x86_64 和 aarch64 都有，所以 slim 镜像里不需要编译器。升级 Python 版本或依赖后，重新检查这一点。
 - Dockerfile 不用 BuildKit 专有语法（没有 `RUN --mount`、`# syntax=`、heredoc），没装 buildx 的经典构建器也能构建。之前用过 `RUN --mount=type=cache`，在没有 BuildKit 的服务器上报错，已去掉；以后加新语法前先想想这一点。构建时要访问 Docker Hub、ghcr.io 和 PyPI（`uv.lock` 里记录的下载地址）。
 - iPad 的麦克风需要 HTTPS：容器本身只提供 HTTP，要在前面放反向代理（如 Caddy、Nginx）并保留原始 `Host` 头；配置页的跨站检查会比较 `Origin` 和 `Host`。
-- `/chat` 的响应带 `X-Accel-Buffering: no` 和 `Cache-Control: no-cache`，nginx（包括 Plesk）因此不会缓冲流式回答；没有这个头时，回答会攒到缓冲区满或结束才一起到达。这只在本地用 TestClient 验证了响应头，**没有对着真实的 nginx 反代测过流式到达时间**。反代里如果开了 `proxy_buffering on` 之外的缓冲层（比如 CDN），要另外关掉。
+- `/chat` 的响应带 `X-Accel-Buffering: no` 和 `Cache-Control: no-cache`，nginx（包括 Plesk）因此不会缓冲流式回答；没有这个头时，回答会攒到缓冲区满或结束才一起到达。这只在本地用 TestClient 验证了响应头，对没有这些头的旧版本实测：Plesk nginx 反代下事件成团到达（一道长一点的题分约 7、12、14 秒三批到达，短图片题 2.7 秒时一次到齐）；**新版本部署后的到达时间还没复测**。反代里如果开了 `proxy_buffering on` 之外的缓冲层（比如 CDN），要另外关掉。
 - **验证状态**：这台开发机上 Docker 引擎没有运行（只装了 CLI，没有 buildx，Kiri 引擎也起不来），所以我**没有真正 `docker build` 和 `docker run` 过**；用户在另一台服务器上构建，去掉 `--mount` 后的结果还没有确认。已验证的是同样的安装流程：用 `uv sync --locked --no-dev --no-install-project` 再 `--no-editable` 装到全新的 venv、删掉源码后运行；静态文件在包里；没有令牌时拒绝启动；`/health`、`/admin`、令牌鉴权、保存后重启仍保留配置、健康检查命令都正常。这是在 Windows 上做的，Linux 专有的部分（基础镜像、用户权限、卷、HEALTHCHECK）还没有实测。有 Docker 引擎后，先 build 再 run，检查 `docker ps` 里状态变为 healthy。
 
 ## AI 层约定（pydantic-ai）
@@ -139,7 +139,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - **模型不写死。** 模型标识、base URL、API Key 全部来自配置。优先通过 OpenAI 兼容接口接入国内模型（DeepSeek、通义、Kimi 等），可配置回退模型。
 - 当前用的模型：OpenCode Go 上的 `deepseek-v4.1-flash`（`https://opencode.ai/inference/go/openai/v1`，支持图片，默认开启思考，思考强度只有 low / high / max，**没有关闭选项**）。配置页里有"OpenCode Go"预设；也可用 `https://opencode.ai/inference/openai/v1`（Zen，按量付费）。方法见 `backend/.env.example`。
   - DeepSeek 系列要设 `ASKTOLEARN_LLM_PROVIDER=deepseek`：用 `DeepSeekProvider`，才有正确的思考字段（`reasoning_content`）和 `reasoning_effort`。默认的 `openai` 方言会静默忽略 `thinking` 设置，所以 `ASKTOLEARN_LLM_THINKING` 在其他方言下直接报配置错误。`deepseek` 方言没有 API Key 时（也没有环境变量 `DEEPSEEK_API_KEY`）构造 provider 就会失败，所以配置页里不能先保存方言再补密钥，要一起保存。
-  - OpenCode Go 面向编程助手，要求客户端带**自己的 User-Agent**（不能是通用 SDK 名），并要求每个对话带稳定的 `x-opencode-session`。对应配置 `ASKTOLEARN_LLM_USER_AGENT`（如 `AskToLearn/0.1`）和 `ASKTOLEARN_LLM_SESSION_HEADER`（`x-opencode-session`）：会话头的值由 `/chat` 请求里的对话 `id` 经 UUIDv5 得到，同一对话稳定，不把原始 id 发给网关。Go 还要求工作区隐私设置里 Regions 选 Global。免费的 `*-free` 模型只能在 OpenCode 里用，别的客户端收到 403。**没有对真实的 Go 网关验证过**：请求头、`reasoning_effort` 是否被接受、延迟，都要用配置页的"测试模型"和真实题目确认；Go 是否把本应用的流量当作允许的用途，也要用户自己确认。
+  - OpenCode Go 面向编程助手，要求客户端带**自己的 User-Agent**（不能是通用 SDK 名），并要求每个对话带稳定的 `x-opencode-session`。对应配置 `ASKTOLEARN_LLM_USER_AGENT`（如 `AskToLearn/0.1`）和 `ASKTOLEARN_LLM_SESSION_HEADER`（`x-opencode-session`）：会话头的值由 `/chat` 请求里的对话 `id` 经 UUIDv5 得到，同一对话稳定，不把原始 id 发给网关。Go 还要求工作区隐私设置里 Regions 选 Global。免费的 `*-free` 模型只能在 OpenCode 里用，别的客户端收到 403。**已对真实的 Go 网关实测**（2026-12-01，通过已部署的后端，`llm_thinking` 留空即用服务商默认）：带 UA 和会话头的请求被接受，思考默认开启（有 reasoning 事件），文字和图片提问都能回答；一道简短题总耗时约 14 秒，约一半在思考。显式设置 `reasoning_effort` 没测过。Go 是否把本应用的流量当作允许的用途，要用户自己确认。
   - 请求头在 `build_model_settings(settings, session_id)` 里一次算全：运行时传入的 `model_settings` 会整体替换 Agent 上的同名项（浅合并），分开传会丢掉 User-Agent。
   - 思考内容会作为 `reasoning` 片段流到前端，但界面不显示；多轮对话时 pydantic-ai 会把它按 `reasoning_content` 字段原样带回模型。助手消息在还没有文字时，前端只显示"思考中…"。
 - Agent 定义放在 `agents/`，一个文件一个职责。依赖（数据库、用户上下文）通过 `deps` 注入，不用全局变量。
@@ -182,7 +182,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 
 - STT 和 TTS 各定义一个 `Protocol`（`services/speech.py`），业务代码只依赖接口。现有实现是 OpenAI 兼容客户端：STT 发 `{base}/audio/transcriptions`，TTS 发 `{base}/audio/speech`。服务端由用户远程部署，目前是 Mac 上的 mlx-audio（`mlx_audio.server`）运行 Qwen3-ASR 和 Qwen3-TTS。
 - 后端不跑任何语音模型。`ASKTOLEARN_STT_*`、`ASKTOLEARN_TTS_*` 的 base_url 和 model 必须成对设置，未设置的功能在 `/capabilities` 里为 false，前端隐藏对应按钮。`voice`、`lang_code`、`speed`、`instruct`、`ref_audio`、`ref_text` 只在设置后才发给服务端，取值以服务端模型为准。
-- 声音克隆（fish-audio-drama-3）：`ASKTOLEARN_TTS_REF_AUDIO` 是**语音服务器本机上的路径**（形如 `/Users/<用户名>/.mlx-audio/voices/voice.wav`），mlx-audio 服务端用 `os.path.exists` 校验，不存在返回 400；`ASKTOLEARN_TTS_REF_TEXT` 必须是这段音频里说的原话，设了 `ref_text` 就必须有 `ref_audio`。该模型需要 mlx-audio >= 0.6.2，输出 44.1 kHz，磁盘约 22 GB、峰值内存约 26 GB，首次请求要加载模型（后端语音请求超时 120 秒）。带 `ref_audio` 的请求在 mlx-audio 里不走批处理。许可是 Fish Audio Community License，对商用和托管服务有限制，对外提供服务前要读。**对真实服务器的克隆请求没有验证过**（见上面的"连不上"）；若出现 500，可能与 mlx-audio 处理 `ref_audio` 的路径有关，要看服务端日志。
+- 声音克隆（fish-audio-drama-3）：`ASKTOLEARN_TTS_REF_AUDIO` 是**语音服务器本机上的路径**（形如 `/Users/<用户名>/.mlx-audio/voices/voice.wav`），mlx-audio 服务端用 `os.path.exists` 校验，不存在返回 400；`ASKTOLEARN_TTS_REF_TEXT` 必须是这段音频里说的原话，设了 `ref_text` 就必须有 `ref_audio`。该模型需要 mlx-audio >= 0.6.2，输出 44.1 kHz，磁盘约 22 GB、峰值内存约 26 GB，首次请求要加载模型（后端语音请求超时 120 秒）。带 `ref_audio` 的请求在 mlx-audio 里不走批处理。许可是 Fish Audio Community License，对商用和托管服务有限制，对外提供服务前要读。**克隆请求已在已部署的后端上跑通**（带 `ref_audio` / `ref_text` 返回 200，约 1.7 秒合成 2 秒语音）；声音像不像参考音色，没有人耳确认。若出现 500，可能与 mlx-audio 处理 `ref_audio` 的路径有关，要看服务端日志。
 - 注意 mlx-audio 的 STT 端点默认返回 ndjson，后端请求时固定带 `response_format=json`。
 - 前端把录音在浏览器里解码并重采样为 16 kHz 单声道 WAV，以原始请求体 POST 到 `/stt`（Content-Type 必须是 `audio/*`），所以后端不需要 `python-multipart`。转写结果填入输入框，不自动发送。
 - 朗读：前端用 `toSpeakable` 去掉 Markdown、代码和公式，`splitSentences` 分句，`SentencePlayer` 逐句请求 `/tts` 并预取下一句。后端每次 `/tts` 最多接受 1000 字，前端分句后每句约 100 字以内。

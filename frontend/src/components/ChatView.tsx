@@ -8,6 +8,7 @@ import { useSpeaker } from "../hooks/useSpeaker";
 import type { Capabilities } from "../lib/api";
 import type { Starter } from "../lib/learning";
 import { type ClientContext, createTransport, thinkingOptions } from "../lib/chat";
+import { MAX_IMAGES, prepareImage } from "../lib/images";
 import { type BoardSnapshot, viewBoardOutput } from "../lib/clientTools";
 import { describeError } from "../lib/errors";
 import type { ConversationSummary } from "../lib/history";
@@ -66,8 +67,8 @@ interface ChatViewProps {
   /** 当前画板笔迹的指纹；开了自动附带时，指纹和上次附带的不同才会再附一次。 */
   boardSignature?: string;
   attachBoard?: boolean;
-  /** 把画板旁观的提示预填进输入框。 */
-  prefill?: { id: number; text: string; files: File[] };
+  /** 把画板旁观的提示预填进输入框；`send` 为真时（全屏画板里问 AI）填完直接发出。 */
+  prefill?: { id: number; text: string; files: File[]; send?: boolean };
   /** 回答开始和结束时通知外面（画板旁观回答期间不打扰）。 */
   onBusyChange?: (busy: boolean) => void;
   /** 打开时先放进输入框的图片（画板里框选出来的那块）。 */
@@ -356,6 +357,26 @@ export function ChatView({
     return () => window.clearTimeout(timer);
   }, [autoSend]);
 
+  // 全屏画板里「问 AI」：带着画板图直接走 send 的完整流程（停朗读、跳过没答的题、解锁播放器）。
+  const prefilledSend = useRef<number>(undefined);
+  useEffect(() => {
+    if (!prefill?.send || prefilledSend.current === prefill.id) return;
+    prefilledSend.current = prefill.id;
+    void (async () => {
+      let images: FileUIPart[] = [];
+      try {
+        images = await Promise.all(
+          prefill.files.slice(0, MAX_IMAGES).map((file) => prepareImage(file)),
+        );
+      } catch {
+        // 图没压出来也要把话发出去。
+      }
+      // 这张图就是画板：记下指纹，自动附带不要把它再发一遍。
+      if (images.length > 0) sentBoard.current = boardRef.current.signature;
+      sendRef.current(prefill.text, images);
+    })();
+  }, [prefill]);
+
   function organize(action: OrganizeAction) {
     if (action === "mindmap") send(MINDMAP_PROMPT);
     else send(OVERVIEW_PROMPT, [], { speak: true });
@@ -471,7 +492,7 @@ export function ChatView({
             onVoiceStart={interruptSpeech}
             onQuoteBoard={onQuoteBoard && exportBoard}
             onAutoBoard={autoBoard}
-            prefill={prefill}
+            prefill={prefill?.send ? undefined : prefill}
             initialFiles={initialFiles}
           />
         </div>

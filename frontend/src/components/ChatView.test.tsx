@@ -429,3 +429,27 @@ describe("ChatView 随消息附带画板", () => {
     expect(files(requests()[0])).toHaveLength(1);
   });
 });
+
+describe("画板里问 AI 的预填", () => {
+  it("带 send 的预填直接发出，画板图跟着走，而且只发一次", async () => {
+    const image = new File(["x"], "画板.png", { type: "image/png" });
+    render({ prefill: { id: 7, text: "看看我写得对不对", files: [image], send: true } });
+    await settle(1);
+
+    const [sent] = requests();
+    expect(lastMessage(sent).parts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: "text", text: "看看我写得对不对" }),
+        expect.objectContaining({ type: "file", mediaType: "image/jpeg" }),
+      ]),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it("不带 send 的预填只填进输入框，不自动发", () => {
+    render({ prefill: { id: 8, text: "AI 觉得：第二步错了", files: [] } });
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toContain("第二步错了");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

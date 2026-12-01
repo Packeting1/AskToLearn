@@ -5,6 +5,14 @@ export type SendShortcut = "enter" | "ctrl";
 /** 一次提问想要多深的思考；`default` 表示用后端配置的默认值。 */
 export type ThinkingLevel = "default" | "off" | "low" | "high" | "max";
 
+/** 画板摆法：侧边浮层，或铺满窗口。 */
+export type BoardMode = "side" | "full";
+
+/** 窄窗口没有侧边，直接按全屏摆；这时不改写偏好。 */
+export function effectiveBoardMode(preferred: BoardMode, wide: boolean): BoardMode {
+  return !wide || preferred === "full" ? "full" : "side";
+}
+
 export const THINKING_OPTIONS: { value: ThinkingLevel; label: string }[] = [
   { value: "default", label: "默认" },
   { value: "off", label: "关闭" },
@@ -48,6 +56,8 @@ export interface Preferences {
   attachBoard: boolean;
   /** 空闲时让模型悄悄看一眼画板（会把画板图片发给模型）。 */
   watchBoard: boolean;
+  /** 画板上次是侧边还是全屏。 */
+  boardMode: BoardMode;
 }
 
 export const SPEECH_RATE_MIN = 0.5;
@@ -64,6 +74,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   detail: "standard",
   attachBoard: false,
   watchBoard: false,
+  boardMode: "side",
 };
 
 const STORAGE_KEY = "asktolearn.preferences";
@@ -108,6 +119,7 @@ export function loadPreferences(storage: ReadableStorage): Preferences {
       detail: asDetailLevel(value.detail),
       attachBoard: value.attachBoard === true,
       watchBoard: value.watchBoard === true,
+      boardMode: value.boardMode === "full" ? "full" : "side",
     };
   } catch {
     return DEFAULT_PREFERENCES;
@@ -126,6 +138,7 @@ export function savePreferences(storage: WritableStorage, preferences: Preferenc
     detail: asDetailLevel(preferences.detail),
     attachBoard: preferences.attachBoard === true,
     watchBoard: preferences.watchBoard === true,
+    boardMode: preferences.boardMode === "full" ? "full" : "side",
   };
   try {
     storage.setItem(STORAGE_KEY, JSON.stringify(normalized));

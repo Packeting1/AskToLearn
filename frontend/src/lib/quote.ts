@@ -21,6 +21,15 @@ export function composeQuestion(quote: string | undefined, question: string): st
   return `${quoted}\n\n${body || DEFAULT_QUOTE_QUESTION}`;
 }
 
+/**
+ * 点击发送时真正发出去的文本：引用和问题拼在一起，只有图片时返回空字符串。
+ * 只选了引用没写字时补默认问题，所以不会出现"发了引用但模型看不到"的情况。
+ */
+export function outgoingMessage(quote: string | undefined, text: string): string | undefined {
+  if (!text.trim() && !quote) return undefined;
+  return composeQuestion(quote, text);
+}
+
 /** composeQuestion 的逆操作，用来在消息气泡里把引用单独显示出来。 */
 export function splitQuote(text: string): { quote?: string; question: string } {
   const lines = text.split(/\r?\n/);

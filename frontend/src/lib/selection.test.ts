@@ -37,6 +37,14 @@ describe("rangeToQuote", () => {
     expect(rangeToQuote(select(container))).toBe("$$\\int_0^1 x\\,dx$$");
   });
 
+  it("跳过读屏专用的 sr-only 占位文字（公式加载中会写 Loading）", () => {
+    const container = mount('<p>已知 <span class="math-inline-wrapper"><span class="sr-only">Loading</span></span> 求极限</p>');
+    const quote = rangeToQuote(select(container));
+    expect(quote).not.toContain("Loading");
+    expect(quote.startsWith("已知")).toBe(true);
+    expect(quote.endsWith("求极限")).toBe(true);
+  });
+
   it("列表项写成 Markdown 列表", () => {
     const container = mount("<ul><li>一</li><li>二</li></ul>");
     expect(rangeToQuote(select(container))).toBe("- 一\n- 二");

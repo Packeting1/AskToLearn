@@ -39,11 +39,32 @@ body,
 
 body {
   background: var(--bg);
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* iPhone / iPad 上 viewport-fit=cover 让页面铺到刘海和 Home 条下面，
+   各处自己用 env(safe-area-inset-*) 躲开；桌面端这些值都是 0。 */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
 }
 
 /* antd 的 <App> 会再包一层 div，不撑满的话页面只有半屏高。 */
 .app-root {
   height: 100%;
+}
+
+/* 抽屉也铺到屏幕边缘，标题栏要躲开刘海和 Home 条。 */
+.ant-drawer .ant-drawer-header {
+  padding-top: calc(16px + var(--safe-top));
+}
+
+.ant-drawer .ant-drawer-body > .chat .chat-input {
+  padding-bottom: calc(16px + var(--safe-bottom));
 }
 
 .shell {
@@ -65,7 +86,8 @@ body {
   flex-direction: column;
   gap: 12px;
   height: 100%;
-  padding: 16px 12px 12px;
+  padding: calc(16px + var(--safe-top)) 12px calc(12px + var(--safe-bottom))
+    calc(12px + var(--safe-left));
 }
 
 .brand {
@@ -126,7 +148,8 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 12px;
+  padding: calc(8px + var(--safe-top)) calc(12px + var(--safe-right)) 8px
+    calc(12px + var(--safe-left));
   background: var(--panel);
   border-bottom: 1px solid var(--border);
 }
@@ -151,12 +174,12 @@ body {
 /* 画板：iPadOS 备忘录那样的侧滑手写板，浮在右边，不影响对话布局。 */
 .board-panel {
   position: absolute;
-  top: 12px;
-  right: 12px;
-  bottom: 12px;
+  top: calc(12px + var(--safe-top));
+  right: calc(12px + var(--safe-right));
+  bottom: calc(12px + var(--safe-bottom));
   z-index: 20;
   display: flex;
-  width: min(380px, calc(100vw - 24px));
+  width: min(380px, calc(100vw - 24px - var(--safe-right)));
   flex-direction: column;
   overflow: hidden;
   background: var(--panel);
@@ -236,10 +259,11 @@ body {
 /* 文件阅读器：盖在对话上的一块大浮层，看 PDF / Word / 图片。 */
 .file-reader {
   position: absolute;
-  inset: 12px;
+  inset: calc(12px + var(--safe-top)) calc(12px + var(--safe-right))
+    calc(12px + var(--safe-bottom)) calc(12px + var(--safe-left));
   z-index: 30;
   display: flex;
-  width: min(920px, calc(100vw - 24px));
+  width: min(920px, calc(100vw - 24px - var(--safe-left) - var(--safe-right)));
   flex-direction: column;
   margin: 0 auto;
   overflow: hidden;
@@ -432,7 +456,7 @@ body {
 .chat-scroll {
   flex: 1;
   min-height: 0;
-  padding: 20px 16px 8px;
+  padding: 20px calc(16px + var(--safe-right)) 8px calc(16px + var(--safe-left));
   overflow-y: auto;
 }
 
@@ -443,7 +467,8 @@ body {
 }
 
 .chat-input {
-  padding: 8px 16px 16px;
+  padding: 8px calc(16px + var(--safe-right)) calc(16px + var(--safe-bottom))
+    calc(16px + var(--safe-left));
 }
 
 .chat-alert {
@@ -595,6 +620,64 @@ body {
 
 .settings-result {
   margin-top: 12px;
+}
+
+/* 手机宽度：顶栏只留图标，聊天区和阅读器收紧边距。 */
+@media (max-width: 520px) {
+  .topbar {
+    gap: 2px;
+  }
+
+  .topbar .ant-btn > span:not(.anticon) {
+    display: none;
+  }
+
+  .topbar-title {
+    flex: 1;
+    max-width: none;
+    min-width: 0;
+  }
+
+  .topbar-status {
+    margin-left: 0;
+  }
+
+  .topbar-status .ant-badge-status-text {
+    display: none;
+  }
+
+  .chat-scroll {
+    padding-top: 12px;
+  }
+
+  .bubble-user {
+    max-width: 92%;
+  }
+
+  .bubble-answer .ant-bubble-content {
+    padding: 10px 12px;
+  }
+
+  .question-images img {
+    max-width: 100%;
+  }
+
+  .reader-scroll {
+    padding: 8px;
+  }
+
+  .reader-word {
+    padding: 16px;
+  }
+
+  .reader-sessions {
+    max-width: 120px;
+  }
+
+  .file-reader,
+  .board-panel {
+    border-radius: 12px;
+  }
 }
 
 @media (max-width: 640px) {

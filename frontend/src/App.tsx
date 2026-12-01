@@ -495,7 +495,7 @@ function Workspace({
           setActiveChild(undefined);
         }}
         placement="right"
-        width={childExpanded ? "100%" : 480}
+        width={childExpanded ? "100%" : "min(480px, 100vw)"}
         title={
           childExpanded ? (
             <Button

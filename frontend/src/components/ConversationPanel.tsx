@@ -1,29 +1,44 @@
 import { DeleteOutlined, EditOutlined, PlusOutlined, ReadOutlined, SettingOutlined } from "@ant-design/icons";
 import { Conversations, type ConversationItemType } from "@ant-design/x";
-import { App as AntApp, Button, Empty, Input } from "antd";
+import { App as AntApp, Button, Empty, Input, Spin } from "antd";
+import { useEffect, useRef } from "react";
 
 import type { ConversationSummary } from "../lib/history";
 
 interface ConversationPanelProps {
   items: ConversationSummary[];
   activeId: string;
+  hasMore: boolean;
+  loadingMore: boolean;
   onNew: () => void;
   onSelect: (id: string) => void;
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
   onOpenSettings: () => void;
+  onLoadMore: () => void;
 }
 
 export function ConversationPanel({
   items,
   activeId,
+  hasMore,
+  loadingMore,
   onNew,
   onSelect,
   onRename,
   onDelete,
   onOpenSettings,
+  onLoadMore,
 }: ConversationPanelProps) {
   const { modal } = AntApp.useApp();
+  const listRef = useRef<HTMLDivElement>(null);
+
+  // 一页没撑满侧栏时没有滚动条，用户没法上拉，先补到能滚为止。
+  useEffect(() => {
+    const element = listRef.current;
+    if (!element || !hasMore || loadingMore) return;
+    if (element.scrollHeight <= element.clientHeight + 8) onLoadMore();
+  }, [items.length, hasMore, loadingMore, onLoadMore]);
 
   function askRename(item: ConversationItemType) {
     const current = items.find((entry) => entry.id === item.key)?.title ?? "";
@@ -52,7 +67,7 @@ export function ConversationPanel({
     const title = items.find((entry) => entry.id === item.key)?.title ?? "这条会话";
     modal.confirm({
       title: "删除会话？",
-      content: `“${title}”只保存在这台设备上，删除后无法恢复。`,
+      content: `“${title}”只保存在这台设备上，会话和里面的消息会一起删掉，无法恢复。`,
       okText: "删除",
       okButtonProps: { danger: true },
       cancelText: "取消",
@@ -71,26 +86,53 @@ export function ConversationPanel({
         新对话
       </Button>
 
-      <div className="conversation-list">
+      <div
+        className="conversation-list"
+        ref={listRef}
+        onScroll={(event) => {
+          const element = event.currentTarget;
+          // 滚到底部再取下一页；离底 80px 时提前加载，滚动不会顿一下。
+          if (
+            hasMore &&
+            !loadingMore &&
+            element.scrollHeight - element.scrollTop - element.clientHeight < 80
+          ) {
+            onLoadMore();
+          }
+        }}
+      >
         {items.length === 0 ? (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有历史会话" />
         ) : (
-          <Conversations
-            activeKey={activeId}
-            items={items.map((item) => ({ key: item.id, label: item.title }))}
-            onActiveChange={(key) => onSelect(String(key))}
-            menu={(item) => ({
-              items: [
-                { key: "rename", label: "重命名", icon: <EditOutlined /> },
-                { key: "delete", label: "删除", icon: <DeleteOutlined />, danger: true },
-              ],
-              onClick: ({ key, domEvent }) => {
-                domEvent.stopPropagation();
-                if (key === "rename") askRename(item);
-                else if (key === "delete") askDelete(item);
-              },
-            })}
-          />
+          <>
+            <Conversations
+              activeKey={activeId}
+              items={items.map((item) => ({ key: item.id, label: item.title }))}
+              onActiveChange={(key) => onSelect(String(key))}
+              menu={(item) => ({
+                items: [
+                  { key: "rename", label: "重命名", icon: <EditOutlined /> },
+                  { key: "delete", label: "删除", icon: <DeleteOutlined />, danger: true },
+                ],
+                onClick: ({ key, domEvent }) => {
+                  domEvent.stopPropagation();
+                  if (key === "rename") askRename(item);
+                  else if (key === "delete") askDelete(item);
+                },
+              })}
+            />
+            {(hasMore || loadingMore) && (
+              <div className="load-more">
+                {loadingMore ? (
+                  <Spin size="small" />
+                ) : (
+                  <Button type="text" size="small" onClick={onLoadMore}>
+                    上拉查看更多
+                  </Button>
+                )}
+              </div>
+            )}
+          </>
         )}
       </div>
 

@@ -1,5 +1,5 @@
 import type { UIMessage } from "ai";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   type ConversationSummary,
@@ -8,6 +8,9 @@ import {
   openHistory,
 } from "../lib/history";
 
+/** 侧栏一次显示 20 条，滚到底再取下一页。 */
+export const PAGE_SIZE = 20;
+
 /**
  * 会话保存在本机 IndexedDB。存储不可用（隐私模式等）时列表为空，
  * 但聊天本身照常进行，只是关掉应用后记录会丢。
@@ -15,21 +18,21 @@ import {
 export function useHistory() {
   const store: HistoryStore = useMemo(() => openHistory(), []);
   const [items, setItems] = useState<ConversationSummary[]>([]);
-
-  const refresh = useCallback(async () => {
-    try {
-      setItems(await store.list());
-    } catch {
-      setItems([]);
-    }
-  }, [store]);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  /** 已经加载到第几条，下一页从这里接着取。 */
+  const loadedCount = useRef(0);
+  const loading = useRef(false);
 
   useEffect(() => {
     let active = true;
     store
-      .list()
-      .then((next) => {
-        if (active) setItems(next);
+      .list({ limit: PAGE_SIZE + 1 })
+      .then((page) => {
+        if (!active) return;
+        loadedCount.current = Math.min(page.length, PAGE_SIZE);
+        setItems(page.slice(0, PAGE_SIZE));
+        setHasMore(page.length > PAGE_SIZE);
       })
       .catch(() => {
         if (active) setItems([]);
@@ -39,17 +42,48 @@ export function useHistory() {
     };
   }, [store]);
 
+  /** 重新读已经加载过的那几页，保存/重命名/删除后保持原来的滚动范围。 */
+  const refresh = useCallback(async () => {
+    try {
+      const want = Math.max(PAGE_SIZE, loadedCount.current);
+      const page = await store.list({ limit: want + 1 });
+      loadedCount.current = Math.min(page.length, want);
+      setItems(page.slice(0, want));
+      setHasMore(page.length > want);
+    } catch {
+      // 读不出来就保持当前列表。
+    }
+  }, [store]);
+
+  const loadMore = useCallback(async () => {
+    if (loading.current) return;
+    loading.current = true;
+    setLoadingMore(true);
+    try {
+      const page = await store.list({ offset: loadedCount.current, limit: PAGE_SIZE + 1 });
+      const next = page.slice(0, PAGE_SIZE);
+      loadedCount.current += next.length;
+      setItems((current) => [...current, ...next]);
+      setHasMore(page.length > PAGE_SIZE);
+    } catch {
+      // 下一页读失败时保持现状，再上拉会重试。
+    } finally {
+      loading.current = false;
+      setLoadingMore(false);
+    }
+  }, [store]);
+
   const save = useCallback(
     async (id: string, messages: UIMessage[]) => {
+      // 空会话不落库，也不会因为变空而被删掉：删除只由用户发起。
+      if (messages.length === 0) return;
       try {
-        if (messages.length === 0) await store.remove(id);
-        else
-          await store.save({
-            id,
-            title: deriveTitle(messages),
-            updatedAt: Date.now(),
-            messages,
-          });
+        await store.save({
+          id,
+          title: deriveTitle(messages),
+          updatedAt: Date.now(),
+          messages,
+        });
         await refresh();
       } catch {
         // 写不进去就算了，下一轮再试。
@@ -87,5 +121,5 @@ export function useHistory() {
     [store, refresh],
   );
 
-  return { items, save, load, rename, remove, refresh };
+  return { items, hasMore, loadingMore, loadMore, save, load, rename, remove, refresh };
 }

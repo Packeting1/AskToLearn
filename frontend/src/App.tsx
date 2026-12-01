@@ -106,10 +106,13 @@ function Workspace({ dark }: { dark: boolean }) {
     <ConversationPanel
       items={history.items}
       activeId={session.id}
+      hasMore={history.hasMore}
+      loadingMore={history.loadingMore}
       onNew={startNew}
       onSelect={(id) => void openConversation(id)}
       onRename={(id, next) => void history.rename(id, next)}
       onDelete={(id) => void deleteConversation(id)}
+      onLoadMore={history.loadMore}
       onOpenSettings={() => {
         setDrawerOpen(false);
         setSettingsOpen(true);

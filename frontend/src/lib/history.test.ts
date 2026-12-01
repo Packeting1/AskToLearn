@@ -2,13 +2,7 @@ import type { UIMessage } from "ai";
 import { IDBFactory } from "fake-indexeddb";
 import { describe, expect, it } from "vitest";
 
-import {
-  DEFAULT_LIMITS,
-  type HistoryLimits,
-  type StoredConversation,
-  deriveTitle,
-  openHistory,
-} from "./history";
+import { type StoredConversation, deriveTitle, openHistory } from "./history";
 
 function message(id: string, text: string): UIMessage {
   return { id, role: "user", parts: [{ type: "text", text }] };
@@ -26,11 +20,8 @@ function conversation(id: string, updatedAt: number, messages: UIMessage[]): Sto
   return { id, title: deriveTitle(messages), updatedAt, messages };
 }
 
-function freshStore(limits?: Partial<HistoryLimits>) {
-  return openHistory(new IDBFactory(), `test-${Math.random()}`, {
-    ...DEFAULT_LIMITS,
-    ...limits,
-  });
+function freshStore() {
+  return openHistory(new IDBFactory(), `test-${Math.random()}`);
 }
 
 describe("deriveTitle", () => {
@@ -75,6 +66,26 @@ describe("openHistory", () => {
     ]);
   });
 
+  it("按 offset / limit 分批取，跨页不重复", async () => {
+    const store = freshStore();
+    for (let time = 1; time <= 5; time++) {
+      await store.save(conversation(`c${time}`, time, [message(`m${time}`, `第 ${time} 条`)]));
+    }
+
+    expect(await store.list({ limit: 2 })).toEqual([
+      { id: "c5", title: "第 5 条", updatedAt: 5 },
+      { id: "c4", title: "第 4 条", updatedAt: 4 },
+    ]);
+    expect(await store.list({ offset: 2, limit: 2 })).toEqual([
+      { id: "c3", title: "第 3 条", updatedAt: 3 },
+      { id: "c2", title: "第 2 条", updatedAt: 2 },
+    ]);
+    expect(await store.list({ offset: 4, limit: 2 })).toEqual([
+      { id: "c1", title: "第 1 条", updatedAt: 1 },
+    ]);
+    expect(await store.list({ offset: 9, limit: 2 })).toEqual([]);
+  });
+
   it("同一个 id 再保存时覆盖，不产生重复项", async () => {
     const store = freshStore();
     await store.save(conversation("c1", 1, [message("m1", "第一问")]));
@@ -83,6 +94,14 @@ describe("openHistory", () => {
     const items = await store.list();
     expect(items).toEqual([{ id: "c1", title: "第一问", updatedAt: 5 }]);
     expect((await store.load("c1"))?.messages).toHaveLength(2);
+  });
+
+  it("保存不会删掉旧会话（不自动清理）", async () => {
+    const store = freshStore();
+    for (let time = 1; time <= 60; time++) {
+      await store.save(conversation(`c${time}`, time, [message(`m${time}`, "x".repeat(2000))]));
+    }
+    expect(await store.list({ limit: 100 })).toHaveLength(60);
   });
 
   it("删除和清空", async () => {
@@ -96,37 +115,5 @@ describe("openHistory", () => {
 
     await store.clear();
     expect(await store.list()).toEqual([]);
-  });
-
-  it("会话数量超限时删掉最旧的", async () => {
-    const store = freshStore({ maxConversations: 2 });
-    await store.save(conversation("c1", 1, [message("m1", "一")]));
-    await store.save(conversation("c2", 2, [message("m2", "二")]));
-    await store.save(conversation("c3", 3, [message("m3", "三")]));
-
-    expect(await store.list()).toEqual([
-      { id: "c3", title: "三", updatedAt: 3 },
-      { id: "c2", title: "二", updatedAt: 2 },
-    ]);
-  });
-
-  it("总量超限时删掉最旧的，最多留一条", async () => {
-    const store = freshStore({ maxTotalChars: 1000 });
-    const big = (id: string) => [message(id, "x".repeat(600))];
-
-    await store.save(conversation("c1", 1, big("m1")));
-    await store.save(conversation("c2", 2, big("m2")));
-    expect((await store.list()).map((item) => item.id)).toEqual(["c2"]);
-
-    await store.save(conversation("c3", 3, big("m3")));
-    const items = await store.list();
-    expect(items.map((item) => item.id)).toEqual(["c3"]);
-    expect(await store.load("c1")).toBeUndefined();
-  });
-
-  it("单条会话自身就超限时仍然保留", async () => {
-    const store = freshStore({ maxConversations: 1, maxTotalChars: 10 });
-    await store.save(conversation("c1", 1, [message("m1", "x".repeat(500))]));
-    expect((await store.list()).map((item) => item.id)).toEqual(["c1"]);
   });
 });

@@ -12,28 +12,12 @@ export interface StoredConversation extends ConversationSummary {
   messages: UIMessage[];
 }
 
-export interface HistoryLimits {
-  /** 最多保留多少个会话。 */
-  maxConversations: number;
-  /** 所有会话 JSON 的字符总量上限，图片的 data URL 也算在内。 */
-  maxTotalChars: number;
-}
-
-export const DEFAULT_LIMITS: HistoryLimits = {
-  maxConversations: 50,
-  maxTotalChars: 12_000_000,
-};
-
 export const TITLE_MAX_CHARS = 30;
 
 const DB_NAME = "asktolearn";
 const DB_VERSION = 1;
 const META_STORE = "conversations";
 const CONTENT_STORE = "contents";
-
-interface MetaRecord extends ConversationSummary {
-  chars: number;
-}
 
 interface ContentRecord {
   id: string;
@@ -90,9 +74,16 @@ function openDatabase(factory: IDBFactory, name: string): Promise<IDBDatabase> {
   });
 }
 
+export interface ListOptions {
+  /** 跳过最近的若干条，用于分页加载。 */
+  offset?: number;
+  /** 本次最多返回多少条；不传表示不限制。 */
+  limit?: number;
+}
+
 export interface HistoryStore {
-  /** 按最近使用排序的会话列表，不含消息内容。 */
-  list(): Promise<ConversationSummary[]>;
+  /** 按最近使用排序的会话列表（可按 offset/limit 分批取），不含消息内容。 */
+  list(options?: ListOptions): Promise<ConversationSummary[]>;
   load(id: string): Promise<StoredConversation | undefined>;
   save(conversation: StoredConversation): Promise<void>;
   remove(id: string): Promise<void>;
@@ -101,12 +92,12 @@ export interface HistoryStore {
 
 /**
  * 会话保存在本机 IndexedDB 里：每台设备各自一份，换设备不会同步。
- * 标题和更新时间单独放一个 store，列表不需要读出图片。
+ * 标题和更新时间单独放一个 store，列表不需要读出图片；
+ * 会话不会被自动清理，只由用户自己删除。
  */
 export function openHistory(
   factory: IDBFactory = indexedDB,
   name: string = DB_NAME,
-  limits: HistoryLimits = DEFAULT_LIMITS,
 ): HistoryStore {
   const database = openDatabase(factory, name);
 
@@ -121,43 +112,28 @@ export function openHistory(
     await done;
   }
 
-  /** 数量或总量超限时删掉最旧的记录，但至少留下刚保存的那条。 */
-  async function trim(db: IDBDatabase): Promise<void> {
-    const transaction = db.transaction(META_STORE, "readonly");
-    const done = transactionDone(transaction);
-    const metas = (await promisifyRequest(
-      transaction.objectStore(META_STORE).index("updatedAt").getAll(),
-    )) as MetaRecord[];
-    await done;
-
-    let total = metas.reduce((sum, meta) => sum + meta.chars, 0);
-    const stale: string[] = [];
-    while (
-      metas.length - stale.length > 1 &&
-      (metas.length - stale.length > limits.maxConversations || total > limits.maxTotalChars)
-    ) {
-      const oldest = metas[stale.length];
-      stale.push(oldest.id);
-      total -= oldest.chars;
-    }
-    await removeRecords(db, stale);
-  }
-
   return {
-    async list() {
+    async list(options = {}) {
+      const { offset = 0, limit } = options;
       const db = await database;
       const transaction = db.transaction(META_STORE, "readonly");
       const done = transactionDone(transaction);
       const request = transaction.objectStore(META_STORE).index("updatedAt").openCursor(null, "prev");
       const items: ConversationSummary[] = [];
+      let skipped = 0;
       await new Promise<void>((resolve, reject) => {
         request.onsuccess = () => {
           const cursor = request.result;
-          if (!cursor) {
+          if (!cursor || (limit !== undefined && items.length >= limit)) {
             resolve();
             return;
           }
-          const { id, title, updatedAt } = cursor.value as MetaRecord;
+          if (skipped < offset) {
+            skipped += 1;
+            cursor.continue();
+            return;
+          }
+          const { id, title, updatedAt } = cursor.value as ConversationSummary;
           items.push({ id, title, updatedAt });
           cursor.continue();
         };
@@ -173,7 +149,7 @@ export function openHistory(
       const done = transactionDone(transaction);
       const meta = (await promisifyRequest(
         transaction.objectStore(META_STORE).get(id),
-      )) as MetaRecord | undefined;
+      )) as ConversationSummary | undefined;
       if (!meta) {
         await done;
         return undefined;
@@ -188,21 +164,18 @@ export function openHistory(
 
     async save(conversation) {
       const db = await database;
-      const chars = JSON.stringify(conversation.messages).length;
       const transaction = db.transaction([META_STORE, CONTENT_STORE], "readwrite");
       const done = transactionDone(transaction);
       transaction.objectStore(META_STORE).put({
         id: conversation.id,
         title: conversation.title,
         updatedAt: conversation.updatedAt,
-        chars,
-      } satisfies MetaRecord);
+      } satisfies ConversationSummary);
       transaction.objectStore(CONTENT_STORE).put({
         id: conversation.id,
         messages: conversation.messages,
       } satisfies ContentRecord);
       await done;
-      await trim(db);
     },
 
     async remove(id) {

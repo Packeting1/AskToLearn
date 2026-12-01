@@ -218,7 +218,16 @@ class SubjectCoverage:
 
 
 @dataclass(frozen=True)
+class StatSample:
+    """参与统计的试卷数和题数（不含作废题）。样本太小时不能据此谈规律。"""
+
+    papers: int
+    questions: int
+
+
+@dataclass(frozen=True)
 class BankStats:
+    sample: StatSample
     total: StatGroup
     groups: tuple[StatGroup, ...]
     answers: tuple[AnswerShare, ...]

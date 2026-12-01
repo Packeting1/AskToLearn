@@ -348,6 +348,7 @@ def test_stats_group_by_every_dimension(tmp_path: Path) -> None:
 
     by_year = client.get("/bank/stats", params={"by": "year"}).json()
     assert by_year["total"]["questions"] == 5
+    assert by_year["sample"] == {"papers": 2, "questions": 5}
     assert {group["key"]: group["questions"] for group in by_year["groups"]} == {"2016": 5}
     assert by_year["answers"] == [
         {"answer": "AC", "questions": 1},
@@ -376,6 +377,22 @@ def test_stats_group_by_every_dimension(tmp_path: Path) -> None:
         "math2",
         "politics",
     ]
+
+
+def test_stats_narrow_by_topic_and_report_the_sample(tmp_path: Path) -> None:
+    _seed(tmp_path)
+    client = _client(tmp_path)
+
+    by_topic = client.get("/bank/stats", params={"topic": "多选"}).json()
+    assert by_topic["topic"] == "多选"
+    assert by_topic["total"]["questions"] == 1
+    assert by_topic["sample"] == {"papers": 1, "questions": 1}
+
+    # 一门科一道题都没有时不能 500：一行都没有，SUM 返回的是 NULL。
+    empty = client.get("/bank/stats", params={"subject": "cs408"}).json()
+    assert empty["total"]["questions"] == 0
+    assert empty["total"]["text"] == 0
+    assert empty["sample"] == {"papers": 0, "questions": 0}
 
 
 def test_review_lists_answers_and_patch_marks_manual(tmp_path: Path) -> None:
@@ -410,7 +427,9 @@ def test_retired_questions_disappear_from_lists_and_stats(tmp_path: Path) -> Non
     assert 1 not in numbers
     detail = client.get("/bank/papers/math2-2016").json()
     assert [q["number"] for q in detail["sections"][0]["questions"]] == [2]
-    assert client.get("/bank/stats").json()["total"]["questions"] == 4
+    stats = client.get("/bank/stats").json()
+    assert stats["total"]["questions"] == 4
+    assert stats["sample"] == {"papers": 2, "questions": 4}
 
 
 def test_report_and_missing_report(tmp_path: Path) -> None:

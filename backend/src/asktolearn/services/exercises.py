@@ -28,6 +28,9 @@ from pydantic_ai.ui.vercel_ai.request_types import (
     UIMessagePart,
 )
 
+from asktolearn.bank.store import BankStore
+from asktolearn.services import bank_exercises
+from asktolearn.services.bank_exercises import ASK_BANK_QUESTION
 from asktolearn.services.learning import (
     MAX_CONCEPT_CHARS,
     MAX_PROFILE_CHARS,
@@ -47,6 +50,7 @@ SHOW_VISUAL = "show_visual"
 STUDENT_SKIPPED = "学生选择以后再说，跳过了这个问题。"
 BOARD_EMPTY = "画板里还没有内容。"
 BOARD_OMITTED = "（之前看过的画板图片已省略。）"
+BANK_UNAVAILABLE = "这道题库题现在取不到，没法判分；不要猜学生的对错。"
 
 _OPTION_LABELS = "ABCDE"
 
@@ -209,15 +213,20 @@ def summary_line(part: _ToolPart) -> str | None:
         return f"出过题（概念：{graded.quiz.concept}，学生{outcome}）"
     if name == ASK_STUDENT and (question := _student_question(part)) is not None:
         return f"问过学生：{question.question}，答：{_student_answer(part) or '跳过'}"
+    if name == ASK_BANK_QUESTION:
+        return bank_exercises.summary_line(part.input, _output(part)[1])
     return None
 
 
-def record_answers(messages: Sequence[UIMessage], learning: LearningStore | None) -> None:
+def record_answers(
+    messages: Sequence[UIMessage], learning: LearningStore | None, bank: BankStore | None = None
+) -> None:
     """把历史里的作答记进学习库。记录失败只记日志，不影响回答。
 
     题目的作答每轮都会随历史重发，`record_quiz` 靠 `tool_call_id` 去重。
     ask_student 的答案写进画像没有这层保护，重发会盖掉学生后来在界面里改的值，
     所以只认最后一条消息：回答刚提交时，续跑的那一次请求里它在末尾。
+    题库题（ask_bank_question）的答案要查 `bank`，记账用的 id 和 /bank/attempts 一致。
     """
     if learning is None or not messages:
         return
@@ -244,6 +253,19 @@ def record_answers(messages: Sequence[UIMessage], learning: LearningStore | None
                     )
                 except ValueError as error:
                     logger.warning("这道题的作答没记上：%s", error)
+        for message in messages:
+            for part in _tool_parts(message, ASK_BANK_QUESTION):
+                answered, output = _output(part)
+                graded = bank_exercises.grade(bank, part.input, output, answered)
+                if graded is not None and graded.given:
+                    bank_exercises.record_attempt(
+                        learning,
+                        graded.question,
+                        graded.concept,
+                        list(graded.given),
+                        part.tool_call_id,
+                        graded.elapsed_ms,
+                    )
         for part in _tool_parts(messages[-1], ASK_STUDENT):
             question = _student_question(part)
             answer = _student_answer(part)
@@ -253,7 +275,7 @@ def record_answers(messages: Sequence[UIMessage], learning: LearningStore | None
         logger.warning("记录作答失败", exc_info=True)
 
 
-def _present(part: UIMessagePart, *, current_round: bool) -> UIMessagePart:
+def _present(part: UIMessagePart, *, current_round: bool, bank: BankStore | None) -> UIMessagePart:
     if not isinstance(part, ToolUIPart | DynamicToolUIPart):
         return part
     answered, output = _output(part)
@@ -263,6 +285,13 @@ def _present(part: UIMessagePart, *, current_round: bool) -> UIMessagePart:
     text: str | None = None
     if name == ASK_QUESTION and (graded := grade(part)) is not None:
         text = _quiz_result_text(graded)
+    elif name == ASK_BANK_QUESTION:
+        graded_bank = bank_exercises.grade(bank, part.input, output, answered)
+        text = (
+            bank_exercises.result_text(graded_bank, bank)
+            if graded_bank is not None
+            else BANK_UNAVAILABLE
+        )
     elif name == ASK_STUDENT:
         answer = _student_answer(part)
         text = f"学生回答：{answer}" if answer else STUDENT_SKIPPED
@@ -277,11 +306,14 @@ def _present(part: UIMessagePart, *, current_round: bool) -> UIMessagePart:
     return part if text is None else part.model_copy(update={"output": text})
 
 
-def present_history(messages: Sequence[UIMessage]) -> list[UIMessage]:
+def present_history(
+    messages: Sequence[UIMessage], bank: BankStore | None = None
+) -> list[UIMessage]:
     """把前端提交的工具输出换成模型读得懂的话。
 
     作答结果由服务端判对错后写成一句话（所选项、对错、正确答案、知识点）。
     画板图片只在它被看的那一轮有用：此后的轮次换成占位，免得每轮都把整张图再发给模型。
+    题库题要查库：把题干、材料、所选、对错和参考答案写给模型，它据此讲题。
     """
     last_user = max((i for i, m in enumerate(messages) if m.role == "user"), default=-1)
     presented: list[UIMessage] = []
@@ -289,6 +321,8 @@ def present_history(messages: Sequence[UIMessage]) -> list[UIMessage]:
         if message.role != "assistant":
             presented.append(message)
             continue
-        parts = [_present(part, current_round=index > last_user) for part in message.parts]
+        parts = [
+            _present(part, current_round=index > last_user, bank=bank) for part in message.parts
+        ]
         presented.append(message.model_copy(update={"parts": parts}))
     return presented

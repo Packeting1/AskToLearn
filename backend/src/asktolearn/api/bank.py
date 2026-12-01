@@ -40,7 +40,7 @@ from asktolearn.bank.store import BankStore
 from asktolearn.runtime import Services
 from asktolearn.services import fsrs
 from asktolearn.services.bank_exercises import concept_of, record_attempt
-from asktolearn.services.learning import TextMistake
+from asktolearn.services.learning import LearningStore, TextMistake
 
 logger = logging.getLogger(__name__)
 
@@ -600,7 +600,7 @@ def _save_grade(
     graded: grading.Graded,
 ) -> GradeOut:
     """存作答与批改结果，再按得分率记掌握度（先看过答案的那次只存档）。"""
-    concept = _concept(question)
+    concept = concept_of(question)
     correct, rating = grading.outcome(graded.score, graded.max_score)
     evidence: Evidence = "after_explanation" if body.viewed_answer else "direct"
     image_path = None

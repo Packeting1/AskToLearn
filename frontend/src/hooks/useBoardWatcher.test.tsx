@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, useEffect } from "react";
 import { type Root, createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -8,20 +8,33 @@ import { MIN_GAP_MS, QUIET_MS, useBoardWatcher } from "./useBoardWatcher";
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 type Props = Parameters<typeof useBoardWatcher>[0];
+type Api = ReturnType<typeof useBoardWatcher>;
 
 let root: Root;
 let glance: ReturnType<typeof vi.fn<() => Promise<string | null>>>;
 let onNote: ReturnType<typeof vi.fn<(note: string) => void>>;
+let api: Api;
 
-function Probe(props: Props) {
-  useBoardWatcher(props);
+function Probe({ onApi, ...props }: Props & { onApi: (api: Api) => void }) {
+  const value = useBoardWatcher(props);
+  useEffect(() => onApi(value), [onApi, value]);
   return null;
 }
 
 function render(props: Partial<Props> = {}) {
   act(() =>
     root.render(
-      <Probe enabled signature="1" paused={false} glance={glance} onNote={onNote} {...props} />,
+      <Probe
+        enabled
+        signature="1"
+        paused={false}
+        glance={glance}
+        onNote={onNote}
+        onApi={(value) => {
+          api = value;
+        }}
+        {...props}
+      />,
     ),
   );
 }
@@ -66,7 +79,7 @@ describe("useBoardWatcher", () => {
     expect(glance).toHaveBeenCalledOnce();
   });
 
-  it("同一份笔迹只看一次；两次调用至少隔 90 秒", async () => {
+  it("同一份笔迹只看一次；两次调用至少隔 60 秒", async () => {
     render({ signature: "1" });
     await advance(QUIET_MS);
     render({ signature: "1", paused: true });
@@ -78,6 +91,17 @@ describe("useBoardWatcher", () => {
     await advance(QUIET_MS);
     expect(glance).toHaveBeenCalledOnce();
     await advance(MIN_GAP_MS - 20_000 - QUIET_MS);
+    expect(glance).toHaveBeenCalledTimes(2);
+  });
+
+  it("安静时间和最小间隔可以按设置改", async () => {
+    render({ quietMs: 5_000, minGapMs: 40_000 });
+    await advance(5_000);
+    expect(glance).toHaveBeenCalledOnce();
+    render({ signature: "2", quietMs: 5_000, minGapMs: 40_000 });
+    await advance(5_000);
+    expect(glance).toHaveBeenCalledOnce();
+    await advance(40_000 - 5_000);
     expect(glance).toHaveBeenCalledTimes(2);
   });
 
@@ -107,5 +131,49 @@ describe("useBoardWatcher", () => {
     await advance(MIN_GAP_MS);
     expect(glance).toHaveBeenCalledTimes(2);
     expect(onNote).not.toHaveBeenCalled();
+  });
+
+  it("「现在看看」立即看一次，同一份笔迹不再自动看，之后仍受最小间隔限制", async () => {
+    glance.mockResolvedValueOnce("符号错了");
+    render({ signature: "1" });
+    let note: string | null = null;
+    await act(async () => {
+      note = await api.glanceNow();
+    });
+    expect(note).toBe("符号错了");
+    expect(glance).toHaveBeenCalledOnce();
+    expect(onNote).toHaveBeenCalledWith("符号错了");
+
+    // 同一份笔迹不再自动看一次。
+    await advance(QUIET_MS);
+    expect(glance).toHaveBeenCalledOnce();
+
+    // 新笔迹：安静时间到了也要等最小间隔。
+    render({ signature: "2" });
+    await advance(QUIET_MS);
+    expect(glance).toHaveBeenCalledOnce();
+    await advance(MIN_GAP_MS);
+    expect(glance).toHaveBeenCalledTimes(2);
+  });
+
+  it("画板空时「现在看看」不发；失败向调用方抛出，再点可以重试", async () => {
+    render({ signature: "" });
+    await act(async () => {
+      expect(await api.glanceNow()).toBeNull();
+    });
+    expect(glance).not.toHaveBeenCalled();
+
+    render({ signature: "1" });
+    glance.mockRejectedValueOnce(new Error("429"));
+    await act(async () => {
+      await expect(api.glanceNow()).rejects.toThrow("429");
+    });
+    expect(glance).toHaveBeenCalledOnce();
+
+    glance.mockResolvedValueOnce(null);
+    await act(async () => {
+      expect(await api.glanceNow()).toBeNull();
+    });
+    expect(glance).toHaveBeenCalledTimes(2);
   });
 });

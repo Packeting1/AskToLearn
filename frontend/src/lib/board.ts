@@ -44,6 +44,10 @@ const WIDTH_FACTOR_SPAN = 1.2;
 const PRESSURE_SMOOTHING = 0.5;
 /** 橡皮擦按「碰到就整笔删掉」处理，容差以画板宽度为单位。 */
 const ERASER_TOLERANCE = 0.02;
+/** 笔迹 y 的硬上限：防止失控的坐标把滚动范围撑到无穷，正常使用远到不了这里。 */
+export const MAX_BOARD_Y = 40;
+/** 线宽最多是基准的这么多倍，剔除视口外的笔时留的余量按它算。 */
+const MAX_WIDTH_FACTOR = MIN_WIDTH_FACTOR + WIDTH_FACTOR_SPAN;
 /** 笔迹有没有变过的指纹：笔数、总点数和最后一个点；空画板是空串。 */
 export function boardSignature(strokes: Stroke[]): string {
   const lastStroke = strokes[strokes.length - 1];
@@ -65,19 +69,19 @@ export function boardAnchorId(conversationId: string): string {
   return `${BOARD_ANCHOR_PREFIX}${conversationId}`;
 }
 
-/** x 收进 0~1，y 收进 0~height（画布当前可见的高度，以宽度为单位）。 */
-export function clampPoint<T extends Vec>(point: T, height: number): T {
+/** x 收进 0~1，y 收进 0~MAX_BOARD_Y。视口能滚，所以不再按当前画布高度截断。 */
+export function clampPoint<T extends Vec>(point: T): T {
   return {
     ...point,
     x: Math.min(1, Math.max(0, point.x)),
-    y: Math.min(height, Math.max(0, point.y)),
+    y: Math.min(MAX_BOARD_Y, Math.max(0, point.y)),
   };
 }
 
 /** 从拖动的两端算出左上角在前的矩形。 */
-export function normalizeRect(start: Vec, end: Vec, height: number): BoardRect {
-  const from = clampPoint(start, height);
-  const to = clampPoint(end, height);
+export function normalizeRect(start: Vec, end: Vec): BoardRect {
+  const from = clampPoint(start);
+  const to = clampPoint(end);
   return {
     x: Math.min(from.x, to.x),
     y: Math.min(from.y, to.y),
@@ -95,8 +99,58 @@ function distanceToSegment(point: Vec, a: Vec, b: Vec): number {
   return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
 }
 
+/** 笔画的包围盒；笔画不可变，按对象缓存，剔除和橡皮拖动时不用每次重扫点。 */
+const boundsCache = new WeakMap<Stroke, BoardRect>();
+
+export function strokeBounds(stroke: Stroke): BoardRect {
+  const cached = boundsCache.get(stroke);
+  if (cached) return cached;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const { x, y } of stroke.points) {
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+  }
+  const bounds =
+    minX > maxX
+      ? { x: 0, y: 0, width: 0, height: 0 }
+      : { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+  boundsCache.set(stroke, bounds);
+  return bounds;
+}
+
+/** 所有笔迹最深到哪儿（以画板宽度为单位），滚动范围按它算。 */
+export function inkBottom(strokes: Stroke[]): number {
+  let bottom = 0;
+  for (const stroke of strokes) {
+    const bounds = strokeBounds(stroke);
+    bottom = Math.max(bottom, bounds.y + bounds.height);
+  }
+  return bottom;
+}
+
+/** 这一笔在视口的上下边界之间露不露得出来（线宽按最粗的情况留余量）。 */
+export function strokeInView(stroke: Stroke, top: number, bottom: number): boolean {
+  const bounds = strokeBounds(stroke);
+  const margin = (stroke.width * MAX_WIDTH_FACTOR) / BOARD_REFERENCE_WIDTH + 0.005;
+  return bounds.y + bounds.height + margin >= top && bounds.y - margin <= bottom;
+}
+
 /** 点到某一笔的距离够近就算碰到了。 */
 export function strokeHit(stroke: Stroke, point: Vec, tolerance: number): boolean {
+  const bounds = strokeBounds(stroke);
+  if (
+    point.x < bounds.x - tolerance ||
+    point.x > bounds.x + bounds.width + tolerance ||
+    point.y < bounds.y - tolerance ||
+    point.y > bounds.y + bounds.height + tolerance
+  ) {
+    return false;
+  }
   const [first] = stroke.points;
   if (!first) return false;
   if (stroke.points.length === 1) return Math.hypot(point.x - first.x, point.y - first.y) <= tolerance;
@@ -187,7 +241,12 @@ export function renderStrokes(
   view: BoardView,
 ): void {
   context.clearRect(0, 0, context.canvas.width, context.canvas.height);
-  for (const stroke of strokes) drawStroke(context, stroke, view);
+  const height = context.canvas?.height ?? Number.POSITIVE_INFINITY;
+  const top = view.y;
+  const bottom = view.y + height / view.scale;
+  for (const stroke of strokes) {
+    if (strokeInView(stroke, top, bottom)) drawStroke(context, stroke, view);
+  }
 }
 
 /** 笔迹占的范围加一圈白边，导出整块画板时只导这一块，不带面板上下的空白。 */

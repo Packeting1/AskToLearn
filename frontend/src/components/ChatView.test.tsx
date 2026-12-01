@@ -7,7 +7,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NO_CAPABILITIES } from "../lib/api";
 import { clientContext } from "../lib/chat";
 import type { BoardSnapshot } from "../lib/clientTools";
+import { OVERVIEW_PROMPT } from "../lib/overview";
 import { ChatView } from "./ChatView";
+
+const speaker = vi.hoisted(() => ({
+  state: null,
+  speak: vi.fn(),
+  begin: vi.fn(),
+  push: vi.fn(),
+  end: vi.fn(),
+  stop: vi.fn(),
+  prime: vi.fn(),
+  setRate: vi.fn(),
+}));
+vi.mock("../hooks/useSpeaker", () => ({ useSpeaker: () => speaker }));
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -47,6 +60,7 @@ let replies: Response[];
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  Object.values(speaker).forEach((value) => typeof value === "function" && "mockClear" in value && value.mockClear());
   replies = [];
   fetchMock = vi.fn(async () => replies.shift() ?? stream(text("好")));
   vi.stubGlobal("fetch", fetchMock);
@@ -74,6 +88,8 @@ function render(props: Partial<Parameters<typeof ChatView>[0]> = {}, strict = fa
       showThinking={false}
       thinking="default"
       onThinking={() => {}}
+      detail="standard"
+      onDetail={() => {}}
       onPersist={() => {}}
       getClientContext={() => clientContext({ file: { name: "真题.pdf" } })}
       {...props}
@@ -294,5 +310,62 @@ describe("ChatView 的自动发送与起手按钮", () => {
     await settle(1);
 
     expect(lastMessage(requests()[0]).parts[0]).toMatchObject({ text: "考我一道题。" });
+  });
+});
+
+describe("ChatView 的整理菜单与语音概览", () => {
+  const answered: UIMessage[] = [
+    { id: "u0", role: "user", parts: [{ type: "text", text: "讲讲极限" }] },
+    { id: "a0", role: "assistant", parts: [{ type: "text", text: "极限是……" }] },
+  ];
+  let slot: HTMLElement;
+
+  beforeEach(() => {
+    slot = document.createElement("div");
+    document.body.append(slot);
+  });
+  afterEach(() => slot.remove());
+
+  const tts = { ...NO_CAPABILITIES, tts: true };
+  const organize = () => slot.querySelector("button") as HTMLButtonElement;
+
+  function pick(label: string) {
+    act(() => organize().click());
+    const item = [...document.querySelectorAll(".ant-dropdown-menu-item")].find((i) => i.textContent === label);
+    act(() => (item as HTMLElement).click());
+  }
+
+  it("还没有回答时不可用", () => {
+    render({ capabilities: tts, organizeSlot: slot });
+    expect(organize().disabled).toBe(true);
+  });
+
+  it("没有朗读能力时菜单里没有语音概览", () => {
+    render({ initialMessages: answered, organizeSlot: slot });
+    act(() => organize().click());
+    const items = [...document.querySelectorAll(".ant-dropdown-menu-item")].map((i) => i.textContent);
+    expect(items).toEqual(["画成思维导图"]);
+  });
+
+  it("画成思维导图：自动发送固定提问", async () => {
+    render({ initialMessages: answered, capabilities: tts, organizeSlot: slot });
+    pick("画成思维导图");
+    await settle(1);
+    expect(lastMessage(requests()[0]).parts[0]).toMatchObject({ text: "把这次对话的知识点整理成一张思维导图。" });
+    expect(speaker.speak).not.toHaveBeenCalled();
+  });
+
+  it("语音概览：自动朗读关着也读出来，之后普通提问不再读", async () => {
+    render({ initialMessages: answered, capabilities: tts, organizeSlot: slot });
+    pick("语音概览");
+    await settle(1);
+    expect(lastMessage(requests()[0]).parts[0]).toMatchObject({ text: OVERVIEW_PROMPT });
+    expect(speaker.prime).toHaveBeenCalled();
+    expect(speaker.speak).toHaveBeenCalledTimes(1);
+    expect(speaker.speak).toHaveBeenCalledWith("m1", "好");
+
+    await ask("再问一个");
+    await settle(2);
+    expect(speaker.speak).toHaveBeenCalledTimes(1);
   });
 });

@@ -63,6 +63,13 @@ interface ChatViewProps {
   showWelcome?: boolean;
   /** 把画板发给模型；主会话才传。 */
   onQuoteBoard?: () => Promise<File | undefined>;
+  /** 当前画板笔迹的指纹；开了自动附带时，指纹和上次附带的不同才会再附一次。 */
+  boardSignature?: string;
+  attachBoard?: boolean;
+  /** 把画板旁观的提示预填进输入框。 */
+  prefill?: { id: number; text: string; files: File[] };
+  /** 回答开始和结束时通知外面（画板旁观回答期间不打扰）。 */
+  onBusyChange?: (busy: boolean) => void;
   /** 打开时先放进输入框的图片（画板里框选出来的那块）。 */
   initialFiles?: File[];
   /** 挂载后自动发出的第一条提问（复习入口）；只发一次。 */
@@ -98,6 +105,10 @@ export function ChatView({
   onBookmark,
   showWelcome = true,
   onQuoteBoard,
+  boardSignature = "",
+  attachBoard = false,
+  prefill,
+  onBusyChange,
   initialFiles,
   autoSend,
   starters,
@@ -173,6 +184,24 @@ export function ChatView({
   const { pending, dismiss } = useSelectionQuote(scrollRef);
 
   const busy = status === "submitted" || status === "streaming";
+  useEffect(() => onBusyChange?.(busy), [busy, onBusyChange]);
+
+  // 手动点「画板」附过的指纹也记下来，所以自动附带不会把同一块画板再发一遍。
+  const sentBoard = useRef("");
+  const boardRef = useRef({ signature: boardSignature, exportBoard: onQuoteBoard });
+  useEffect(() => {
+    boardRef.current = { signature: boardSignature, exportBoard: onQuoteBoard };
+  });
+  async function exportBoard(): Promise<File | undefined> {
+    const { signature, exportBoard: exporter } = boardRef.current;
+    const file = await exporter?.();
+    if (file) sentBoard.current = signature;
+    return file;
+  }
+  const autoBoard =
+    attachBoard && onQuoteBoard
+      ? async () => (boardRef.current.signature === sentBoard.current ? undefined : exportBoard())
+      : undefined;
 
   // 输入区浮在消息上面（毛玻璃），把它的高度告诉消息区，末尾才不会被盖住。
   useEffect(() => {
@@ -440,7 +469,9 @@ export function ChatView({
             onSend={send}
             onStop={() => void stop()}
             onVoiceStart={interruptSpeech}
-            onQuoteBoard={onQuoteBoard}
+            onQuoteBoard={onQuoteBoard && exportBoard}
+            onAutoBoard={autoBoard}
+            prefill={prefill}
             initialFiles={initialFiles}
           />
         </div>

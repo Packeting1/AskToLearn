@@ -21,6 +21,15 @@ const speaker = vi.hoisted(() => ({
   setRate: vi.fn(),
 }));
 vi.mock("../hooks/useSpeaker", () => ({ useSpeaker: () => speaker }));
+vi.mock("../lib/images", async (original) => ({
+  ...(await original<typeof import("../lib/images")>()),
+  prepareImage: async (file: File) => ({
+    type: "file",
+    mediaType: "image/jpeg",
+    filename: file.name,
+    url: "data:image/jpeg;base64,QQ==",
+  }),
+}));
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -367,5 +376,56 @@ describe("ChatView 的整理菜单与语音概览", () => {
     await ask("再问一个");
     await settle(2);
     expect(speaker.speak).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ChatView 随消息附带画板", () => {
+  const board = () => new File(["x"], "画板.png", { type: "image/png" });
+  const files = (sent: Sent) => lastMessage(sent).parts.filter((part) => part.type === "file");
+
+  it("画板有变化才附，没变化不重复，再画一笔又附", async () => {
+    const onQuoteBoard = vi.fn(async () => board());
+    render({ onQuoteBoard, attachBoard: true, boardSignature: "1:1:a" });
+    await ask("第一问");
+    await settle(1);
+    await ask("第二问");
+    await settle(2);
+    render({ onQuoteBoard, attachBoard: true, boardSignature: "2:3:b" });
+    await ask("第三问");
+    await settle(3);
+
+    expect(requests().map((sent) => files(sent).length)).toEqual([1, 0, 1]);
+  });
+
+  it("没开自动附带、画板是空的、子会话（没有画板）都不附", async () => {
+    render({ onQuoteBoard: async () => board(), attachBoard: false, boardSignature: "1:1:a" });
+    await ask("关着");
+    await settle(1);
+    render({ onQuoteBoard: async () => undefined, attachBoard: true, boardSignature: "" });
+    await ask("空画板");
+    await settle(2);
+    render({ attachBoard: true, boardSignature: "1:1:a" });
+    await ask("子会话");
+    await settle(3);
+
+    expect(requests().map((sent) => files(sent).length)).toEqual([0, 0, 0]);
+  });
+
+  it("手动点过「画板」的这块不再自动重复附", async () => {
+    render({
+      capabilities: { ...NO_CAPABILITIES, vision: true },
+      onQuoteBoard: async () => board(),
+      attachBoard: true,
+      boardSignature: "1:1:a",
+    });
+    const button = host.querySelector<HTMLButtonElement>('button[aria-label="画板"]');
+    await act(async () => {
+      button?.click();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    await ask("看看");
+    await settle(1);
+
+    expect(files(requests()[0])).toHaveLength(1);
   });
 });

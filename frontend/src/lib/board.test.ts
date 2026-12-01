@@ -7,6 +7,7 @@ import {
   PEN_WIDTH,
   boardAnchorId,
   boardImage,
+  boardSignature,
   clampPoint,
   createHistory,
   drawStroke,
@@ -327,5 +328,16 @@ describe("openBoardStore", () => {
     await store.clearAll();
     expect(await store.load("a")).toEqual([]);
     expect(await store.load("b")).toEqual([]);
+  });
+});
+
+describe("boardSignature", () => {
+  it("空画板是空串，加一笔、延长最后一笔、擦掉一笔都会变", () => {
+    const a = line(0.1, 0.1, 0.2, 0.2);
+    const b = line(0.3, 0.3, 0.4, 0.4);
+    expect(boardSignature([])).toBe("");
+    const seen = new Set([[a], [a, b], [b], [a, line(0.3, 0.3, 0.5, 0.5)]].map(boardSignature));
+    expect(seen.size).toBe(4);
+    expect(boardSignature([a, b])).toBe(boardSignature([a, b]));
   });
 });

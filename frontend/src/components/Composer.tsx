@@ -44,6 +44,10 @@ interface ComposerProps {
   onQuoteBoard?: () => Promise<File | undefined>;
   /** 打开时先放进输入框的图片（画板里框选出来的那块）。 */
   initialFiles?: File[];
+  /** 画板有新内容时返回要随这条消息附上的图；没有就不传 / 返回 undefined。 */
+  onAutoBoard?: () => Promise<File | undefined>;
+  /** 外面递来的预填（画板旁观的提示）：id 变了才再填一次。 */
+  prefill?: { id: number; text: string; files: File[] };
 }
 
 let pictureCount = 0;
@@ -95,6 +99,8 @@ export function Composer({
   onVoiceStart,
   onQuoteBoard,
   initialFiles,
+  onAutoBoard,
+  prefill,
 }: ComposerProps) {
   const [text, setText] = useState("");
   const [images, setImages] = useState<Picture[]>([]);
@@ -155,6 +161,14 @@ export function Composer({
     seeded.current = true;
     void addImagesRef.current(initialFiles);
   }, [initialFiles]);
+
+  const prefilled = useRef<number>(undefined);
+  useEffect(() => {
+    if (!prefill || prefilled.current === prefill.id) return;
+    prefilled.current = prefill.id;
+    setText(prefill.text);
+    void addImagesRef.current(prefill.files);
+  }, [prefill]);
 
   async function quoteBoard() {
     if (!onQuoteBoard) return;
@@ -225,13 +239,23 @@ export function Composer({
   const canSend =
     (message !== undefined || images.length > 0) && phase === "idle" && preparing === 0;
 
-  function submit() {
+  async function submit() {
     if (busy || !canSend) return;
-    onSend(message ?? "", images.map(toPart));
+    const parts = images.map(toPart);
+    const outgoing = message ?? "";
     setText("");
     setImages([]);
     setNotice(undefined);
     onQuoteChange(undefined);
+    if (onAutoBoard && parts.length < MAX_IMAGES) {
+      try {
+        const file = await onAutoBoard();
+        if (file) parts.push(await prepareImage(file));
+      } catch {
+        // 画板没附上不能拦住这条提问。
+      }
+    }
+    onSend(outgoing, parts);
   }
 
   const toolsBusy = busy || phase !== "idle";
@@ -249,7 +273,7 @@ export function Composer({
         setNotice(undefined);
         setText(next);
       }}
-      onSubmit={submit}
+      onSubmit={() => void submit()}
       onKeyDown={(event) => {
         if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
         const modified = event.ctrlKey || event.metaKey;
@@ -258,7 +282,7 @@ export function Composer({
           // 单按 Enter 返回 false，交给文本框换行。
           if (modified) {
             event.preventDefault();
-            submit();
+            void submit();
             return;
           }
           return false;

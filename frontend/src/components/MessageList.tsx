@@ -21,6 +21,7 @@ import { splitQuote } from "../lib/quote";
 import type { SpeakerState } from "../hooks/useSpeaker";
 import { Markdown } from "./Markdown";
 import { MindMap } from "./MindMap";
+import { BankCard } from "./BankCard";
 import { QuizCard } from "./QuizCard";
 import { Thinking } from "./Thinking";
 import { VisualFrame } from "./VisualFrame";
@@ -214,6 +215,15 @@ function AnswerPart({ block, streaming, restoredToolIds, onToolOutput }: AnswerP
       if (block.tool.name === "ask_question") {
         return (
           <QuizCard
+            tool={block.tool}
+            timed={!restoredToolIds.has(block.tool.key)}
+            onAnswer={(output) => onToolOutput?.(block.tool, output)}
+          />
+        );
+      }
+      if (block.tool.name === "ask_bank_question") {
+        return (
+          <BankCard
             tool={block.tool}
             timed={!restoredToolIds.has(block.tool.key)}
             onAnswer={(output) => onToolOutput?.(block.tool, output)}

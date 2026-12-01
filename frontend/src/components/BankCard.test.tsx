@@ -1,0 +1,185 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { type Root, createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { ToolCall } from "../lib/messages";
+import { BankCard } from "./BankCard";
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+const question = {
+  id: "cs408-2017-8",
+  paper_id: "cs408-2017",
+  section_id: "cs408-2017-s1",
+  subject: "cs408",
+  year: 2017,
+  number: 8,
+  kind: "single",
+  score: 2,
+  stem: "下列二叉树中，可能成为折半查找判定树的是 ______。",
+  options: ["A 选项", "B 选项", "C 选项", "D 选项"],
+  images: [],
+  tags: ["查找"],
+  topic: "顺序查找与折半查找",
+  verify: "ok",
+  retired: false,
+};
+
+const section = {
+  id: "cs408-2017-s1",
+  idx: 1,
+  title: "一、单项选择题",
+  kind: "single",
+  score: 80,
+  material: null,
+  instructions: null,
+  questions: [],
+};
+
+const wrong = { correct: false, answer: { choices: [1] }, explanation: "解析：折半查找的判定树…", solution: null, concept: "顺序查找与折半查找" };
+
+let posts: { url: string; body: Record<string, unknown> }[] = [];
+
+function json(body: unknown) {
+  return new Response(JSON.stringify(body));
+}
+
+/** 取题和作答都打桩；真题卡的 id 由 AI 的入参决定，这里总会返回同一道题。 */
+function serve(options: { detail?: "fail"; question?: object; result?: object } = {}) {
+  posts = [];
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes("/bank/attempts")) {
+      posts.push({ url, body: JSON.parse(String(init?.body)) as Record<string, unknown> });
+      return Promise.resolve(json(options.result ?? wrong));
+    }
+    if (options.detail === "fail") {
+      return Promise.resolve(new Response(JSON.stringify({ detail: "没有这道题" }), { status: 404 }));
+    }
+    return Promise.resolve(json({ question: options.question ?? question, section }));
+  });
+}
+
+let host: HTMLElement;
+let root: Root;
+let now = 0;
+
+beforeEach(() => {
+  now = 1000;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+function call(state: string, extra: Partial<ToolCall> = {}): ToolCall {
+  return { key: "q1", name: "ask_bank_question", state, input: { question_id: "cs408-2017-8" }, ...extra };
+}
+
+async function render(tool: ToolCall, onAnswer = vi.fn(), timed = true) {
+  const view = (next: ToolCall) =>
+    act(() => root.render(<BankCard tool={next} timed={timed} onAnswer={onAnswer} />));
+  view(tool);
+  await act(async () => {});
+  return { onAnswer, view };
+}
+
+const options = () => [...host.querySelectorAll<HTMLButtonElement>(".bank-option")];
+// antd 会在两个汉字的按钮里插一个空格（"提 交"）。
+const button = (label: string) =>
+  [...host.querySelectorAll("button")].find((b) => b.textContent?.replace(/\s+/g, "") === label);
+
+describe("BankCard", () => {
+  it("入参还没到齐时只显示正在取真题", async () => {
+    serve();
+    await render(call("input-streaming", { input: {} }));
+    expect(host.textContent).toContain("正在取真题");
+    expect(options()).toHaveLength(0);
+  });
+
+  it("取到题后显示题干和选项；点选立刻揭晓，并把 choice 与耗时交回后端", async () => {
+    serve();
+    const { onAnswer } = await render(call("input-available"));
+    expect(host.textContent).toContain("2017 408 第 8 题");
+    expect(host.textContent).toContain("折半查找判定树");
+    expect(options()).toHaveLength(4);
+    expect(options().every((option) => !option.disabled)).toBe(true);
+
+    now = 4200;
+    act(() => options()[2].click());
+    await act(async () => {});
+
+    expect(posts[0].body).toEqual({
+      question_id: "cs408-2017-8",
+      attempt_id: "q1",
+      choice: 2,
+      mode: "practice",
+    });
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ choice: 2, elapsed_ms: 3200 });
+    expect(options()[1].classList.contains("is-correct")).toBe(true);
+    expect(options()[2].classList.contains("is-wrong")).toBe(true);
+    expect(host.textContent).toContain("答错了");
+    expect(host.textContent).toContain("解析：折半查找的判定树");
+    expect(button("跳过")).toBeUndefined();
+  });
+
+  it("重开历史会话时不报耗时", async () => {
+    serve();
+    const { onAnswer } = await render(call("input-available"), vi.fn(), false);
+    act(() => options()[0].click());
+    await act(async () => {});
+    expect(onAnswer).toHaveBeenCalledWith({ choice: 0 });
+  });
+
+  it("多选题勾选后点提交，choice 是下标数组", async () => {
+    serve({ question: { ...question, id: "politics-2018-20", kind: "multiple" } });
+    const { onAnswer } = await render(call("input-available", { input: { question_id: "politics-2018-20" } }));
+    act(() => options()[0].click());
+    act(() => options()[2].click());
+    expect(posts).toHaveLength(0);
+
+    await act(async () => button("提交")?.click());
+    expect(posts[0].body).toMatchObject({ choice: [0, 2] });
+    expect(onAnswer).toHaveBeenCalledWith({ choice: [0, 2], elapsed_ms: 0 });
+  });
+
+  it("跳过：交回 skipped，卡片上留一句已跳过", async () => {
+    serve();
+    const { onAnswer } = await render(call("input-available"));
+    await act(async () => button("跳过")?.click());
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ skipped: true });
+    expect(host.textContent).toContain("已跳过");
+  });
+
+  it("取不到题时给一句人话，仍然可以跳过", async () => {
+    serve({ detail: "fail" });
+    const { onAnswer } = await render(call("input-available"));
+    expect(host.textContent).toContain("这道真题暂时取不到");
+    await act(async () => button("跳过")?.click());
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ skipped: true });
+  });
+
+  it("历史里的作答：按同一个 tool_call_id 再问一次后端，拿回答案和解析，不重复交回", async () => {
+    serve();
+    const { onAnswer } = await render(
+      call("output-available", { output: { choice: 1, elapsed_ms: 800 } }),
+    );
+    expect(posts[0].body).toEqual({
+      question_id: "cs408-2017-8",
+      attempt_id: "q1",
+      choice: 1,
+      mode: "practice",
+    });
+    expect(host.textContent).toContain("答错了");
+    expect(host.textContent).toContain("正确答案 B");
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+});

@@ -25,6 +25,10 @@ import { type BackendConfig, backendFetch, checkHealth, normalizeBaseUrl } from 
 import {
   DETAIL_OPTIONS,
   type FontSize,
+  GLANCE_GAP_MAX,
+  GLANCE_GAP_MIN,
+  GLANCE_QUIET_MAX,
+  GLANCE_QUIET_MIN,
   type Preferences,
   type SendShortcut,
   SPEECH_RATE_MAX,
@@ -62,7 +66,16 @@ interface SettingsViewProps {
   onClearHistory: () => void;
 }
 
-type Page = "connection" | "theme" | "font" | "detail" | "thinking" | "shortcut" | "speech";
+type Page =
+  | "connection"
+  | "theme"
+  | "font"
+  | "detail"
+  | "thinking"
+  | "shortcut"
+  | "speech"
+  | "glanceQuiet"
+  | "glanceGap";
 
 const PAGE_TITLES: Record<Page, string> = {
   connection: "连接",
@@ -72,6 +85,8 @@ const PAGE_TITLES: Record<Page, string> = {
   thinking: "思考强度",
   shortcut: "发送快捷键",
   speech: "朗读语速",
+  glanceQuiet: "旁观安静时间",
+  glanceGap: "旁观最小间隔",
 };
 
 const THEMES: { value: ThemeMode; label: string }[] = [
@@ -326,6 +341,22 @@ export function SettingsView({
               checked: preferences.watchBoard,
               onCheckedChange: (checked) => patch({ watchBoard: checked }),
             } satisfies Row,
+            {
+              key: "glanceQuiet",
+              icon: <EyeOutlined />,
+              tone: "orange",
+              label: "旁观安静时间",
+              value: `${preferences.glanceQuietSeconds} 秒`,
+              onClick: () => setSelected("glanceQuiet"),
+            } satisfies Row,
+            {
+              key: "glanceGap",
+              icon: <EyeOutlined />,
+              tone: "orange",
+              label: "旁观最小间隔",
+              value: `${preferences.glanceMinGapSeconds} 秒`,
+              onClick: () => setSelected("glanceGap"),
+            } satisfies Row,
           ]
         : []),
     ],
@@ -545,6 +576,54 @@ export function SettingsView({
               </div>
             </div>
             <p className="settings-footnote">本地变速不变调，不改后端配置。</p>
+          </>
+        );
+      case "glanceQuiet":
+        return (
+          <>
+            <div className="settings-group">
+              <div className="settings-row">
+                <span className="settings-label">最后一笔之后安静</span>
+                <span className="settings-value">{preferences.glanceQuietSeconds} 秒</span>
+              </div>
+              <div className="settings-slider">
+                <Slider
+                  min={GLANCE_QUIET_MIN}
+                  max={GLANCE_QUIET_MAX}
+                  step={5}
+                  value={preferences.glanceQuietSeconds}
+                  onChange={(value) => patch({ glanceQuietSeconds: value })}
+                  marks={{ 5: "5 秒", 60: "60", 120: "120 秒" }}
+                  tooltip={{ formatter: (value) => `${value} 秒` }}
+                />
+              </div>
+            </div>
+            <p className="settings-footnote">
+              最后一笔落下后安静这么久，AI 才会自动看一眼画板。太短会在换行、拿橡皮时频繁发请求。
+            </p>
+          </>
+        );
+      case "glanceGap":
+        return (
+          <>
+            <div className="settings-group">
+              <div className="settings-row">
+                <span className="settings-label">两次自动观看至少间隔</span>
+                <span className="settings-value">{preferences.glanceMinGapSeconds} 秒</span>
+              </div>
+              <div className="settings-slider">
+                <Slider
+                  min={GLANCE_GAP_MIN}
+                  max={GLANCE_GAP_MAX}
+                  step={10}
+                  value={preferences.glanceMinGapSeconds}
+                  onChange={(value) => patch({ glanceMinGapSeconds: value })}
+                  marks={{ 30: "30", 180: "3 分", 600: "10 分" }}
+                  tooltip={{ formatter: (value) => `${value} 秒` }}
+                />
+              </div>
+            </div>
+            <p className="settings-footnote">省 token 用；「现在看看」按钮不受这个间隔限制。</p>
           </>
         );
     }

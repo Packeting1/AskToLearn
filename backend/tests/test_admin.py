@@ -83,6 +83,7 @@ def test_save_takes_effect_immediately_and_persists_across_restarts() -> None:
         "stt": False,
         "tts": False,
         "thinking": False,
+        "learning": False,
     }
 
     response = client.put(
@@ -108,6 +109,7 @@ def test_save_takes_effect_immediately_and_persists_across_restarts() -> None:
         "stt": True,
         "tts": True,
         "thinking": False,
+        "learning": False,
     }
 
     saved = json.loads(_config_file().read_text(encoding="utf-8"))
@@ -121,6 +123,7 @@ def test_save_takes_effect_immediately_and_persists_across_restarts() -> None:
         "stt": True,
         "tts": True,
         "thinking": False,
+        "learning": False,
     }
     assert (
         restarted.get("/admin/api/config").json()["values"]["tts_ref_audio"]

@@ -1,0 +1,554 @@
+import sqlite3
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import cast
+
+import pytest
+from fastapi.testclient import TestClient
+
+from asktolearn.app import create_app
+from asktolearn.config import Settings
+from asktolearn.runtime import Services
+from asktolearn.services.learning import (
+    INTERVAL_DAYS,
+    MAX_CONCEPT_CHARS,
+    MAX_PROFILE_CHARS,
+    MAX_QUIZ_RESULTS,
+    PROFILE_KEYS,
+    SLOW_MS,
+    LearningStore,
+    build_learning_instructions,
+    normalize_concept,
+    parse_date,
+)
+
+T0 = datetime(2026, 3, 1, 8, 0, tzinfo=UTC)
+
+
+def _store(tmp_path: Path) -> LearningStore:
+    return LearningStore(tmp_path / "memory.db")
+
+
+class _Quiz:
+    """给每次作答一个新的 tool_call_id。"""
+
+    def __init__(self, store: LearningStore) -> None:
+        self.store = store
+        self.count = 0
+
+    def __call__(
+        self,
+        concept: str,
+        correct: bool,
+        elapsed_ms: int | None = None,
+        at: datetime = T0,
+    ) -> None:
+        self.count += 1
+        assert self.store.record_quiz(f"call-{self.count}", concept, correct, elapsed_ms, at)
+
+
+def _only(store: LearningStore, name: str = "极限"):
+    (concept,) = [c for c in store.recent(50) if c.name == name]
+    return concept
+
+
+# ---- 掌握度 ----
+
+
+def test_a_correct_answer_moves_up_one_box_and_schedules_the_review(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    quiz = _Quiz(store)
+
+    for box in range(1, 7):
+        quiz("极限", True)
+        concept = _only(store)
+        assert (concept.attempts, concept.correct, concept.streak, concept.box) == (box,) * 4
+        due = T0 + timedelta(days=INTERVAL_DAYS[box])
+        assert concept.due_at == due.isoformat(timespec="seconds")
+
+    quiz("极限", True)  # 最高一档不再升
+    assert _only(store).box == 6
+
+
+def test_a_wrong_answer_drops_to_box_one_and_resets_the_streak(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    quiz = _Quiz(store)
+    for _ in range(4):
+        quiz("极限", True)
+
+    quiz("极限", False)
+
+    concept = _only(store)
+    assert (concept.attempts, concept.correct, concept.streak, concept.box) == (5, 4, 0, 1)
+    assert concept.due_at == (T0 + timedelta(days=1)).isoformat(timespec="seconds")
+
+
+def test_a_slow_correct_answer_counts_but_does_not_move_up(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    quiz = _Quiz(store)
+    quiz("极限", True)
+
+    quiz("极限", True, elapsed_ms=SLOW_MS + 1)
+    slow = _only(store)
+    assert (slow.correct, slow.streak, slow.box) == (2, 2, 1)
+
+    quiz("极限", True, elapsed_ms=SLOW_MS)  # 刚好 90 秒不算慢
+    assert _only(store).box == 2
+
+
+def test_a_slow_first_answer_is_due_right_away(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+
+    _Quiz(store)("极限", True, elapsed_ms=SLOW_MS + 1)
+
+    concept = _only(store)
+    assert concept.box == 0
+    assert concept.due_at == T0.isoformat(timespec="seconds")
+
+
+def test_recording_the_same_call_again_changes_nothing(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    assert store.record_quiz("call-1", "极限", True, at=T0) is True
+
+    assert store.record_quiz("call-1", "极限", False, at=T0 + timedelta(days=3)) is False
+    assert store.record_quiz("call-1", "导数", True, at=T0) is False
+
+    concept = _only(store)
+    assert (concept.attempts, concept.correct) == (1, 1)
+    assert [c.name for c in store.recent(10)] == ["极限"]
+
+
+def test_the_same_call_recorded_from_many_threads_counts_once(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    workers = 16
+    barrier = threading.Barrier(workers)
+
+    def record() -> bool:
+        barrier.wait()
+        return store.record_quiz("call-1", "极限", True, at=T0)
+
+    with ThreadPoolExecutor(workers) as pool:
+        results = [future.result() for future in [pool.submit(record) for _ in range(workers)]]
+
+    assert results.count(True) == 1
+    assert _only(store).attempts == 1
+
+
+def test_different_calls_from_many_threads_all_count(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+
+    with ThreadPoolExecutor(8) as pool:
+        futures = [
+            pool.submit(store.record_quiz, f"call-{index}", "极限", True, None, T0)
+            for index in range(40)
+        ]
+        assert all(future.result() for future in futures)
+
+    assert _only(store).attempts == 40
+
+
+def test_old_quiz_results_are_trimmed_but_the_concept_stays(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    for index in range(MAX_QUIZ_RESULTS + 5):
+        store.record_quiz(f"call-{index}", "极限", True, at=T0)
+
+    with sqlite3.connect(tmp_path / "memory.db") as connection:
+        (count,) = connection.execute("SELECT COUNT(*) FROM quiz_results").fetchone()
+    assert count == MAX_QUIZ_RESULTS
+    assert _only(store).attempts == MAX_QUIZ_RESULTS + 5
+
+
+def test_concept_names_are_normalized_and_the_first_spelling_is_kept(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    quiz = _Quiz(store)
+
+    quiz("  L'Hôpital  Rule ", True)
+    quiz("l'hôpital rule", True)
+    quiz("ＬʼHôpital rule".replace("ʼ", "'"), True)  # 全角字母
+
+    (concept,) = store.recent(10)
+    assert concept.name == "l'hôpital rule"
+    assert concept.display == "L'Hôpital Rule"
+    assert concept.attempts == 3
+    assert normalize_concept("洛必达  法则") == "洛必达 法则"
+
+
+def test_empty_and_overlong_concept_names_are_rejected(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+
+    with pytest.raises(ValueError, match="不能为空"):
+        store.record_quiz("call-1", " \n ", True)
+    with pytest.raises(ValueError, match=str(MAX_CONCEPT_CHARS)):
+        store.record_quiz("call-2", "知" * (MAX_CONCEPT_CHARS + 1), True)
+    assert store.recent(10) == []
+    # 被拒绝的作答没有占用 tool_call_id
+    assert store.record_quiz("call-1", "极限", True) is True
+
+
+def test_due_lists_overdue_concepts_oldest_first(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    quiz = _Quiz(store)
+    quiz("甲", True, at=T0)  # 到期：T0 + 1 天
+    quiz("乙", True, at=T0 - timedelta(days=2))  # 到期：T0 - 1 天
+    quiz("丙", True, at=T0 + timedelta(days=5))  # 还没到
+
+    now = T0 + timedelta(days=1)
+    assert [c.name for c in store.due(10, now)] == ["乙", "甲"]
+    assert [c.name for c in store.due(1, now)] == ["乙"]
+    assert [c.name for c in store.due(10, T0 + timedelta(days=1) - timedelta(seconds=1))] == ["乙"]
+
+
+def test_weak_concepts_are_the_low_rate_or_just_missed_ones(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    quiz = _Quiz(store)
+
+    def answer(name: str, *results: bool) -> None:
+        for result in results:
+            quiz(name, result)
+
+    answer("只错一次", False)  # 0%，且最近答错
+    answer("三错", True, False, False)  # 1/3
+    answer("一半", True, False, False, True)  # 2/4，最近一次对
+    answer("刚错", True, True, False)  # 2/3，最近答错
+    answer("踩线", True, True, False, False, True)  # 3/5 = 0.6，不算低；最近答对
+    answer("稳", True, True, True)
+    answer("两次一对一错", False, True)  # 1/2，最近答对，attempts>=2
+
+    assert [c.name for c in store.weak(10)] == ["只错一次", "三错", "一半", "两次一对一错", "刚错"]
+    assert len(store.weak(2)) == 2
+
+
+def test_recent_lists_the_latest_first_and_stats_add_up(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    assert store.stats().attempts == 0
+    quiz = _Quiz(store)
+    quiz("甲", True, at=T0)
+    quiz("乙", False, at=T0 + timedelta(hours=1))
+    quiz("甲", True, at=T0 + timedelta(hours=2))
+
+    assert [c.name for c in store.recent(10)] == ["甲", "乙"]
+    assert [c.name for c in store.recent(1)] == ["甲"]
+    stats = store.stats()
+    assert (stats.attempts, stats.correct, stats.concepts) == (3, 2, 2)
+
+
+def test_deleting_a_concept_keeps_it_from_coming_back_with_old_history(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    store.record_quiz("call-1", "极限", True, at=T0)
+
+    assert store.delete_concept(" 极限 ") is True
+    assert store.delete_concept("极限") is False
+    assert store.recent(10) == []
+    # 前端重发的历史里还带着这道题
+    assert store.record_quiz("call-1", "极限", True, at=T0) is False
+    assert store.recent(10) == []
+
+
+def test_two_stores_can_share_one_file_with_memory(tmp_path: Path) -> None:
+    from asktolearn.services.memory import MemoryStore
+
+    memory = MemoryStore(tmp_path / "memory.db")
+    store = _store(tmp_path)
+
+    memory.add_note("目标院校：本校")
+    store.record_quiz("call-1", "极限", True, at=T0)
+    store.set_profile("goal", "本校计算机")
+
+    assert [note.text for note in memory.list_notes()] == ["目标院校：本校"]
+    assert [c.name for c in store.recent(10)] == ["极限"]
+
+
+# ---- 画像 ----
+
+
+def test_the_profile_lists_every_key_in_order_and_unknowns_are_none(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+
+    assert [item.key for item in store.profile()] == list(PROFILE_KEYS)
+    assert all(item.value is None and item.updated_at is None for item in store.profile())
+
+    item = store.set_profile("goal", "  本校 \n 计算机  ")
+
+    assert (item.key, item.label, item.value) == ("goal", "目标院校与专业", "本校 计算机")
+    assert item.updated_at
+    assert store.profile()[0] == item
+    assert store.unknown_profile_keys(3) == ["exam_date", "stage", "subjects"]
+    assert store.unknown_profile_keys(99) == [key for key in PROFILE_KEYS if key != "goal"]
+
+
+def test_setting_a_profile_key_again_replaces_it(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    store.set_profile("stage", "基础")
+
+    store.set_profile("stage", "强化")
+
+    assert [i.value for i in store.profile() if i.key == "stage"] == ["强化"]
+
+
+def test_an_empty_value_or_clear_removes_the_key(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    store.set_profile("stage", "基础")
+    store.set_profile("goal", "本校")
+
+    assert store.set_profile("stage", "  ").value is None
+    store.clear_profile("goal")
+    store.clear_profile("goal")  # 重复清除不报错
+
+    assert all(item.value is None for item in store.profile())
+
+
+def test_unknown_keys_and_overlong_values_are_rejected(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+
+    with pytest.raises(ValueError, match="没有这一项"):
+        store.set_profile("mood", "好")
+    with pytest.raises(ValueError, match="没有这一项"):
+        store.clear_profile("mood")
+    with pytest.raises(ValueError, match=str(MAX_PROFILE_CHARS)):
+        store.set_profile("goal", "x" * (MAX_PROFILE_CHARS + 1))
+    store.set_profile("goal", "x" * MAX_PROFILE_CHARS)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("2026-12-26", date(2026, 12, 26)),
+        ("2026/12/6", date(2026, 12, 6)),
+        ("2026.1.5", date(2026, 1, 5)),
+        ("2026年12月26日", date(2026, 12, 26)),
+        ("2026 年 12 月 26 日上午", date(2026, 12, 26)),
+        ("２０２６年１２月２６日", date(2026, 12, 26)),
+        ("考试日期 2026-12-26（周六）", date(2026, 12, 26)),
+        ("2026-02-30", None),
+        ("2026年12月", None),
+        ("明年底", None),
+    ],
+)
+def test_exam_dates_in_common_formats_are_parsed(text: str, expected: date | None) -> None:
+    assert parse_date(text) == expected
+
+
+def test_days_left_counts_down_to_the_exam(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    now = datetime(2026, 12, 1, 23, 0)
+    assert store.days_left(now) is None
+
+    store.set_profile("exam_date", "2026年12月26日")
+    assert store.days_left(now) == 25
+    assert store.days_left(datetime(2026, 12, 26)) == 0
+    assert store.days_left(datetime(2026, 12, 27)) == -1
+
+    store.set_profile("exam_date", "年底")
+    assert store.days_left(now) is None
+
+
+# ---- 提示注入 ----
+
+
+def test_a_fresh_install_only_asks_the_model_to_get_to_know_the_student(tmp_path: Path) -> None:
+    text = build_learning_instructions(_store(tmp_path), T0)
+
+    assert "已知画像" not in text
+    assert "还不了解：目标院校与专业、考试时间、当前阶段" in text
+    assert "报考科目" not in text  # 只列前 3 项
+    assert "薄弱" not in text and "复习" not in text
+
+
+def test_the_instructions_list_profile_countdown_weak_and_due(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    store.set_profile("goal", "本校计算机")
+    store.set_profile("exam_date", "2026-12-26")
+    quiz = _Quiz(store)
+    quiz("洛必达法则", True, at=T0 - timedelta(days=10))
+    quiz("洛必达法则", False, at=T0 - timedelta(days=10))
+    quiz("洛必达法则", False, at=T0 - timedelta(days=10))
+    quiz("定积分", True, at=T0 - timedelta(days=10))
+    quiz("稳固的点", True, at=datetime(2026, 12, 1, tzinfo=UTC))  # 还没到期
+
+    text = build_learning_instructions(store, datetime(2026, 12, 1))
+
+    assert "- 目标院校与专业：本校计算机" in text
+    assert "- 考试时间：2026-12-26（还有 25 天）" in text
+    assert "还不了解：当前阶段、报考科目、每天学习时长" in text
+    assert "薄弱知识点：洛必达法则（答对 1/作答 3）" in text
+    # 薄弱的不在"到期"里重复出现
+    assert "到期待复习：定积分" in text and "到期待复习：定积分、" not in text
+    assert "稳固的点" not in text
+
+
+def test_a_passed_exam_date_shows_no_countdown(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    store.set_profile("exam_date", "2026-12-26")
+
+    text = build_learning_instructions(store, datetime(2027, 1, 5))
+
+    assert "- 考试时间：2026-12-26\n" in text + "\n"
+    assert "还有" not in text
+
+
+def test_the_instructions_stay_small_in_the_worst_case(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    for key in PROFILE_KEYS:
+        store.set_profile(key, "长" * MAX_PROFILE_CHARS)
+    quiz = _Quiz(store)
+    for index in range(12):
+        quiz(f"{index:02d}" + "知" * (MAX_CONCEPT_CHARS - 2), False, at=T0 - timedelta(days=9))
+
+    text = build_learning_instructions(store, T0)
+
+    assert len(text) < 1200
+    assert text.count("答对 0/作答 1") == 5
+    assert text.count("长" * 81) == 0
+
+
+def test_a_broken_database_raises_instead_of_hiding_the_error(tmp_path: Path) -> None:
+    path = tmp_path / "memory.db"
+    path.write_text("not a database")
+
+    with pytest.raises(sqlite3.DatabaseError):
+        build_learning_instructions(LearningStore(path), T0)
+
+
+# ---- 接口 ----
+
+
+def _client(tmp_path: Path, **overrides: object) -> TestClient:
+    settings = Settings(memory_enabled=True, memory_path=tmp_path / "memory.db", **overrides)  # type: ignore[arg-type]
+    return TestClient(create_app(settings))
+
+
+def _learning(client: TestClient) -> LearningStore:
+    services = cast(Services, client.app.state.services)  # type: ignore[attr-defined]
+    learning = services.learning
+    assert learning is not None
+    return learning
+
+
+def test_learning_endpoints_require_the_token(tmp_path: Path) -> None:
+    client = _client(tmp_path, access_token="secret")
+
+    assert client.get("/learning").status_code == 401
+    assert client.delete("/learning/concepts/x").status_code == 401
+    assert client.put("/learning/profile/goal", json={"value": "x"}).status_code == 401
+    assert client.delete("/learning/profile/goal").status_code == 401
+    assert client.patch("/memory/1", json={"text": "x"}).status_code == 401
+
+    assert client.get("/learning", headers={"Authorization": "Bearer secret"}).status_code == 200
+
+
+def test_learning_endpoints_say_501_when_memory_is_off(tmp_path: Path) -> None:
+    client = TestClient(create_app(Settings(memory_path=tmp_path / "memory.db")))
+
+    assert client.get("/learning").status_code == 501
+    assert client.delete("/learning/concepts/x").status_code == 501
+    assert client.put("/learning/profile/goal", json={"value": "x"}).status_code == 501
+    assert client.delete("/learning/profile/goal").status_code == 501
+    assert client.get("/capabilities").json()["learning"] is False
+
+
+def test_capabilities_report_learning_when_memory_is_on(tmp_path: Path) -> None:
+    assert _client(tmp_path).get("/capabilities").json()["learning"] is True
+
+
+def test_an_empty_learning_view(tmp_path: Path) -> None:
+    body = _client(tmp_path).get("/learning").json()
+
+    assert body["due"] == body["weak"] == body["recent"] == []
+    assert body["stats"] == {"attempts": 0, "correct": 0, "concepts": 0}
+    assert body["exam_days_left"] is None
+    assert [(i["key"], i["label"], i["value"]) for i in body["profile"]][:2] == [
+        ("goal", "目标院校与专业", None),
+        ("exam_date", "考试时间", None),
+    ]
+
+
+def test_the_learning_view_shows_concepts_and_the_profile(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    store = _learning(client)
+    long_ago = datetime(2020, 1, 1, tzinfo=UTC)
+    store.record_quiz("c1", "洛必达法则", True, at=long_ago)
+    store.record_quiz("c2", "洛必达法则", False, at=long_ago)
+    store.record_quiz("c3", "定积分", True, at=long_ago)
+    store.set_profile("exam_date", "2999-01-01")
+
+    body = client.get("/learning").json()
+
+    assert body["stats"] == {"attempts": 3, "correct": 2, "concepts": 2}
+    assert {c["name"] for c in body["due"]} == {"洛必达法则", "定积分"}
+    assert [c["name"] for c in body["weak"]] == ["洛必达法则"]
+    assert set(body["recent"][0]) == {
+        "name",
+        "display",
+        "attempts",
+        "correct",
+        "streak",
+        "box",
+        "last_at",
+        "due_at",
+    }
+    assert body["exam_days_left"] > 0
+    exam = next(i for i in body["profile"] if i["key"] == "exam_date")
+    assert exam["value"] == "2999-01-01" and exam["updated_at"]
+
+
+def test_the_lists_are_capped_at_twenty(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    for index in range(25):
+        _learning(client).record_quiz(f"c{index}", f"点{index}", False, at=T0)
+
+    body = client.get("/learning").json()
+
+    assert len(body["recent"]) == len(body["weak"]) == len(body["due"]) == 20
+    assert body["stats"]["concepts"] == 25
+
+
+def test_a_concept_can_be_deleted_by_name(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    _learning(client).record_quiz("c1", "L'Hôpital 法则/应用", True, at=T0)
+
+    assert client.delete("/learning/concepts/l'hôpital 法则/应用").status_code == 204
+    assert client.delete("/learning/concepts/l'hôpital 法则/应用").status_code == 404
+    assert client.get("/learning").json()["recent"] == []
+
+
+def test_the_profile_can_be_set_and_cleared(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+
+    put = client.put("/learning/profile/goal", json={"value": " 本校计算机 "})
+    assert put.status_code == 200
+    assert put.json()["value"] == "本校计算机"
+    assert client.get("/learning").json()["profile"][0] == put.json()
+
+    assert client.put("/learning/profile/goal", json={"value": ""}).json()["value"] is None
+    client.put("/learning/profile/stage", json={"value": "冲刺"})
+    assert client.delete("/learning/profile/stage").status_code == 204
+    assert all(i["value"] is None for i in client.get("/learning").json()["profile"])
+
+
+def test_bad_profile_requests_are_refused(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+
+    assert client.put("/learning/profile/mood", json={"value": "好"}).status_code == 404
+    assert client.delete("/learning/profile/mood").status_code == 404
+    assert (
+        client.put(
+            "/learning/profile/goal", json={"value": "x" * (MAX_PROFILE_CHARS + 1)}
+        ).status_code
+        == 422
+    )
+
+
+def test_the_new_methods_pass_cors_preflight(tmp_path: Path) -> None:
+    client = _client(tmp_path, cors_origins=["http://localhost:1420"])
+
+    for method in ("PUT", "PATCH", "DELETE"):
+        response = client.options(
+            "/memory/1",
+            headers={
+                "Origin": "http://localhost:1420",
+                "Access-Control-Request-Method": method,
+            },
+        )
+        assert response.status_code == 200, method

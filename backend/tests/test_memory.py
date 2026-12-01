@@ -196,6 +196,106 @@ def test_the_table_comes_back_if_the_file_is_deleted(tmp_path: Path) -> None:
     assert store.add_note("第二条").text == "第二条"
 
 
+def test_notes_have_a_kind_that_defaults_to_other(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+
+    plain = store.add_note("目标院校：本校")
+    habit = store.add_note("总漏掉定义域", "habit")
+
+    assert (plain.kind, habit.kind) == ("other", "habit")
+    assert [note.kind for note in store.list_notes()] == ["other", "habit"]
+    with pytest.raises(ValueError, match="类别"):
+        store.add_note("x", "mood")  # type: ignore[arg-type]
+
+
+def test_an_old_database_gets_the_kind_column_with_other(tmp_path: Path) -> None:
+    path = tmp_path / "memory.db"
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " text TEXT NOT NULL, created_at TEXT NOT NULL)"
+        )
+        connection.execute("INSERT INTO notes (text, created_at) VALUES ('旧的', 'x')")
+
+    store = MemoryStore(path)
+    store.add_note("新的", "confusion")
+    MemoryStore(path).list_notes()  # 第二个实例再迁移一次不能报错
+
+    assert [(note.text, note.kind) for note in store.list_notes()] == [
+        ("旧的", "other"),
+        ("新的", "confusion"),
+    ]
+
+
+def test_replacing_a_note_rewrites_it_in_place(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    old = store.add_note("洛必达法则常错", "habit")
+    other = store.add_note("目标院校：本校")
+
+    new = store.add_note("洛必达法则已掌握", "other", replaces=old.id)
+
+    assert (new.id, new.text, new.kind) == (old.id, "洛必达法则已掌握", "other")
+    assert new.created_at == old.created_at
+    assert [note.text for note in store.list_notes()] == ["洛必达法则已掌握", other.text]
+
+
+def test_replacing_a_missing_note_adds_a_new_one(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+
+    note = store.add_note("新的一条", replaces=999)
+
+    assert store.list_notes() == [note]
+
+
+def test_replacing_with_the_text_of_another_note_merges_into_it(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    old = store.add_note("旧的说法")
+    keep = store.add_note("已有的说法")
+
+    result = store.add_note("已有的说法", "habit", replaces=old.id)
+
+    assert result == keep
+    assert store.list_notes() == [keep]
+
+
+def test_replacing_validates_the_new_text_before_touching_the_old_note(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    old = store.add_note("旧的说法")
+
+    with pytest.raises(ValueError, match="不能为空"):
+        store.add_note(" ", replaces=old.id)
+
+    assert store.list_notes() == [old]
+
+
+def test_updating_a_note_changes_its_text_and_optionally_its_kind(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    note = store.add_note("总漏掉定义域", "habit")
+
+    edited = store.update_note(note.id, "  总是漏掉\n定义域 ")
+    assert edited is not None
+    assert (edited.text, edited.kind) == ("总是漏掉 定义域", "habit")  # kind 缺省不变
+
+    moved = store.update_note(note.id, "总是漏掉 定义域", "confusion")
+    assert moved is not None and moved.kind == "confusion"
+    assert store.list_notes() == [moved]
+
+
+def test_updating_a_missing_note_returns_none_and_clashes_are_refused(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    first = store.add_note("甲")
+    second = store.add_note("乙")
+
+    assert store.update_note(999, "丙") is None
+    with pytest.raises(ValueError, match="相同"):
+        store.update_note(second.id, "甲")
+    with pytest.raises(ValueError, match="不能为空"):
+        store.update_note(first.id, " ")
+    with pytest.raises(ValueError, match="类别"):
+        store.update_note(first.id, "甲", "mood")  # type: ignore[arg-type]
+    assert store.list_notes() == [first, second]
+
+
 # ---- 注入提示词 ----
 
 
@@ -411,6 +511,35 @@ def test_notes_can_be_added_listed_and_deleted(tmp_path: Path) -> None:
     assert client.delete(f"/memory/{note['id']}").status_code == 404
 
 
+def test_notes_carry_a_kind_over_the_api(tmp_path: Path) -> None:
+    client = _client(tmp_path, memory_enabled=True)
+
+    plain = client.post("/memory", json={"text": "甲"}).json()
+    habit = client.post("/memory", json={"text": "乙", "kind": "habit"}).json()
+
+    assert (plain["kind"], habit["kind"]) == ("other", "habit")
+    assert client.post("/memory", json={"text": "丙", "kind": "mood"}).status_code == 422
+    assert client.get("/memory").json() == {"notes": [plain, habit]}
+
+
+def test_a_note_can_be_edited_over_the_api(tmp_path: Path) -> None:
+    client = _client(tmp_path, memory_enabled=True)
+    first = client.post("/memory", json={"text": "甲", "kind": "habit"}).json()
+    second = client.post("/memory", json={"text": "乙"}).json()
+
+    edited = client.patch(f"/memory/{first['id']}", json={"text": "甲改"})
+    assert edited.status_code == 200
+    assert (edited.json()["text"], edited.json()["kind"]) == ("甲改", "habit")
+    retyped = client.patch(f"/memory/{first['id']}", json={"text": "甲改", "kind": "confusion"})
+    assert retyped.json()["kind"] == "confusion"
+
+    assert client.patch("/memory/999", json={"text": "x"}).status_code == 404
+    assert client.patch(f"/memory/{first['id']}", json={"text": "乙"}).status_code == 422
+    assert client.patch(f"/memory/{first['id']}", json={"text": ""}).status_code == 422
+    assert client.patch(f"/memory/{first['id']}", json={"text": "  "}).status_code == 422
+    assert client.get("/memory").json()["notes"][1] == second
+
+
 def test_clearing_all_notes(tmp_path: Path) -> None:
     client = _client(tmp_path, memory_enabled=True)
     client.post("/memory", json={"text": "第一条"})
@@ -433,7 +562,7 @@ def test_memory_routes_do_not_block_the_event_loop(tmp_path: Path) -> None:
             return
         on_loop.append(name)
 
-    for name in ("list_notes", "add_note", "delete_note", "clear"):
+    for name in ("list_notes", "add_note", "update_note", "delete_note", "clear"):
         original = getattr(memory, name)
 
         def wrapped(*args: Any, _name: str = name, _original: Any = original) -> Any:
@@ -445,6 +574,7 @@ def test_memory_routes_do_not_block_the_event_loop(tmp_path: Path) -> None:
     client = TestClient(app)
     client.get("/memory")
     note = client.post("/memory", json={"text": "第一条"}).json()
+    client.patch(f"/memory/{note['id']}", json={"text": "第一条改"})
     client.delete(f"/memory/{note['id']}")
     client.delete("/memory")
 
@@ -466,6 +596,7 @@ def test_memory_endpoints_say_501_when_memory_is_off(tmp_path: Path) -> None:
     assert client.post("/memory", json={"text": "记住这个"}).status_code == 501
     assert client.delete("/memory").status_code == 501
     assert client.delete("/memory/1").status_code == 501
+    assert client.patch("/memory/1", json={"text": "x"}).status_code == 501
 
 
 def test_a_chat_can_remember_and_the_next_turn_sees_it(

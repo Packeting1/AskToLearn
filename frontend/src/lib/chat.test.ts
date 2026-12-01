@@ -40,6 +40,13 @@ describe("clientContext", () => {
     });
   });
 
+  it("细度只在速览和详解时带，标准不带", () => {
+    expect(clientContext({ detail: "brief" }, now).detail).toBe("brief");
+    expect(clientContext({ detail: "deep" }, now).detail).toBe("deep");
+    expect(clientContext({ detail: "standard" }, now)).not.toHaveProperty("detail");
+    expect(clientContext({}, now)).not.toHaveProperty("detail");
+  });
+
   it("画板没笔迹或没有画板、没开文件：对应项是 null", () => {
     expect(clientContext({ board: { strokes: 0, updatedAt: 1 } }, now)).toMatchObject({
       board: null,

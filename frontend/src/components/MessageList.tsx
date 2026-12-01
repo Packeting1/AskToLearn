@@ -14,12 +14,13 @@ import type { RefObject } from "react";
 
 import type { Capabilities } from "../lib/api";
 import type { Starter } from "../lib/learning";
-import { askNote, isEmptyBoard, parseVisual } from "../lib/clientTools";
+import { askNote, isEmptyBoard, parseMindmap, parseVisual } from "../lib/clientTools";
 import type { ConversationSummary } from "../lib/history";
 import { type AnswerBlock, type ToolCall, answerBlocks, imagesOf, textOf } from "../lib/messages";
 import { splitQuote } from "../lib/quote";
 import type { SpeakerState } from "../hooks/useSpeaker";
 import { Markdown } from "./Markdown";
+import { MindMap } from "./MindMap";
 import { QuizCard } from "./QuizCard";
 import { Thinking } from "./Thinking";
 import { VisualFrame } from "./VisualFrame";
@@ -227,6 +228,11 @@ function AnswerPart({ block, streaming, restoredToolIds, onToolOutput }: AnswerP
         if (block.tool.state === "input-streaming") return <p className="visual-pending">正在画图…</p>;
         const visual = parseVisual(block.tool.input);
         return <VisualFrame title={visual?.title ?? "图示"} html={visual?.html ?? ""} height={visual?.height ?? 320} />;
+      }
+      if (block.tool.name === "show_mindmap") {
+        if (block.tool.state === "input-streaming") return <p className="visual-pending">正在整理导图…</p>;
+        const mindmap = parseMindmap(block.tool.input);
+        return <MindMap title={mindmap?.title ?? "思维导图"} root={mindmap?.root} />;
       }
       return <ToolChain items={[block.tool]} />;
   }

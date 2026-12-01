@@ -1,7 +1,7 @@
 import { DefaultChatTransport } from "ai";
 
 import { backendFetch, getConfig } from "./backend";
-import type { ThinkingLevel } from "./prefs";
+import type { DetailLevel, ThinkingLevel } from "./prefs";
 
 /** 随每次 /chat 请求带给后端的环境：模型据此知道有没有画板可看、学生在读什么。 */
 export interface ClientContext {
@@ -9,6 +9,8 @@ export interface ClientContext {
   file: { name: string; page?: number } | null;
   /** 带时区偏移的本地时间。 */
   local_time: string;
+  /** 标准细度不带。 */
+  detail?: "brief" | "deep";
 }
 
 const pad = (value: number, width = 2) => String(Math.abs(value)).padStart(width, "0");
@@ -28,11 +30,13 @@ export function clientContext(
   state: {
     board?: { strokes: number; updatedAt: number };
     file?: { name: string; page?: number };
+    detail?: DetailLevel;
   },
   now = new Date(),
 ): ClientContext {
-  const { board, file } = state;
+  const { board, file, detail } = state;
   return {
+    ...(detail && detail !== "standard" ? { detail } : {}),
     board:
       board && board.strokes > 0
         ? { strokes: board.strokes, updated_at: new Date(board.updatedAt).toISOString() }

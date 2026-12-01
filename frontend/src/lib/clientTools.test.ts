@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { askNote, parseAsk, parseAskOutput, parseQuiz, parseQuizOutput, viewBoardOutput } from "./clientTools";
+import { askNote, parseAsk, parseMindmap, parseAskOutput, parseQuiz, parseQuizOutput, viewBoardOutput } from "./clientTools";
 
 const quiz = {
   question: "$\\lim_{x\\to0}\\frac{\\sin x}{x}$ 等于？",
@@ -77,5 +77,20 @@ describe("viewBoardOutput", () => {
       data: "AAAA",
     });
     expect(viewBoardOutput(undefined)).toEqual({ empty: true });
+  });
+});
+
+describe("parseMindmap", () => {
+  it("大纲能解析时给出标题和树，缺标题用默认", () => {
+    const result = parseMindmap({ title: "极限", outline: "极限\n  定义" });
+    expect(result?.title).toBe("极限");
+    expect(result?.root.children[0].text).toBe("定义");
+    expect(parseMindmap({ outline: "根\n  子" })?.title).toBe("思维导图");
+  });
+
+  it("流式没到齐或大纲无效时是 undefined", () => {
+    expect(parseMindmap({ title: "x" })).toBeUndefined();
+    expect(parseMindmap({ outline: "只有根" })).toBeUndefined();
+    expect(parseMindmap(undefined)).toBeUndefined();
   });
 });

@@ -704,6 +704,131 @@ body {
   overflow-wrap: anywhere;
 }
 
+/* 出题卡片：选项是整行的大按钮，点选后立刻标出对错。 */
+.quiz-card {
+  margin: 10px 0;
+  padding: 12px 14px;
+  background: var(--quote);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 14px;
+}
+
+.quiz-status {
+  margin: 0;
+  color: var(--muted);
+}
+
+.quiz-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.quiz-option {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  background: var(--panel);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 12px;
+}
+
+.quiz-option:disabled {
+  cursor: default;
+}
+
+.quiz-option:not(:disabled):hover {
+  border-color: var(--ant-color-primary);
+}
+
+.quiz-option:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: 2px;
+}
+
+.quiz-option.is-correct {
+  background: var(--ant-color-success-bg);
+  border-color: var(--ant-color-success);
+}
+
+.quiz-option.is-wrong {
+  background: var(--ant-color-error-bg);
+  border-color: var(--ant-color-error);
+}
+
+.quiz-option.is-correct .anticon {
+  color: var(--ant-color-success);
+}
+
+.quiz-option.is-wrong .anticon {
+  color: var(--ant-color-error);
+}
+
+.quiz-letter {
+  flex: none;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.quiz-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.quiz-explanation {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--ant-color-border-secondary);
+}
+
+.quiz-explanation .ant-tag {
+  margin-bottom: 6px;
+}
+
+/* 停靠在输入框上方的询问卡片：键盘弹出时可见高度变小，卡片自己能滚。 */
+.ask-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: calc(var(--vv-height, 100dvh) * 0.4);
+  margin-bottom: 8px;
+  padding: 12px 14px;
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 16px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 8%);
+}
+
+.ask-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ask-text {
+  display: flex;
+  gap: 8px;
+}
+
+.ask-later {
+  align-self: flex-end;
+  color: var(--muted);
+}
+
+.ask-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
 .answer-actions {
   display: flex;
   align-items: center;

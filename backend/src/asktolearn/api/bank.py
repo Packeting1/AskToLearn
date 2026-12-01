@@ -179,6 +179,7 @@ class GradePayload(BaseModel):
 class GradeOut(BaseModel):
     attempt_id: str
     question_id: str
+    # 各采分点换算结果之和：模型只判 hit / partial / miss，分数由服务端算。
     score: float
     max_score: float
     # 得分率 ≥ 0.5 算过；不算掌握的那次仍然给 correct，只是不记进掌握度。

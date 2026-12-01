@@ -22,6 +22,7 @@ from asktolearn.bank.models import (
     PaperRow,
     PublicQuestion,
     Question,
+    SectionRow,
     Verify,
     answer_choices,
     is_choice,
@@ -107,6 +108,12 @@ class SectionOut(BaseModel):
     material: str | None
     instructions: str | None
     questions: list[QuestionOut]
+
+
+class QuestionDetail(BaseModel):
+    question: QuestionOut
+    # 完形、阅读、Part B、翻译的材料在大题上，单题练习和聊天里的真题卡要一起显示。
+    section: SectionOut
 
 
 class PaperDetailOut(BaseModel):
@@ -234,6 +241,19 @@ def _review_out(question: Question) -> ReviewQuestion:
     )
 
 
+def _section_out(section: SectionRow) -> SectionOut:
+    return SectionOut(
+        id=section.id,
+        idx=section.idx,
+        title=section.title,
+        kind=section.kind,
+        score=section.score,
+        material=section.material,
+        instructions=section.instructions,
+        questions=[_question_out(question) for question in section.questions],
+    )
+
+
 @router.get("/papers")
 def list_papers(bank: Bank, subject: BankSubject | None = None) -> PaperList:
     return PaperList(papers=[_paper_out(paper) for paper in bank.papers(subject)])
@@ -246,19 +266,7 @@ def get_paper(paper_id: str, bank: Bank) -> PaperDetailOut:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "没有这份试卷")
     return PaperDetailOut(
         paper=_paper_out(detail.paper),
-        sections=[
-            SectionOut(
-                id=section.id,
-                idx=section.idx,
-                title=section.title,
-                kind=section.kind,
-                score=section.score,
-                material=section.material,
-                instructions=section.instructions,
-                questions=[_question_out(question) for question in section.questions],
-            )
-            for section in detail.sections
-        ],
+        sections=[_section_out(section) for section in detail.sections],
     )
 
 
@@ -283,6 +291,15 @@ def list_questions(
         offset=offset,
     )
     return QuestionList(questions=[_question_out(question) for question in questions], total=total)
+
+
+@router.get("/questions/{question_id}")
+def get_question(question_id: str, bank: Bank) -> QuestionDetail:
+    question = bank.question(question_id)
+    section = bank.section(question.section_id) if question is not None else None
+    if question is None or section is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "没有这道题")
+    return QuestionDetail(question=_question_out(question), section=_section_out(section))
 
 
 @router.post("/attempts")

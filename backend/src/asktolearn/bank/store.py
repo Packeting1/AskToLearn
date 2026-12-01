@@ -104,6 +104,19 @@ def _paper(row: tuple[Any, ...]) -> PaperRow:
     )
 
 
+def _section(row: tuple[Any, ...], questions: tuple[PublicQuestion, ...]) -> SectionRow:
+    return SectionRow(
+        id=str(row[0]),
+        idx=int(row[1]),
+        title=str(row[2]),
+        kind=str(row[3]),
+        score=row[4],
+        material=row[5],
+        instructions=row[6],
+        questions=questions,
+    )
+
+
 def _public(row: tuple[Any, ...]) -> PublicQuestion:
     return PublicQuestion(
         id=str(row[0]),
@@ -314,16 +327,7 @@ class BankStore:
         return PaperDetail(
             paper=_paper(row),
             sections=tuple(
-                SectionRow(
-                    id=str(section[0]),
-                    idx=int(section[1]),
-                    title=str(section[2]),
-                    kind=str(section[3]),
-                    score=section[4],
-                    material=section[5],
-                    instructions=section[6],
-                    questions=tuple(by_section.get(str(section[0]), [])),
-                )
+                _section(section, tuple(by_section.get(str(section[0]), [])))
                 for section in sections
             ),
         )
@@ -375,6 +379,14 @@ class BankStore:
                 (question_id,),
             ).fetchone()
         return _question(row) if row is not None else None
+
+    def section(self, section_id: str) -> SectionRow | None:
+        """大题本身，不带小题；材料和说明在这里。"""
+        with contextlib.closing(self._connect()) as connection:
+            row = connection.execute(
+                f"SELECT {_SECTION_COLUMNS} FROM sections WHERE id = ?", (section_id,)
+            ).fetchone()
+        return _section(row, ()) if row is not None else None
 
     def review(self, verify: str, limit: int = 50, offset: int = 0) -> list[Question]:
         with contextlib.closing(self._connect()) as connection:

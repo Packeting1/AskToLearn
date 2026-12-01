@@ -1,6 +1,9 @@
+import asyncio
 import json
 import sqlite3
+import threading
 from collections.abc import AsyncIterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -114,6 +117,83 @@ def test_two_stores_can_share_one_file(tmp_path: Path) -> None:
         "从第一个实例写的",
         "从第二个实例写的",
     ]
+
+
+def test_the_same_note_added_from_many_threads_is_stored_once(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    workers = 16
+    barrier = threading.Barrier(workers)
+
+    def add() -> Note:
+        barrier.wait()  # 让所有线程同时开始，才能撞上"先查后插"的缝隙
+        return store.add_note("目标院校：本校计算机")
+
+    with ThreadPoolExecutor(workers) as pool:
+        notes = [future.result() for future in [pool.submit(add) for _ in range(workers)]]
+
+    assert len({note.id for note in notes}) == 1
+    assert len(store.list_notes()) == 1
+
+
+def test_different_notes_added_from_many_threads_all_land(tmp_path: Path) -> None:
+    store = _store(tmp_path, max_notes=100)
+
+    with ThreadPoolExecutor(8) as pool:
+        for future in [pool.submit(store.add_note, f"第 {index} 条") for index in range(40)]:
+            future.result()
+
+    assert len(store.list_notes()) == 40
+
+
+def test_duplicates_in_an_old_database_are_merged_on_first_use(tmp_path: Path) -> None:
+    path = tmp_path / "memory.db"
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " text TEXT NOT NULL, created_at TEXT NOT NULL)"
+        )
+        connection.executemany(
+            "INSERT INTO notes (text, created_at) VALUES (?, '2026-01-01T00:00:00+00:00')",
+            [("甲",), ("乙",), ("甲",), ("丙",), ("乙",)],
+        )
+    store = MemoryStore(path)
+
+    assert [(note.id, note.text) for note in store.list_notes()] == [
+        (1, "甲"),
+        (2, "乙"),
+        (4, "丙"),
+    ]
+    assert store.add_note("甲").id == 1
+
+
+def test_the_database_itself_refuses_a_duplicate_note(tmp_path: Path) -> None:
+    # 并发时靠数据库的唯一约束兜底，而不是靠先查后插。
+    _store(tmp_path).add_note("甲")
+
+    with (
+        sqlite3.connect(tmp_path / "memory.db") as connection,
+        pytest.raises(sqlite3.IntegrityError),
+    ):
+        connection.execute("INSERT INTO notes (text, created_at) VALUES ('甲', 'x')")
+
+
+def test_the_schema_is_only_set_up_once_per_store(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    store.add_note("第一条")
+    store._db._schema = "THIS IS NOT SQL"  # pyright: ignore[reportPrivateUsage]
+
+    store.add_note("第二条")
+
+    assert len(store.list_notes()) == 2
+
+
+def test_the_table_comes_back_if_the_file_is_deleted(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    store.add_note("第一条")
+    (tmp_path / "memory.db").unlink()
+
+    assert store.list_notes() == []
+    assert store.add_note("第二条").text == "第二条"
 
 
 # ---- 注入提示词 ----
@@ -338,6 +418,37 @@ def test_clearing_all_notes(tmp_path: Path) -> None:
 
     assert client.delete("/memory").status_code == 204
     assert client.get("/memory").json() == {"notes": []}
+
+
+def test_memory_routes_do_not_block_the_event_loop(tmp_path: Path) -> None:
+    app = create_app(Settings(memory_enabled=True, memory_path=tmp_path / "memory.db"))
+    memory = app.state.services.memory
+    assert memory is not None
+    on_loop: list[str] = []
+
+    def watch(name: str) -> None:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        on_loop.append(name)
+
+    for name in ("list_notes", "add_note", "delete_note", "clear"):
+        original = getattr(memory, name)
+
+        def wrapped(*args: Any, _name: str = name, _original: Any = original) -> Any:
+            watch(_name)
+            return _original(*args)
+
+        setattr(memory, name, wrapped)
+
+    client = TestClient(app)
+    client.get("/memory")
+    note = client.post("/memory", json={"text": "第一条"}).json()
+    client.delete(f"/memory/{note['id']}")
+    client.delete("/memory")
+
+    assert on_loop == []
 
 
 def test_blank_notes_are_rejected(tmp_path: Path) -> None:

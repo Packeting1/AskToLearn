@@ -79,8 +79,9 @@ async def probe_search(settings: Settings, query: str) -> list[tuple[str, str | 
     return _links((await search(query)).return_value)
 
 
-def build_capabilities(settings: Settings) -> list[AbstractCapability[None]]:
-    capabilities: list[AbstractCapability[None]] = []
+def build_capabilities(settings: Settings) -> list[AbstractCapability[Any]]:
+    # 联网能力不用 deps，对任何 deps 类型都适用。
+    capabilities: list[AbstractCapability[Any]] = []
     if (search := search_tool(settings)) is not None:
         capabilities.append(WebSearch(local=search))
     if settings.web_fetch:

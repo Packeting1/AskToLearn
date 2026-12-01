@@ -84,6 +84,10 @@ def test_save_takes_effect_immediately_and_persists_across_restarts() -> None:
         "tts": False,
         "thinking": False,
         "learning": False,
+        "quiz": True,
+        "visual": True,
+        "board_view": True,
+        "ask_student": True,
     }
 
     response = client.put(
@@ -110,6 +114,10 @@ def test_save_takes_effect_immediately_and_persists_across_restarts() -> None:
         "tts": True,
         "thinking": False,
         "learning": False,
+        "quiz": True,
+        "visual": True,
+        "board_view": False,
+        "ask_student": True,
     }
 
     saved = json.loads(_config_file().read_text(encoding="utf-8"))
@@ -124,6 +132,10 @@ def test_save_takes_effect_immediately_and_persists_across_restarts() -> None:
         "tts": True,
         "thinking": False,
         "learning": False,
+        "quiz": True,
+        "visual": True,
+        "board_view": False,
+        "ask_student": True,
     }
     assert (
         restarted.get("/admin/api/config").json()["values"]["tts_ref_audio"]

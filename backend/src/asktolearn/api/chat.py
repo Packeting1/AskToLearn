@@ -1,5 +1,6 @@
 """聊天接口：用 Vercel AI Data Stream 协议把回答流式推给前端的 `useChat`。"""
 
+import asyncio
 import json
 import uuid
 from collections.abc import Awaitable, Callable
@@ -11,12 +12,14 @@ from pydantic_ai.agent import AbstractAgent
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 from pydantic_ai.ui.vercel_ai.request_types import FileUIPart, RequestData, UIMessage
 
+from asktolearn.agents.context import TutorDeps, TutorOutput, parse_client_context
 from asktolearn.agents.tutor import build_model_settings
 from asktolearn.api.auth import require_access_token
 from asktolearn.api.deps import get_services
 from asktolearn.config import THINKING_LEVELS, Settings, ThinkingLevel
 from asktolearn.runtime import Services
 from asktolearn.services.compaction import compact_if_needed
+from asktolearn.services.exercises import present_history, record_answers
 
 # 必须和前端安装的 `ai` 包主版本一致。
 AI_SDK_VERSION = 7
@@ -26,15 +29,15 @@ SUMMARY_THINKING: ThinkingLevel = "low"
 
 router = APIRouter(dependencies=[Depends(require_access_token)])
 
-CompactMessages = Callable[[list[UIMessage]], Awaitable[list[UIMessage]]]
+PrepareMessages = Callable[[list[UIMessage]], Awaitable[list[UIMessage]]]
 
 
-class _CompactingAdapter(VercelAIAdapter[None, str]):
-    """派发前先按需压缩客户端发来的历史。
+class _ChatAdapter(VercelAIAdapter[TutorDeps, TutorOutput]):
+    """派发前先处理客户端发来的历史：记作答、按需压缩、把工具输出换成模型读得懂的话。
 
     `dispatch_request` 在内部用请求体构建 run_input，外面拿不到；`from_request` 是它唯一的
     可改写处：run_input 已解析好、还没开始跑模型。只换 `messages`，请求体的其他字段
-    （对话 id、trigger、thinking）原样保留，压缩结果也不回写前端的历史。
+    （对话 id、trigger、thinking）原样保留，处理结果也不回写前端的历史。
     """
 
     @classmethod
@@ -42,15 +45,13 @@ class _CompactingAdapter(VercelAIAdapter[None, str]):
         cls,
         request: Request,
         *,
-        agent: AbstractAgent[None, str],
-        compact_messages: CompactMessages | None = None,
+        agent: AbstractAgent[TutorDeps, TutorOutput],
+        prepare_messages: PrepareMessages | None = None,
         **kwargs: Any,
-    ) -> "_CompactingAdapter":
-        adapter = cast(
-            "_CompactingAdapter", await super().from_request(request, agent=agent, **kwargs)
-        )
-        if compact_messages is not None:
-            messages = await compact_messages(adapter.run_input.messages)
+    ) -> "_ChatAdapter":
+        adapter = cast("_ChatAdapter", await super().from_request(request, agent=agent, **kwargs))
+        if prepare_messages is not None:
+            messages = await prepare_messages(adapter.run_input.messages)
             adapter.run_input = adapter.run_input.model_copy(update={"messages": messages})
         return adapter
 
@@ -118,8 +119,10 @@ async def chat(request: Request, services: Annotated[Services, Depends(get_servi
         settings, session_id, SUMMARY_THINKING if settings.llm_provider == "deepseek" else None
     )
 
-    async def compact_history(messages: list[UIMessage]) -> list[UIMessage]:
-        return await compact_if_needed(
+    async def prepare_history(messages: list[UIMessage]) -> list[UIMessage]:
+        # 先记作答再压缩：压缩会把较早的轮次折进摘要，之后就看不到它们的作答了。
+        await asyncio.to_thread(record_answers, messages, services.learning)
+        compacted = await compact_if_needed(
             messages,
             settings,
             chat_id=run_input.id,
@@ -127,14 +130,16 @@ async def chat(request: Request, services: Annotated[Services, Depends(get_servi
             model_settings=summary_settings,
             store=services.summaries,
         )
+        return present_history(compacted)
 
-    response = await _CompactingAdapter.dispatch_request(
+    response = await _ChatAdapter.dispatch_request(
         request,
         agent=services.tutor_agent,
         sdk_version=AI_SDK_VERSION,
         allowed_file_url_schemes=frozenset(),
         model_settings=model_settings,
-        compact_messages=compact_history,
+        deps=parse_client_context((run_input.model_extra or {}).get("client_context")),
+        prepare_messages=prepare_history,
     )
     # nginx 默认缓冲上游响应，不加这个头，流式回答会攒到缓冲区满或结束才一起到达。
     response.headers["X-Accel-Buffering"] = "no"

@@ -20,6 +20,11 @@ class Capabilities(BaseModel):
     thinking: bool
     # 掌握度与画像，和记忆共用开关。
     learning: bool
+    # 出题、展示图形、询问学生是服务端的工具，恒为 true；看画板要模型能看图。
+    quiz: bool
+    visual: bool
+    board_view: bool
+    ask_student: bool
 
 
 @router.get("/capabilities")
@@ -30,4 +35,8 @@ async def capabilities(services: Annotated[Services, Depends(get_services)]) -> 
         tts=services.tts is not None,
         thinking=services.settings.llm_provider == "deepseek",
         learning=services.learning is not None,
+        quiz=True,
+        visual=True,
+        board_view=services.settings.llm_vision,
+        ask_student=True,
     )

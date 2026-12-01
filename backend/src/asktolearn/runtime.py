@@ -15,8 +15,8 @@ from typing import Any
 
 import httpx
 from pydantic import SecretStr, ValidationError
-from pydantic_ai import Agent
 
+from asktolearn.agents.context import TutorAgent
 from asktolearn.agents.tutor import build_tutor_agent
 from asktolearn.config import Settings
 from asktolearn.services.learning import LearningStore
@@ -60,7 +60,7 @@ class ConfigError(Exception):
 @dataclass(frozen=True)
 class Services:
     settings: Settings
-    tutor_agent: Agent[None, str]
+    tutor_agent: TutorAgent
     stt: SpeechToText | None
     tts: TextToSpeech | None
     # 记忆没开启时为 None：既不注入提示词，也没有 remember 工具。
@@ -90,7 +90,7 @@ def build_services(
         else None
     )
     try:
-        tutor_agent = build_tutor_agent(settings, memory)
+        tutor_agent = build_tutor_agent(settings, memory, learning)
     except Exception as error:  # 缺少密钥等问题在不同厂商的 provider 里是不同的异常类型
         raise ConfigError(f"模型配置无效：{error}") from error
     summaries = None

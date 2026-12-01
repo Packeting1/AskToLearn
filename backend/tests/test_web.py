@@ -57,7 +57,8 @@ def _searching_model(returns: list[ToolReturnPart]) -> FunctionModel:
             yield "查到了"
         else:
             call = DeltaToolCall(
-                name=info.function_tools[0].name, json_args='{"query": "考研报名"}'
+                name=next(t.name for t in info.function_tools if "search" in t.name),
+                json_args='{"query": "考研报名"}',
             )
             yield {0: call}
 

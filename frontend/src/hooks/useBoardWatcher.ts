@@ -14,6 +14,8 @@ interface Options {
   /** 看一眼画板，返回要提示的话；没有问题就返回 null。 */
   glance: () => Promise<string | null>;
   onNote: (note: string) => void;
+  /** 自动看了一眼、没有发现问题：界面给一句轻提示，别让人以为没反应。 */
+  onEmpty?: () => void;
   /** 安静多久才自动看；设置里可改。 */
   quietMs?: number;
   /** 两次自动调用至少隔多久；设置里可改。 */
@@ -30,12 +32,13 @@ export function useBoardWatcher({
   paused,
   glance,
   onNote,
+  onEmpty,
   quietMs = QUIET_MS,
   minGapMs = MIN_GAP_MS,
 }: Options) {
-  const latest = useRef({ glance, onNote });
+  const latest = useRef({ glance, onNote, onEmpty });
   useEffect(() => {
-    latest.current = { glance, onNote };
+    latest.current = { glance, onNote, onEmpty };
   });
   const seen = useRef("");
   const lastCall = useRef(-Infinity);
@@ -74,7 +77,9 @@ export function useBoardWatcher({
       lastCall.current = Date.now();
       runGlance(false)
         .then((note) => {
-          if (note && !cancelled) latest.current.onNote(note);
+          if (cancelled) return;
+          if (note) latest.current.onNote(note);
+          else latest.current.onEmpty?.();
         })
         .catch(() => {
           // 429、超时、断网都当没看见，等下一次笔迹变化再试。

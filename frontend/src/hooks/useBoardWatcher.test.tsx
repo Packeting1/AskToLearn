@@ -13,6 +13,7 @@ type Api = ReturnType<typeof useBoardWatcher>;
 let root: Root;
 let glance: ReturnType<typeof vi.fn<() => Promise<string | null>>>;
 let onNote: ReturnType<typeof vi.fn<(note: string) => void>>;
+let onEmpty: ReturnType<typeof vi.fn<() => void>>;
 let api: Api;
 
 function Probe({ onApi, ...props }: Props & { onApi: (api: Api) => void }) {
@@ -30,6 +31,7 @@ function render(props: Partial<Props> = {}) {
         paused={false}
         glance={glance}
         onNote={onNote}
+        onEmpty={onEmpty}
         onApi={(value) => {
           api = value;
         }}
@@ -50,6 +52,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   glance = vi.fn(async () => "第二步符号错了");
   onNote = vi.fn();
+  onEmpty = vi.fn();
   root = createRoot(document.createElement("div"));
 });
 
@@ -122,15 +125,17 @@ describe("useBoardWatcher", () => {
     expect(glance).toHaveBeenCalledOnce();
   });
 
-  it("没发现问题（null）不提示；请求失败也不提示，也不抛出", async () => {
+  it("自动看没发现问题时给一句轻提示；请求失败静默", async () => {
     glance.mockResolvedValueOnce(null);
     render({ signature: "1" });
     await advance(QUIET_MS);
+    expect(onEmpty).toHaveBeenCalledOnce();
     glance.mockRejectedValueOnce(new Error("429"));
     render({ signature: "2" });
     await advance(MIN_GAP_MS);
     expect(glance).toHaveBeenCalledTimes(2);
     expect(onNote).not.toHaveBeenCalled();
+    expect(onEmpty).toHaveBeenCalledOnce();
   });
 
   it("「现在看看」立即看一次，同一份笔迹不再自动看，之后仍受最小间隔限制", async () => {

@@ -5,6 +5,8 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Concept, LearningView, Note } from "../lib/learning";
+import type { Mistake, MistakeList } from "../lib/mistakes";
+import type { PlanView } from "../lib/plan";
 import { LearningPanel } from "./LearningPanel";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -16,9 +18,10 @@ function concept(name: string, over: Partial<Concept> = {}): Concept {
     attempts: 4,
     correct: 3,
     streak: 1,
-    box: 2,
     last_at: "2026-12-01T08:00:00+00:00",
     due_at: "2099-01-01T08:00:00+00:00",
+    stability: 3,
+    retrievability: 0.82,
     ...over,
   };
 }
@@ -30,6 +33,8 @@ const PROFILE = [
 
 let view: LearningView;
 let notes: Note[];
+let mistakes: MistakeList;
+let plan: PlanView;
 let calls: { method: string; url: string; body?: unknown }[];
 let failNext: string | undefined;
 
@@ -48,6 +53,11 @@ function stubBackend() {
       }
       if (method === "GET" && url === "/learning") return Response.json(view);
       if (method === "GET" && url === "/memory") return Response.json({ notes });
+      if (method === "GET" && url === "/learning/mistakes") return Response.json(mistakes);
+      if (method === "GET" && url === "/plan") return Response.json(plan);
+      if (method === "POST" && url.endsWith("/answer")) {
+        return Response.json({ correct: body.choice === 1 });
+      }
       return new Response(null, { status: 204 });
     }),
   );
@@ -59,7 +69,13 @@ async function flush() {
   });
 }
 
-async function mount(handlers: { onReview?: (names: string[]) => void; onChanged?: () => void } = {}) {
+async function mount(
+  handlers: {
+    onReview?: (names: string[]) => void;
+    onAsk?: (text: string) => void;
+    onChanged?: () => void;
+  } = {},
+) {
   const container = document.createElement("div");
   document.body.append(container);
   act(() => {
@@ -69,6 +85,7 @@ async function mount(handlers: { onReview?: (names: string[]) => void; onChanged
           open
           onClose={() => {}}
           onReview={handlers.onReview ?? (() => {})}
+          onAsk={handlers.onAsk ?? (() => {})}
           onChanged={handlers.onChanged ?? (() => {})}
         />
       </AntApp>,
@@ -86,6 +103,35 @@ const confirm = () =>
     buttons[buttons.length - 1]?.click();
   });
 const textOfBody = () => document.body.textContent ?? "";
+const openTab = async (label: string) => {
+  const tab = [...document.querySelectorAll<HTMLElement>(".ant-tabs-tab")].find((t) =>
+    t.textContent?.startsWith(label),
+  );
+  act(() => tab?.click());
+  await flush();
+};
+const typeInto = (input: HTMLInputElement, value: string) =>
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+const buttonByText = (text: string) =>
+  [...document.querySelectorAll<HTMLElement>(".ant-tabs-content-active button")].find((b) => b.textContent?.replace(/\s/g, "") === text.replace(/\s/g, ""));
+
+function mistake(id: string, over: Partial<Mistake> = {}): Mistake {
+  return {
+    id,
+    concept: "极限",
+    question: `题目 ${id}`,
+    options: ["零", "一", "二"],
+    answer: 1,
+    choice: 0,
+    explanation: "因为一",
+    at: "2026-12-01T08:00:00+00:00",
+    resolved_at: null,
+    ...over,
+  };
+}
 
 beforeEach(() => {
   calls = [];
@@ -102,6 +148,19 @@ beforeEach(() => {
     { id: 1, text: "常漏负号", created_at: "", kind: "habit" },
     { id: 2, text: "不懂等价无穷小", created_at: "", kind: "confusion" },
   ];
+  mistakes = {
+    mistakes: [mistake("m1"), mistake("m2", { concept: "导数" }), mistake("m3", { resolved_at: "2026-12-02T00:00:00Z" })],
+    open_total: 2,
+  };
+  plan = {
+    today: "2026-12-03",
+    exam_days_left: 40,
+    items: [
+      { id: 1, day: "2026-12-02", text: "背单词", done: false, created_at: "" },
+      { id: 2, day: "2026-12-03", text: "做真题", done: false, created_at: "" },
+      { id: 3, day: "2026-12-05", text: "复习线代", done: false, created_at: "" },
+    ],
+  };
   stubBackend();
 });
 
@@ -125,7 +184,7 @@ describe("LearningPanel", () => {
       ["到期", ["洛必达法则"]],
       ["最近", ["极限的定义"]],
     ]);
-    expect(textOfBody()).toContain("盒子 2/6 · 已逾期");
+    expect(textOfBody()).toContain("记得约 82% · 已逾期");
   });
 
   it("到期数和开始复习按钮用后端给的总数", async () => {
@@ -258,6 +317,119 @@ describe("LearningPanel", () => {
 
     act(() => $<HTMLElement>(".ant-drawer-extra button")?.click());
     expect(onReview).toHaveBeenCalledExactlyOnceWith(["洛必达法则"]);
+  });
+
+  it("页签标题带未攻克错题数和今天未完成的计划数", async () => {
+    await mount();
+    const titles = [...document.querySelectorAll(".ant-tabs-tab")].map((tab) => tab.textContent);
+    expect(titles).toEqual(["学情", "错题本 (2)", "计划 (1)"]);
+  });
+
+  it("错题本按知识点分组，已攻克的折叠；可以问 AI", async () => {
+    const onAsk = vi.fn();
+    await mount({ onAsk });
+    await openTab("错题本");
+
+    const groups = [...document.querySelectorAll(".ant-tabs-content-active .concept-group")].map(
+      (g) => g.querySelector("h4")?.textContent,
+    );
+    expect(groups).toEqual(["极限", "导数"]);
+    expect(textOfBody()).toContain("已攻克 (1)");
+    expect(textOfBody()).toContain("你当时选的：A. 零");
+    expect(textOfBody()).toContain("正确答案：B. 一");
+
+    act(() => buttonByText("问问 AI")?.click());
+    expect(onAsk).toHaveBeenCalledOnce();
+    expect(onAsk.mock.calls[0][0]).toContain("题目 m1");
+  });
+
+  it("再做一遍：点选后立即揭晓，答对发 POST 且这题仍留在原位", async () => {
+    await mount();
+    await openTab("错题本");
+    act(() => buttonByText("再做一遍")?.click());
+    expect(document.querySelector(".quiz-option.is-correct")).toBeNull();
+
+    act(() => document.querySelectorAll<HTMLElement>(".quiz-option")[1]?.click());
+    expect(document.querySelector(".quiz-option.is-correct")).not.toBeNull();
+    await flush();
+
+    const post = calls.find((call) => call.method === "POST");
+    expect(post?.url).toBe("/learning/mistakes/m1/answer");
+    expect(post?.body).toMatchObject({ choice: 1 });
+    expect(typeof (post?.body as { elapsed_ms: number }).elapsed_ms).toBe("number");
+    expect(document.querySelector(".quiz-option.is-correct")).not.toBeNull();
+  });
+
+  it("再做一遍答错：标红所选，仍发 POST", async () => {
+    await mount();
+    await openTab("错题本");
+    act(() => buttonByText("再做一遍")?.click());
+    act(() => document.querySelectorAll<HTMLElement>(".quiz-option")[2]?.click());
+    await flush();
+
+    expect(document.querySelector(".quiz-option.is-wrong")?.textContent).toContain("二");
+    expect(calls.find((call) => call.method === "POST")?.body).toMatchObject({ choice: 2 });
+  });
+
+  it("删除错题要确认", async () => {
+    await mount();
+    await openTab("错题本");
+    act(() => byLabel("删除错题：题目 m1")?.click());
+    await flush();
+    confirm();
+    await flush();
+    expect(calls).toContainEqual({ method: "DELETE", url: "/learning/mistakes/m1", body: undefined });
+  });
+
+  it("计划按今天 / 已逾期 / 接下来分组，显示倒计时", async () => {
+    await mount();
+    await openTab("计划");
+
+    expect(textOfBody()).toContain("距考试还有 40 天");
+    const groups = [...document.querySelectorAll(".ant-tabs-content-active .concept-group")].map((g) => [
+      g.querySelector("h4")?.textContent,
+      [...g.querySelectorAll(".inline-edit")].map((e) => e.textContent),
+    ]);
+    expect(groups).toEqual([
+      ["已逾期", ["背单词"]],
+      ["今天", ["做真题"]],
+      ["接下来", ["复习线代"]],
+    ]);
+  });
+
+  it("勾选走 PATCH，新增和删除走 POST / DELETE", async () => {
+    await mount();
+    await openTab("计划");
+
+    act(() => (byLabel("完成：做真题") as HTMLInputElement | null)?.click());
+    await flush();
+    expect(calls).toContainEqual({ method: "PATCH", url: "/plan/2", body: { done: true } });
+
+    typeInto(byLabel("新计划") as HTMLInputElement, "整理错题");
+    act(() => buttonByText("添加")?.click());
+    await flush();
+    expect(calls).toContainEqual({ method: "POST", url: "/plan", body: { day: "2026-12-03", text: "整理错题" } });
+
+    act(() => byLabel("删除计划：复习线代")?.click());
+    await flush();
+    confirm();
+    await flush();
+    expect(calls).toContainEqual({ method: "DELETE", url: "/plan/3", body: undefined });
+  });
+
+  it("有逾期项时能让 AI 重排；计划为空时有主按钮", async () => {
+    const onAsk = vi.fn();
+    await mount({ onAsk });
+    await openTab("计划");
+    act(() => buttonByText("让 AI 重排")?.click());
+    expect(onAsk).toHaveBeenLastCalledWith("我有几项计划没完成，帮我顺延重排。");
+    document.body.replaceChildren();
+
+    plan = { ...plan, items: [] };
+    await mount({ onAsk });
+    await openTab("计划");
+    act(() => buttonByText("让 AI 帮我制定计划")?.click());
+    expect(onAsk).toHaveBeenLastCalledWith("帮我制定接下来两周的学习计划。");
   });
 
   it("读不到数据时提示，不白屏", async () => {

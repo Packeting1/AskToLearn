@@ -590,7 +590,13 @@ function Workspace({
                   })
               : undefined
           }
-          starters={starters(capabilities, summary.dueNames, summary.hasConfusion, summary.dueCount)}
+          starters={starters(
+            capabilities,
+            summary.dueNames,
+            summary.hasConfusion,
+            summary.dueCount,
+            summary.needsPlan,
+          )}
           childSessions={childSessions}
           onOpenChild={(id) => void openChild(id)}
           onQuoteChild={(quote, messageId) => draftChild(messageId, { quote })}
@@ -708,6 +714,10 @@ function Workspace({
           onReview={(names) => {
             setLearningOpen(false);
             startNew(reviewPrompt(names));
+          }}
+          onAsk={(text) => {
+            setLearningOpen(false);
+            startNew(text);
           }}
           onChanged={refreshLearning}
         />

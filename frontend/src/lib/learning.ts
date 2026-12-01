@@ -8,9 +8,11 @@ export interface Concept {
   attempts: number;
   correct: number;
   streak: number;
-  box: number;
   last_at: string;
   due_at: string;
+  stability: number;
+  /** 此刻还记得的概率，0–1。 */
+  retrievability: number;
 }
 
 export interface ProfileItem {
@@ -46,10 +48,10 @@ export const NOTE_KINDS: { kind: NoteKind; label: string }[] = [
   { kind: "other", label: "其他" },
 ];
 
-/** 盒子上限，和后端 Leitner 的最高一级一致。 */
-export const MAX_BOX = 6;
 /** 开场白里列出的到期知识点个数，再多就读不完了。 */
 const REVIEW_NAMES = 3;
+const MAX_STARTERS = 3;
+export const PLAN_PROMPT = "帮我制定接下来两周的学习计划。";
 
 const backendRequest = backendFetch(getConfig);
 
@@ -153,14 +155,16 @@ export function starters(
   dueNames: string[],
   hasConfusion: boolean,
   dueCount = dueNames.length,
+  needsPlan = false,
 ): Starter[] {
   const result: Starter[] = [];
   if (capabilities.learning && dueCount > 0) {
     result.push({ label: `复习到期的 ${dueCount} 个知识点`, text: reviewPrompt(dueNames) });
   }
+  if (capabilities.learning && needsPlan) result.push({ label: "制定学习计划", text: PLAN_PROMPT });
   if (capabilities.quiz) result.push({ label: "考我一道题", text: "考我一道题。" });
   if (capabilities.learning && hasConfusion) {
     result.push({ label: "讲讲我没搞懂的", text: "讲讲我之前没搞懂的地方，挑一个最要紧的。" });
   }
-  return result;
+  return result.slice(0, MAX_STARTERS);
 }

@@ -46,11 +46,11 @@ export type AnswerBlock =
   | { kind: "card"; tool: ToolCall };
 
 /** 单独成块的工具。 */
-const CARD_TOOLS = new Set(["ask_question", "ask_student", "show_visual", "show_mindmap"]);
+const CARD_TOOLS = new Set(["ask_question", "ask_student", "ask_bank_question", "show_visual", "show_mindmap"]);
 /** 前端执行、把结果交回后端的工具：结果到齐后要让模型接着往下说。 */
-const CLIENT_TOOLS = new Set(["ask_question", "ask_student", "view_board"]);
+const CLIENT_TOOLS = new Set(["ask_question", "ask_student", "ask_bank_question", "view_board"]);
 /** 要学生作答的工具。 */
-const ASKING_TOOLS = new Set(["ask_question", "ask_student"]);
+const ASKING_TOOLS = new Set(["ask_question", "ask_student", "ask_bank_question"]);
 
 /** 站点图标：网站根目录下的 favicon.ico，加载失败时由界面自己换成通用图标。 */
 export function faviconOf(url: string): string | undefined {

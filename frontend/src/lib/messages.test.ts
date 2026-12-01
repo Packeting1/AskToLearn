@@ -143,6 +143,7 @@ describe("answerBlocks 里的卡片与客户端工具", () => {
       search(),
       tool("ask_question", "q1", "input-available"),
       tool("web_fetch", "t2", "output-available"),
+      tool("ask_bank_question", "bk1", "input-available"),
       tool("ask_student", "s1", "input-available"),
       tool("show_visual", "v1", "output-available"),
       tool("show_mindmap", "m1", "output-available"),
@@ -155,9 +156,10 @@ describe("answerBlocks 里的卡片与客户端工具", () => {
       "card",
       "card",
       "card",
+      "card",
     ]);
     const cards = answerBlocks(message).flatMap((block) => (block.kind === "card" ? [block.tool.name] : []));
-    expect(cards).toEqual(["ask_question", "ask_student", "show_visual", "show_mindmap"]);
+    expect(cards).toEqual(["ask_question", "ask_bank_question", "ask_student", "show_visual", "show_mindmap"]);
   });
 
   it("看画板和记忆类工具仍然进思维链", () => {
@@ -179,7 +181,7 @@ describe("answerBlocks 里的卡片与客户端工具", () => {
 
 describe("resumeTrigger", () => {
   it("客户端工具刚有结果、同一条里没有还在等的：触发，返回这次调用的 id", () => {
-    for (const name of ["ask_question", "ask_student", "view_board"]) {
+    for (const name of ["ask_question", "ask_bank_question", "ask_student", "view_board"]) {
       expect(resumeTrigger([assistant([tool(name, "c1", "output-available")])])).toBe("c1");
     }
   });
@@ -242,6 +244,15 @@ describe("skipPending", () => {
     });
     expect(second.parts[0]).toMatchObject({ state: "output-available", output: { skipped: true } });
     expect(second.parts[1]).toBe(messages[1].parts[1]);
+  });
+
+  it("聊天里的真题卡没答也算跳过，别让这一轮一直等着", () => {
+    const messages = [assistant([tool("ask_bank_question", "bk1", "input-available")])];
+    expect(skipPending(messages)[0].parts[0]).toMatchObject({
+      toolCallId: "bk1",
+      state: "output-available",
+      output: { skipped: true },
+    });
   });
 
   it("没有要标的就原样返回同一个数组，别的客户端工具不碰", () => {

@@ -43,12 +43,13 @@ export async function fetchNotebook(
   return body.items;
 }
 
+/** 没有会话可回（如真题、画板）时不给来源，只存摘录本身。 */
 export async function addBookmark(
   text: string,
-  source: BookmarkSource,
+  source?: BookmarkSource,
   request: FetchLike = backendRequest,
 ) {
-  await call(request, "/notebook", "POST", { text, source });
+  await call(request, "/notebook", "POST", source ? { text, source } : { text });
 }
 
 export async function saveBookmarkNote(id: number, note: string, request: FetchLike = backendRequest) {

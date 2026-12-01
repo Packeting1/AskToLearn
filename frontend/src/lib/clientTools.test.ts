@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 
-import { askNote, parseAsk, parseMindmap, parseAskOutput, parseQuiz, parseQuizOutput, viewBoardOutput } from "./clientTools";
+import {
+  askNote,
+  parseAsk,
+  parseAskOutput,
+  parseBankAnswer,
+  parseBankAsk,
+  parseMindmap,
+  parseQuiz,
+  parseQuizOutput,
+  viewBoardOutput,
+} from "./clientTools";
 
 const quiz = {
   question: "$\\lim_{x\\to0}\\frac{\\sin x}{x}$ 等于？",
@@ -66,6 +76,32 @@ describe("parseAsk / askNote", () => {
   it("问题太长只留前 60 个字", () => {
     const note = askNote({ question: "问".repeat(100), options: [] }, { skipped: true });
     expect(note).toBe(`AI 问了：${"问".repeat(60)}…；你选择以后再说`);
+  });
+});
+
+describe("真题卡", () => {
+  it("入参只认 question_id，concept 缺了当空串", () => {
+    expect(parseBankAsk({ question_id: "cs408-2017-8", concept: "折半查找" })).toEqual({
+      questionId: "cs408-2017-8",
+      concept: "折半查找",
+    });
+    expect(parseBankAsk({ question_id: "x" })).toEqual({ questionId: "x", concept: "" });
+  });
+
+  it("流式没到齐、id 是空串或不是字符串时还没有题", () => {
+    expect(parseBankAsk({})).toBeUndefined();
+    expect(parseBankAsk({ question_id: "" })).toBeUndefined();
+    expect(parseBankAsk({ question_id: 3 })).toBeUndefined();
+    expect(parseBankAsk(undefined)).toBeUndefined();
+  });
+
+  it("作答结果认单选、多选和跳过", () => {
+    expect(parseBankAnswer({ choice: 2, elapsed_ms: 900 })).toEqual({ choice: 2 });
+    expect(parseBankAnswer({ choice: [0, 2] })).toEqual({ choice: [0, 2] });
+    expect(parseBankAnswer({ skipped: true })).toEqual({ skipped: true });
+    expect(parseBankAnswer({ choice: ["a"] })).toBeUndefined();
+    expect(parseBankAnswer({})).toBeUndefined();
+    expect(parseBankAnswer(undefined)).toBeUndefined();
   });
 });
 

@@ -117,16 +117,10 @@ class Settings(BaseSettings):
     access_token: SecretStr | None = None
     cors_origins: list[str] = _TAURI_ORIGINS
 
-    @field_validator("config_file", mode="before")
+    @field_validator("config_file", "memory_path", mode="before")
     @classmethod
-    def _empty_config_file_disables_saving(cls, value: object) -> object:
-        # 环境变量写成空值时，Path("") 会变成当前目录。
-        return None if value == "" else value
-
-    @field_validator("memory_path", mode="before")
-    @classmethod
-    def _empty_memory_path_disables_memory(cls, value: object) -> object:
-        # 同上：留空表示不写记忆文件，而不是写到当前目录。
+    def _empty_path_means_off(cls, value: object) -> object:
+        # 环境变量写成空值时，Path("") 会变成当前目录；留空表示不存，而不是存到当前目录。
         return None if value == "" else value
 
     @model_validator(mode="after")

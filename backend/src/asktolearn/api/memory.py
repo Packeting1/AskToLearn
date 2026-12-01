@@ -17,14 +17,8 @@ from asktolearn.services.memory import MAX_NOTE_CHARS, MemoryStore, Note
 router = APIRouter(prefix="/memory", dependencies=[Depends(require_access_token)])
 
 
-class NoteView(BaseModel):
-    id: int
-    text: str
-    created_at: str
-
-
 class MemoryView(BaseModel):
-    notes: list[NoteView]
+    notes: list[Note]
 
 
 class NotePayload(BaseModel):
@@ -37,21 +31,15 @@ def _get_memory(services: Annotated[Services, Depends(get_services)]) -> MemoryS
     return services.memory
 
 
-def _view(note: Note) -> NoteView:
-    return NoteView(id=note.id, text=note.text, created_at=note.created_at)
-
-
 @router.get("")
 async def list_notes(memory: Annotated[MemoryStore, Depends(_get_memory)]) -> MemoryView:
-    return MemoryView(notes=[_view(note) for note in memory.list_notes()])
+    return MemoryView(notes=memory.list_notes())
 
 
 @router.post("")
-async def add_note(
-    body: NotePayload, memory: Annotated[MemoryStore, Depends(_get_memory)]
-) -> NoteView:
+async def add_note(body: NotePayload, memory: Annotated[MemoryStore, Depends(_get_memory)]) -> Note:
     try:
-        return _view(memory.add_note(body.text))
+        return memory.add_note(body.text)
     except ValueError as error:  # 去掉空白后是空的，或者太长
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
 

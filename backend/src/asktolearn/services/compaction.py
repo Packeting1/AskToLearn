@@ -35,7 +35,7 @@ DEFAULT_KEEP_LAST = 6
 _CHARS_PER_TOKEN = 4
 _MESSAGE_OVERHEAD_TOKENS = 4
 _IMAGE_TOKENS = 1000
-# 这个码点以上基本是中日韩文字、全角标点和数学符号。
+# 这个码点以上基本是中日韩文字和全角标点。
 _WIDE_CHAR_MIN = 0x2E7F
 
 # 摘要请求本身也不能太长：超出时只保留最近的对话，前情提要里最新的内容最有用。
@@ -159,7 +159,8 @@ def _cut_index(messages: Sequence[UIMessage], keep_last: int) -> int:
     保留段必须从一条 user 消息开始，否则历史会以没有提问的应答开头（传图时尤其明显），
     所以从 `len - keep_last` 往前退到最近一条 user 消息。退到头说明没有可压缩的部分。
     """
-    cut = max(0, len(messages) - max(keep_last, 0))
+    # 至少保留最后一条：它是这一轮的提问，没有它就没有可回答的东西。
+    cut = max(0, len(messages) - max(keep_last, 1))
     while cut > 0 and messages[cut].role != "user":
         cut -= 1
     return cut

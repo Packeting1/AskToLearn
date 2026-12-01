@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 /** 最后一笔之后安静这么久，才去看一眼。 */
 export const QUIET_MS = 15_000;
 /** 两次调用之间至少隔这么久，省 token。 */
-export const MIN_GAP_MS = 90_000;
+export const MIN_GAP_MS = 60_000;
 
 interface Options {
   enabled: boolean;
@@ -14,16 +14,32 @@ interface Options {
   /** 看一眼画板，返回要提示的话；没有问题就返回 null。 */
   glance: () => Promise<string | null>;
   onNote: (note: string) => void;
+  /** 安静多久才自动看；设置里可改。 */
+  quietMs?: number;
+  /** 两次自动调用至少隔多久；设置里可改。 */
+  minGapMs?: number;
 }
 
-/** 画板旁观：笔迹变了又安静下来之后，悄悄让模型看一眼；同一份笔迹只看一次，失败静默吞掉。 */
-export function useBoardWatcher({ enabled, signature, paused, glance, onNote }: Options) {
+/**
+ * 画板旁观：笔迹变了又安静下来之后，悄悄让模型看一眼；同一份笔迹只看一次，失败静默吞掉。
+ * 返回的 `glanceNow` 供「现在看看」按钮立即看一次（不受安静时间和最小间隔限制）。
+ */
+export function useBoardWatcher({
+  enabled,
+  signature,
+  paused,
+  glance,
+  onNote,
+  quietMs = QUIET_MS,
+  minGapMs = MIN_GAP_MS,
+}: Options) {
   const latest = useRef({ glance, onNote });
   useEffect(() => {
     latest.current = { glance, onNote };
   });
   const seen = useRef("");
   const lastCall = useRef(-Infinity);
+  const running = useRef(false);
   const [visibleTick, setVisibleTick] = useState(0);
 
   // 窗口被切走时不发请求；回来后重新排一次。
@@ -35,15 +51,28 @@ export function useBoardWatcher({ enabled, signature, paused, glance, onNote }: 
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);
 
+  const runGlance = useCallback(async (show: boolean) => {
+    if (running.current) return null;
+    running.current = true;
+    try {
+      const note = await latest.current.glance();
+      if (note && show) latest.current.onNote(note);
+      return note;
+    } finally {
+      running.current = false;
+    }
+  }, []);
+
   useEffect(() => {
     if (!enabled || paused || !signature || signature === seen.current || document.hidden) return;
     let cancelled = false;
-    const wait = Math.max(QUIET_MS, lastCall.current + MIN_GAP_MS - Date.now());
+    const wait = Math.max(quietMs, lastCall.current + minGapMs - Date.now());
     const timer = setTimeout(() => {
+      // 「现在看看」在这期间已经看过同一份笔迹，就别再花一次 token。
+      if (cancelled || signature === seen.current) return;
       seen.current = signature;
       lastCall.current = Date.now();
-      latest.current
-        .glance()
+      runGlance(false)
         .then((note) => {
           if (note && !cancelled) latest.current.onNote(note);
         })
@@ -56,5 +85,14 @@ export function useBoardWatcher({ enabled, signature, paused, glance, onNote }: 
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [enabled, paused, signature, visibleTick]);
+  }, [enabled, paused, signature, visibleTick, quietMs, minGapMs, runGlance]);
+
+  const glanceNow = useCallback(async () => {
+    if (!signature) return null;
+    seen.current = signature;
+    lastCall.current = Date.now();
+    return runGlance(true);
+  }, [signature, runGlance]);
+
+  return { glanceNow };
 }

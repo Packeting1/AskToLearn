@@ -64,27 +64,31 @@ Perplexity 的问题：
 
 ### 画板
 
-- [ ] 笔迹坐标按宽高各自归一化，面板宽高比一变会非等比形变，要修。
-- [ ] 按下即整笔擦除，加撤销 / 重做。
-- [ ] Apple Pencil 压感（需改笔迹存储格式，带迁移）。
+已合并（4b3b684）。清空画板现在可撤销，所以不再同时删除用这块画板开的子会话。整块导出改为只导笔迹范围加白边。
+
+- [x] 笔迹坐标按宽高各自归一化，面板宽高比一变会非等比形变，要修。
+- [x] 按下即整笔擦除，加撤销 / 重做。
+- [x] Apple Pencil 压感（需改笔迹存储格式，带迁移）。
 
 ### 压缩和记忆
 
-- [ ] 摘要最长等 60 秒且发生在响应头之前，可能超过 nginx `proxy_read_timeout` 60 秒：降到 20–30 秒，摘要不带思考强度。
-- [ ] 被压缩区间一变就重新总结：加持久化的滚动摘要。
-- [ ] 压缩会丢掉工具输入输出：在 AGENTS.md 里写明。
+- [x] 摘要最长等 60 秒且发生在响应头之前，可能超过 nginx `proxy_read_timeout` 60 秒：降到 20–30 秒，摘要不带思考强度。
+- [x] 被压缩区间一变就重新总结：加持久化的滚动摘要。
+- [x] 压缩会丢掉工具输入输出：在 AGENTS.md 里写明。
 - [ ] 记忆没有更新、遗忘机制，也没有管理界面。（并入第二节"掌握度与用户画像"一起设计）
-- [ ] `add_note` 查重不是原子的：加 `UNIQUE` + `ON CONFLICT`。
-- [ ] `MemoryStore` 每次操作都建表：只建一次。
+- [x] `add_note` 查重不是原子的：加 `UNIQUE` + `ON CONFLICT`。
+- [x] `MemoryStore` 每次操作都建表：只建一次。
 
 ### CI（`.github/workflows/ios-ipa.yml`）
 
-- [ ] `frontend.xcodeproj` 路径写死：用 glob + `test -f`。
-- [ ] perl 往 pbxproj 每个 `PRODUCT_BUNDLE_IDENTIFIER` 前插设置，可能与已有键重复：改成幂等做法。
-- [ ] `tee ... || true` 吞掉构建失败：失败时上传 `build.log`。
-- [ ] `find` 取 `.app` 顺序不确定：锁定 `*.xcarchive/Products/Applications/*.app`。
-- [ ] 加 `timeout-minutes` 和 `concurrency`。
-- [ ] `permissions: contents: write` 缩到只在 tag 发布时用。
+已合并（a6f52e8），等验证运行 46670805409 通过后改为 `[x]`；`tee || true` 一项有保留：退出码非 0 但已生成 xcarchive 时只警告，看过 build.log 再决定是否严格失败；release 拆成独立 job，需打 tag 才能验证。
+
+- [~] `frontend.xcodeproj` 路径写死：用 glob + `test -f`。
+- [~] perl 往 pbxproj 每个 `PRODUCT_BUNDLE_IDENTIFIER` 前插设置，可能与已有键重复：改成幂等做法。
+- [~] `tee ... || true` 吞掉构建失败：失败时上传 `build.log`。
+- [~] `find` 取 `.app` 顺序不确定：锁定 `*.xcarchive/Products/Applications/*.app`。
+- [~] 加 `timeout-minutes` 和 `concurrency`。
+- [~] `permissions: contents: write` 缩到只在 tag 发布时用。
 
 ### 小项
 
@@ -94,10 +98,10 @@ Perplexity 的问题：
 
 ### 其他已知但未做
 
-- [ ] 后端路由 `async def` 里同步调用 SQLite，应放线程池。
+- [x] 后端路由 `async def` 里同步调用 SQLite，应放线程池。
 - [ ] `AnswerText` 同时收 anchors 和 sessions；子会话 `title` 常量无人读；`useSelectionQuote` 的 pointerup/keyup 可能与 selectionchange 重复。
 - [ ] `saveChild` 后 `refreshChildren(session.id)` 用闭包里的旧 id（切会话竞态，窄）。
-- [ ] 真机 iPad / iPhone 验证（黑边、触控笔工具栏、原生选中菜单）仍未做。
+- [ ] 真机 iPad / iPhone 验证（含 Apple Pencil 压感的手感）（黑边、触控笔工具栏、原生选中菜单）仍未做。
 
 ## 四、工作约定
 

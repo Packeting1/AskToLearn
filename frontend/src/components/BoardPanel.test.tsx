@@ -113,6 +113,13 @@ describe("BoardPanel 的旁观提示条", () => {
     expect(host.textContent).not.toContain("AI 觉得");
   });
 
+  it("自动看了一眼、没发现问题时也给一句轻提示", async () => {
+    glanceMock.mockResolvedValueOnce(null);
+    render();
+    await wait(QUIET_MS);
+    expect(host.textContent).toContain("没发现明显问题");
+  });
+
   it("「忽略」收起；不理它 60 秒后自动淡出", async () => {
     render();
     await wait(QUIET_MS);

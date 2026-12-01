@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type PendingSelection, useSelectionQuote } from "./useSelectionQuote";
 
+const touchMode = vi.hoisted(() => ({ value: false }));
+vi.mock("../lib/platform", () => ({ isTouchDevice: () => touchMode.value }));
+
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const latest = {} as { pending?: PendingSelection; dismiss: () => void };
@@ -48,6 +51,7 @@ async function changeSelection() {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  touchMode.value = false;
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -110,5 +114,33 @@ describe("useSelectionQuote", () => {
 
     expect(latest.pending).toBeUndefined();
     expect(window.getSelection()?.rangeCount).toBe(0);
+  });
+
+  it("触屏上松手后清掉原生选区（iOS 菜单跟着消失），操作条仍可用", async () => {
+    touchMode.value = true;
+    select("inside");
+    await changeSelection();
+    expect(latest.pending?.quote).toBeTruthy();
+
+    await act(async () => {
+      document.dispatchEvent(new Event("touchend"));
+    });
+    expect(window.getSelection()?.rangeCount).toBe(0);
+    expect(latest.pending?.quote).toBe("泰勒公式把函数展开成多项式");
+
+    // 清掉选区本身也会触发 selectionchange：保护期内不能把操作条收掉。
+    await act(async () => {
+      document.dispatchEvent(new Event("selectionchange"));
+      await vi.advanceTimersByTimeAsync(150);
+    });
+    expect(latest.pending).toBeTruthy();
+
+    // 过了保护期，下一次选区变化（点了别处）正常收起。
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400);
+      document.dispatchEvent(new Event("selectionchange"));
+      await vi.advanceTimersByTimeAsync(150);
+    });
+    expect(latest.pending).toBeUndefined();
   });
 });

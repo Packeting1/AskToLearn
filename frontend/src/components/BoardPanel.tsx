@@ -247,6 +247,24 @@ export const BoardPanel = memo(function BoardPanel({
     };
   }, []);
 
+  // CSS 的 user-select 已经挡住大部分选中，但触控笔长按在 iOS 上仍可能开启选择 /
+  // 查询菜单；再在面板上拦一次。输入框要留着，不然没法选字和粘贴。
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    const stop = (event: Event) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea")) return;
+      event.preventDefault();
+    };
+    panel.addEventListener("selectstart", stop);
+    panel.addEventListener("contextmenu", stop);
+    return () => {
+      panel.removeEventListener("selectstart", stop);
+      panel.removeEventListener("contextmenu", stop);
+    };
+  }, []);
+
   // 滚轮 / 触控板；用原生监听才拿得到 passive: false，才能拦住页面滚动。
   useEffect(() => {
     const panel = panelRef.current;
@@ -466,6 +484,7 @@ export const BoardPanel = memo(function BoardPanel({
       return boardGlance(`data:${image.type};base64,${data}`, getQuestion()?.slice(0, 300));
     },
     onNote: setNote,
+    onEmpty: () => setLookResult("clear"),
   });
 
   async function askNote() {

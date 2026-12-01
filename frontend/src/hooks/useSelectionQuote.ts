@@ -53,21 +53,40 @@ export function useSelectionQuote(containerRef: RefObject<HTMLElement | null>) {
 
   useEffect(() => {
     let timer: number | undefined;
+    /** 刚主动清掉原生选区，短时间内不要再读一次把操作条收掉。 */
+    let ignoreUntil = 0;
 
     const update = () => setPending(readSelection(containerRef.current));
 
     const schedule = () => {
+      if (Date.now() < ignoreUntil) return;
       if (timer !== undefined) window.clearTimeout(timer);
       timer = window.setTimeout(update, 120);
+    };
+
+    /**
+     * 触屏上 iOS 会在选区旁弹自带菜单（拷贝 / 查询 / 翻译 / 朗读），和我们停靠的操作条重复。
+     * 松手时先把选中的文字记下来，再清掉原生选区，系统菜单跟着消失；操作条继续用记下的文字。
+     * 必须等 touchend 再清，拖动选择的过程中清掉的话，手柄会消失、选不全。
+     */
+    const finishTouchSelection = () => {
+      if (!isTouchDevice()) return;
+      const next = readSelection(containerRef.current);
+      if (!next) return;
+      setPending(next);
+      ignoreUntil = Date.now() + 400;
+      window.getSelection()?.removeAllRanges();
     };
 
     // 选区变了一定会有 selectionchange（鼠标、键盘、触摸都一样），不用再听 pointerup / keyup；
     // 滚动不改选区，但操作条的位置要跟着挪。
     document.addEventListener("selectionchange", schedule);
+    document.addEventListener("touchend", finishTouchSelection);
     window.addEventListener("scroll", schedule, true);
     return () => {
       if (timer !== undefined) window.clearTimeout(timer);
       document.removeEventListener("selectionchange", schedule);
+      document.removeEventListener("touchend", finishTouchSelection);
       window.removeEventListener("scroll", schedule, true);
     };
   }, [containerRef]);

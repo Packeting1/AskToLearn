@@ -16,6 +16,8 @@ class Capabilities(BaseModel):
     vision: bool
     stt: bool
     tts: bool
+    # 能不能在输入框里调整这一次提问的思考强度，只有 deepseek 方言支持。
+    thinking: bool
 
 
 @router.get("/capabilities")
@@ -24,4 +26,5 @@ async def capabilities(services: Annotated[Services, Depends(get_services)]) -> 
         vision=services.settings.llm_vision,
         stt=services.stt is not None,
         tts=services.tts is not None,
+        thinking=services.settings.llm_provider == "deepseek",
     )

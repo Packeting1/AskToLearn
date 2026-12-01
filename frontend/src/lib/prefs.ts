@@ -2,6 +2,20 @@ export type ThemeMode = "system" | "light" | "dark";
 export type FontSize = "small" | "medium" | "large";
 /** `enter`：Enter 发送、Shift+Enter 换行；`ctrl`：Ctrl/Cmd+Enter 发送、Enter 换行。 */
 export type SendShortcut = "enter" | "ctrl";
+/** 一次提问想要多深的思考；`default` 表示用后端配置的默认值。 */
+export type ThinkingLevel = "default" | "off" | "low" | "high" | "max";
+
+export const THINKING_OPTIONS: { value: ThinkingLevel; label: string }[] = [
+  { value: "default", label: "默认" },
+  { value: "off", label: "关闭" },
+  { value: "low", label: "低" },
+  { value: "high", label: "高" },
+  { value: "max", label: "最高" },
+];
+
+export function thinkingLabel(level: ThinkingLevel): string {
+  return THINKING_OPTIONS.find((option) => option.value === level)?.label ?? "默认";
+}
 
 export interface Preferences {
   /** 回答边生成边自动朗读（需要后端启用了朗读）。 */
@@ -13,6 +27,8 @@ export interface Preferences {
   speechRate: number;
   /** 显示模型的思考过程。 */
   showThinking: boolean;
+  /** 提问时想要的思考强度，随每条消息发给后端。 */
+  thinking: ThinkingLevel;
 }
 
 export const SPEECH_RATE_MIN = 0.5;
@@ -25,12 +41,17 @@ export const DEFAULT_PREFERENCES: Preferences = {
   sendShortcut: "enter",
   speechRate: 1,
   showThinking: true,
+  thinking: "default",
 };
 
 const STORAGE_KEY = "asktolearn.preferences";
 
 type ReadableStorage = Pick<Storage, "getItem">;
 type WritableStorage = Pick<Storage, "setItem">;
+
+function asThinkingLevel(value: unknown): ThinkingLevel {
+  return THINKING_OPTIONS.find((option) => option.value === value)?.value ?? "default";
+}
 
 function clampRate(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_PREFERENCES.speechRate;
@@ -57,6 +78,7 @@ export function loadPreferences(storage: ReadableStorage): Preferences {
           ? clampRate(value.speechRate)
           : DEFAULT_PREFERENCES.speechRate,
       showThinking: value.showThinking !== false,
+      thinking: asThinkingLevel(value.thinking),
     };
   } catch {
     return DEFAULT_PREFERENCES;
@@ -71,6 +93,7 @@ export function savePreferences(storage: WritableStorage, preferences: Preferenc
     sendShortcut: preferences.sendShortcut,
     speechRate: clampRate(preferences.speechRate),
     showThinking: preferences.showThinking !== false,
+    thinking: asThinkingLevel(preferences.thinking),
   };
   try {
     storage.setItem(STORAGE_KEY, JSON.stringify(normalized));

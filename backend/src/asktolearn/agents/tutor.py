@@ -8,7 +8,7 @@ from pydantic_ai.providers.deepseek import DeepSeekProvider
 from pydantic_ai.providers.openai import OpenAIProvider
 
 from asktolearn.agents.web import WEB_INSTRUCTIONS, build_capabilities
-from asktolearn.config import OFFLINE_MODEL, Settings
+from asktolearn.config import OFFLINE_MODEL, Settings, ThinkingLevel
 
 INSTRUCTIONS = """\
 你是一位耐心的学习辅导老师，学生主要在备考研究生入学考试。
@@ -38,16 +38,22 @@ def build_model(settings: Settings) -> Model | str:
     return settings.llm_model
 
 
-def build_model_settings(settings: Settings, session_id: str | None = None) -> ModelSettings | None:
+def build_model_settings(
+    settings: Settings,
+    session_id: str | None = None,
+    thinking: ThinkingLevel | None = None,
+) -> ModelSettings | None:
     """`session_id` 是对话 id，只在配置了 llm_session_header 时作为请求头发出。
 
+    `thinking` 是前端为某一次提问选的思考强度，不传就用配置里的默认值。
     运行时传入的 model_settings 会整体替换 Agent 上的同名项，所以请求头在这里一次算全。
     """
+    level = thinking if thinking is not None else settings.llm_thinking
     model_settings = ModelSettings()
-    if settings.llm_thinking == "off":
+    if level == "off":
         model_settings["thinking"] = False
-    elif settings.llm_thinking is not None:
-        model_settings["thinking"] = settings.llm_thinking
+    elif level is not None:
+        model_settings["thinking"] = level
 
     headers: dict[str, str] = {}
     if settings.llm_user_agent:

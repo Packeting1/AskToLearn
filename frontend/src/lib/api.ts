@@ -5,9 +5,11 @@ export interface Capabilities {
   vision: boolean;
   stt: boolean;
   tts: boolean;
+  /** 能不能按每条消息选思考强度（只有 deepseek 方言支持）。 */
+  thinking: boolean;
 }
 
-export const NO_CAPABILITIES: Capabilities = { vision: false, stt: false, tts: false };
+export const NO_CAPABILITIES: Capabilities = { vision: false, stt: false, tts: false, thinking: false };
 
 const backendRequest = backendFetch(getConfig);
 
@@ -35,7 +37,12 @@ export async function fetchCapabilities(
     const response = await request("/capabilities", { signal });
     if (!response.ok) return NO_CAPABILITIES;
     const body = (await response.json()) as Partial<Capabilities>;
-    return { vision: body.vision === true, stt: body.stt === true, tts: body.tts === true };
+    return {
+      vision: body.vision === true,
+      stt: body.stt === true,
+      tts: body.tts === true,
+      thinking: body.thinking === true,
+    };
   } catch {
     return NO_CAPABILITIES;
   }

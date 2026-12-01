@@ -78,7 +78,12 @@ def test_config_view_never_contains_secrets() -> None:
 
 def test_save_takes_effect_immediately_and_persists_across_restarts() -> None:
     client = _client()
-    assert client.get("/capabilities").json() == {"vision": True, "stt": False, "tts": False}
+    assert client.get("/capabilities").json() == {
+        "vision": True,
+        "stt": False,
+        "tts": False,
+        "thinking": False,
+    }
 
     response = client.put(
         "/admin/api/config",
@@ -98,7 +103,12 @@ def test_save_takes_effect_immediately_and_persists_across_restarts() -> None:
 
     assert response.status_code == 200
     assert response.json()["secrets_set"]["tts_api_key"] is True
-    assert client.get("/capabilities").json() == {"vision": False, "stt": True, "tts": True}
+    assert client.get("/capabilities").json() == {
+        "vision": False,
+        "stt": True,
+        "tts": True,
+        "thinking": False,
+    }
 
     saved = json.loads(_config_file().read_text(encoding="utf-8"))
     assert saved["tts_model"] == "mlx-community/fish-audio-drama-3-4bit"
@@ -106,7 +116,12 @@ def test_save_takes_effect_immediately_and_persists_across_restarts() -> None:
     assert saved["tts_ref_text"] == "你好呀"
 
     restarted = _client()
-    assert restarted.get("/capabilities").json() == {"vision": False, "stt": True, "tts": True}
+    assert restarted.get("/capabilities").json() == {
+        "vision": False,
+        "stt": True,
+        "tts": True,
+        "thinking": False,
+    }
     assert (
         restarted.get("/admin/api/config").json()["values"]["tts_ref_audio"]
         == "/Users/me/voice.wav"

@@ -74,6 +74,28 @@ def test_thinking_requires_the_deepseek_dialect() -> None:
         Settings(llm_thinking="high")
 
 
+def test_a_request_can_override_the_configured_effort() -> None:
+    settings = Settings(llm_provider="deepseek", llm_model=OFFLINE_MODEL, llm_thinking="high")
+
+    assert build_model_settings(settings, thinking="max") == {"thinking": "max"}
+    assert build_model_settings(settings, thinking="off") == {"thinking": False}
+    # 不传就沿用配置里的默认值。
+    assert build_model_settings(settings) == {"thinking": "high"}
+
+    unset = Settings(llm_provider="deepseek", llm_model=OFFLINE_MODEL)
+    assert build_model_settings(unset, thinking="low") == {"thinking": "low"}
+    assert build_model_settings(unset) is None
+
+
+def _chat_body(text: str, **extra: object) -> dict[str, object]:
+    return {
+        "id": "chat-1",
+        "trigger": "submit-message",
+        "messages": [{"id": "m1", "role": "user", "parts": [{"type": "text", "text": text}]}],
+        **extra,
+    }
+
+
 def _sse(*deltas: dict[str, object]) -> bytes:
     def chunk(delta: dict[str, object], finish: str | None = None) -> str:
         payload = {
@@ -142,6 +164,88 @@ def test_reasoning_is_streamed_and_the_effort_reaches_the_model(
     answer = "".join(e["delta"] for e in events if e["type"] == "text-delta")
     assert answer == "答案是 42。"
     assert requests[0]["reasoning_effort"] == "high"
+
+
+def _gateway_chat_bodies(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings, body: dict[str, object]
+) -> list[dict[str, Any]]:
+    """发一条消息给假网关，返回网关收到的请求体。"""
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        bodies.append(json.loads(request.content))
+        sse = _sse({"role": "assistant", "content": "好"})
+        return httpx2.Response(200, content=sse, headers={"content-type": "text/event-stream"})
+
+    provider = DeepSeekProvider(
+        base_url=BASE_URL,
+        api_key="k",
+        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
+    )
+    model = OpenAIChatModel("deepseek-v4.1-flash", provider=provider)
+
+    def build_mock_model(_: Settings) -> OpenAIChatModel:
+        return model
+
+    monkeypatch.setattr("asktolearn.agents.tutor.build_model", build_mock_model)
+    monkeypatch.setattr(models, "ALLOW_MODEL_REQUESTS", True)
+
+    response = TestClient(create_app(settings)).post("/chat", json=body)
+    assert response.status_code == 200
+    return bodies
+
+
+@pytest.mark.parametrize(("chosen", "expected"), [("low", "low"), ("max", "max")])
+def test_the_request_picks_the_effort(
+    monkeypatch: pytest.MonkeyPatch, chosen: str, expected: str
+) -> None:
+    settings = Settings(
+        llm_provider="deepseek", llm_model="deepseek-v4.1-flash", llm_thinking="high"
+    )
+
+    (sent,) = _gateway_chat_bodies(
+        monkeypatch, settings, _chat_body("6 乘 7 等于几？", thinking=chosen)
+    )
+
+    assert sent["reasoning_effort"] == expected
+
+
+def test_a_request_without_a_choice_keeps_the_configured_effort(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = Settings(
+        llm_provider="deepseek", llm_model="deepseek-v4.1-flash", llm_thinking="low"
+    )
+
+    (sent,) = _gateway_chat_bodies(monkeypatch, settings, _chat_body("你好"))
+
+    assert sent["reasoning_effort"] == "low"
+
+
+def test_an_unknown_effort_is_rejected() -> None:
+    response = TestClient(create_app(Settings(llm_model=OFFLINE_MODEL))).post(
+        "/chat", json=_chat_body("你好", thinking="extreme")
+    )
+
+    assert response.status_code == 422
+    assert "思考强度" in response.json()["detail"]
+
+
+def test_an_effort_cannot_be_chosen_on_a_model_without_the_deepseek_dialect() -> None:
+    response = TestClient(create_app(Settings(llm_model=OFFLINE_MODEL))).post(
+        "/chat", json=_chat_body("你好", thinking="high")
+    )
+
+    assert response.status_code == 400
+    assert "不能调整思考强度" in response.json()["detail"]
+
+
+def test_capabilities_say_whether_the_effort_can_be_chosen() -> None:
+    direct = TestClient(create_app(Settings(llm_model=OFFLINE_MODEL)))
+    assert direct.get("/capabilities").json()["thinking"] is False
+
+    deepseek = TestClient(create_app(Settings(llm_provider="deepseek", llm_model=OFFLINE_MODEL)))
+    assert deepseek.get("/capabilities").json()["thinking"] is True
 
 
 def _gateway_chat_requests(

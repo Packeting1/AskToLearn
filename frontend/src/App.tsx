@@ -172,6 +172,8 @@ function Workspace({
           speechRate={preferences.speechRate}
           sendShortcut={preferences.sendShortcut}
           showThinking={preferences.showThinking}
+          thinking={preferences.thinking}
+          onThinking={(level) => onPreferences(updatePreferences({ ...preferences, thinking: level }))}
           onPersist={persist}
         />
       </main>

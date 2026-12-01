@@ -6,6 +6,7 @@ import {
   PlusOutlined,
   ReadOutlined,
   SettingOutlined,
+  SolutionOutlined,
 } from "@ant-design/icons";
 import { Conversations, type ConversationItemType } from "@ant-design/x";
 import { App as AntApp, Badge, Button, Empty, Input, Spin } from "antd";
@@ -28,6 +29,8 @@ interface ConversationPanelProps {
   learning?: { dueCount: number; onOpen: () => void };
   /** 同一个开关下的"笔记本"（收藏的摘录）。 */
   onOpenNotebook?: () => void;
+  /** 导入了题库才有"真题"。 */
+  onOpenBank?: () => void;
   /** 侧栏最上面的个人资料行。 */
   profile?: { initial: string; title: string; subtitle: string; onOpen: () => void };
 }
@@ -45,6 +48,7 @@ export function ConversationPanel({
   onLoadMore,
   learning,
   onOpenNotebook,
+  onOpenBank,
   profile,
 }: ConversationPanelProps) {
   const { modal } = AntApp.useApp();
@@ -173,6 +177,11 @@ export function ConversationPanel({
         {onOpenNotebook && (
           <Button type="text" block icon={<BookOutlined />} onClick={onOpenNotebook}>
             笔记本
+          </Button>
+        )}
+        {onOpenBank && (
+          <Button type="text" block icon={<SolutionOutlined />} onClick={onOpenBank}>
+            真题
           </Button>
         )}
         <Button type="text" block icon={<SettingOutlined />} onClick={onOpenSettings}>

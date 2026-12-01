@@ -1,7 +1,8 @@
-"""Agent 的类型，以及前端随每次请求带来的环境信息（画板、正在读的文件、本地时间）。"""
+"""Agent 的类型，以及前端随每次请求带来的环境信息（画板、正在读的文件、本地时间、讲解细度）。"""
 
 import logging
 from datetime import UTC, datetime
+from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, Field, ValidationError
 from pydantic_ai import Agent, DeferredToolRequests
@@ -25,6 +26,17 @@ class ClientContext(BaseModel):
     board: BoardState | None = None
     file: FileState | None = None
     local_time: AwareDatetime | None = None
+    # 缺省是标准细度，即提示词里的默认风格。
+    detail: Literal["brief", "deep"] | None = None
+
+
+DETAIL_LINES = {
+    "brief": "本轮学生要速览：只给结论和一句关键依据，不超过 150 字，不展开步骤、不举例。",
+    "deep": (
+        "本轮学生要详解：每一步写依据，术语配大白话，先例子后抽象，"
+        "可以写长一些，但仍不寒暄、不复述。"
+    ),
+}
 
 
 # 每次请求的 deps 就是这份环境信息；请求没带（或带坏了）就是 None。
@@ -63,4 +75,6 @@ def describe_context(context: ClientContext | None) -> str | None:
         lines.append(f"学生正在读文件《{' '.join(context.file.name.split())}》{page}。")
     if context.local_time is not None:
         lines.append(f"学生本地时间：{context.local_time:%Y-%m-%d %H:%M}。")
+    if context.detail is not None:
+        lines.append(DETAIL_LINES[context.detail])
     return "\n".join(lines) or None

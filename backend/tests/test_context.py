@@ -11,7 +11,12 @@ from fastapi.testclient import TestClient
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from asktolearn.agents.context import ClientContext, describe_context, parse_client_context
+from asktolearn.agents.context import (
+    DETAIL_LINES,
+    ClientContext,
+    describe_context,
+    parse_client_context,
+)
 from asktolearn.app import create_app
 from asktolearn.config import Settings
 
@@ -146,4 +151,24 @@ def test_a_bad_context_does_not_fail_the_chat(
     assert status == 200
     assert seen
     assert "学生开着画板" not in seen[0]
+    assert "client_context" in caplog.text
+
+
+@pytest.mark.parametrize("detail", ["brief", "deep"])
+def test_detail_adds_one_line(detail: str) -> None:
+    context = ClientContext.model_validate({"detail": detail})
+
+    assert describe_context(context) == DETAIL_LINES[detail]
+
+
+def test_standard_detail_adds_nothing() -> None:
+    assert describe_context(ClientContext.model_validate({"detail": None})) is None
+
+
+def test_an_unknown_detail_drops_the_whole_context(caplog: pytest.LogCaptureFixture) -> None:
+    value = {"detail": "essay", "file": {"name": "a.pdf"}}
+
+    with caplog.at_level(logging.WARNING):
+        assert parse_client_context(value) is None
+
     assert "client_context" in caplog.text

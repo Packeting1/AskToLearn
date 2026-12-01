@@ -71,6 +71,14 @@ VISUAL = (
 """
 )
 
+MINDMAP = """\
+思维导图（show_mindmap）：
+- 学生要梳理一章、整理知识框架、画思维导图，或一整章讲完要收束时才用；一次回答最多一个。
+- outline 每行一个节点，每级缩进 2 个空格，第一行是唯一的根；3–60 个节点，最深 4 级。
+  节点写短语不写句子，每个不超过 30 字。
+- 用完之后一句话点出主线，不要把导图的内容再复述一遍。
+"""
+
 BOARD = """\
 看画板（view_board）：
 - 学生在做题、你出了需要写过程的题、或学生说"做完了、看看我写的、我这样对吗"时，
@@ -123,9 +131,9 @@ MEMORY_PROFILE = """\
 
 
 def build_instructions(*, web: bool, vision: bool, memory: bool, learning: bool) -> str:
-    """按能力开关拼装。出题、询问、可视化三个工具总是有；看画板要模型能看图；
+    """按能力开关拼装。出题、询问、可视化、思维导图四个工具总是有；看画板要模型能看图；
     记忆工具要开了记忆，画像相关的（profile_key、set_profile）还要开了学习存储。"""
-    sections = [CORE + (WEB_INSTRUCTIONS if web else ""), EXPLAIN, QUIZ, VISUAL]
+    sections = [CORE + (WEB_INSTRUCTIONS if web else ""), EXPLAIN, QUIZ, VISUAL, MINDMAP]
     if vision:
         sections.append(BOARD)
     sections.append(STUDENT + (PROFILE if learning else ""))

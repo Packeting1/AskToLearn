@@ -8,7 +8,7 @@
 import logging
 import sqlite3
 from datetime import timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_validator
 from pydantic_ai import CallDeferred, ModelRetry, RunContext
@@ -21,6 +21,11 @@ from pydantic_ai.messages import (
 )
 
 from asktolearn.agents.context import TutorAgent, TutorDeps
+from asktolearn.bank.models import BankSubject
+from asktolearn.bank.store import BankMissing, BankStore
+from asktolearn.bank.text import NO_BANK, search_text, stats_text
+from asktolearn.services import bank_exercises
+from asktolearn.services.bank_exercises import ASK_BANK_QUESTION, BankQuestionInput, check_askable
 from asktolearn.services.exercises import (
     ASK_QUESTION,
     ASK_STUDENT,
@@ -39,6 +44,7 @@ logger = logging.getLogger(__name__)
 
 # 学生不该被一个劲儿地盘问：一次对话里最多两次。
 MAX_STUDENT_QUESTIONS = 2
+MAX_SEARCH = 10
 MAX_VISUAL_BYTES = 20 * 1024
 
 ASK_QUESTION_DESCRIPTION = """\
@@ -63,6 +69,18 @@ REMEMBER_DESCRIPTION = """\
 适合存：常错的知识点、目标院校和专业、在考的科目、答题或讲解上的偏好。
 不要存：这一题的具体步骤、临时条件、学生的私人信息。一条只写一句简短的事实。
 replaces 填旧记忆的编号时，是把那一条改成新内容。"""
+
+EXAM_STATS_DESCRIPTION = """\
+查历年真题的题量、分值、题型、考点分布和选择题的答案字母分布。
+学生问考什么、各题型多少分、哪个考点常考、答案分布怎样时先调它：数字只能来自这里，不要凭印象说。"""
+
+SEARCH_QUESTIONS_DESCRIPTION = """\
+按科目、年份、题型、考点或关键词取历年真题全文（含参考答案和解析），用来挑题或讲题。
+出真题先在这里找到合适的题，再用 ask_bank_question 交给学生作答。年份题号记下来，回答里标明来源。"""
+
+ASK_BANK_QUESTION_DESCRIPTION = """\
+把一道题库里的真题出给学生作答。只支持有参考答案的选择题，多选也支持。
+调用后立刻停下，不写答案和解析：前端会按 question_id 展示题目，作答结果下一轮作为工具结果回来。"""
 
 SET_PROFILE_DESCRIPTION = (
     "在学生确认了某一项情况后，写进学生画像（会覆盖原来的值）。key 只能是："
@@ -220,6 +238,50 @@ class PlanEntry(BaseModel):
     text: Text
 
 
+def _register_bank_tools(agent: TutorAgent, bank: BankStore) -> None:
+    """真题工具只在配置了题库时注册；库还没导入时由工具自己说一句，不让提问失败。"""
+
+    @agent.tool_plain(name="exam_stats", description=EXAM_STATS_DESCRIPTION)
+    def exam_stats(
+        subject: BankSubject,
+        by: Literal["year", "kind", "tag", "answer"] = "year",
+        topic: Annotated[str | None, Field(description="考点名，如「极限」「阅读理解」")] = None,
+        since: Annotated[int | None, Field(description="起始年份（含）")] = None,
+        until: Annotated[int | None, Field(description="结束年份（含）")] = None,
+    ) -> str:
+        try:
+            stats = bank.stats(subject=subject, by=by, topic=topic, since=since, until=until)
+        except (BankMissing, sqlite3.Error):
+            logger.warning("读取题库统计失败", exc_info=True)
+            return NO_BANK
+        return stats_text(stats, subject=subject, by=by, topic=topic, since=since, until=until)
+
+    @agent.tool_plain(name="search_questions", description=SEARCH_QUESTIONS_DESCRIPTION)
+    def search_questions(
+        subject: BankSubject | None = None,
+        year: Annotated[int | None, Field(description="年份，如 2019")] = None,
+        kind: Annotated[str | None, Field(description="题型，如 single、multiple、choice")] = None,
+        topic: Annotated[str | None, Field(description="考点名")] = None,
+        query: Annotated[str | None, Field(description="题干里的关键词")] = None,
+        limit: Annotated[int, Field(ge=1, le=MAX_SEARCH)] = 5,
+    ) -> str:
+        try:
+            found, total = bank.find(
+                subject=subject, year=year, kind=kind, topic=topic, query=query, limit=limit
+            )
+        except (BankMissing, sqlite3.Error):
+            logger.warning("搜索题库失败", exc_info=True)
+            return NO_BANK
+        return search_text(found, total)
+
+    @agent.tool_plain(name=ASK_BANK_QUESTION, description=ASK_BANK_QUESTION_DESCRIPTION, retries=2)
+    def ask_bank_question(item: BankQuestionInput) -> str:
+        reason = check_askable(bank_exercises.lookup(bank, item.question_id))
+        if reason is not None:
+            raise ModelRetry(reason)
+        raise CallDeferred
+
+
 def _register_plan_tool(agent: TutorAgent, plan: PlanStore) -> None:
     @agent.tool(name="set_plan", description=SET_PLAN_DESCRIPTION)
     def set_plan(
@@ -251,8 +313,10 @@ def register_tools(
     memory: MemoryStore | None,
     learning: LearningStore | None,
     plan: PlanStore | None = None,
+    bank: BankStore | None = None,
 ) -> None:
-    """出题、询问、展示图形和导图总是有；看画板要模型能看图；记忆和画像的工具要开了记忆。"""
+    """出题、询问、展示图形和导图总是有；看画板要模型能看图；记忆和画像的工具要开了记忆；
+    真题工具要配了题库。"""
 
     @agent.tool_plain(name=SHOW_VISUAL, description=SHOW_VISUAL_DESCRIPTION, retries=2)
     def show_visual(visual: VisualInput) -> str:
@@ -269,3 +333,5 @@ def register_tools(
         _register_profile_tool(agent, learning)
     if plan is not None:
         _register_plan_tool(agent, plan)
+    if bank is not None:
+        _register_bank_tools(agent, bank)

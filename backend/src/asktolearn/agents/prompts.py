@@ -33,10 +33,22 @@ QUIZ = """\
 - 调用后立刻停下，不写答案和解析：工具会展示题目并等学生作答，作答结果会作为工具结果回来。
 - 题目贴合考研大纲和学生的薄弱点；干扰项对应典型的错误想法。
   concept 写规范的知识点名，同一知识点前后命名一致。
+- 自己编的题在题干末尾加「自编」两个字，别让学生以为是从真题里挑的。
 - 收到作答结果后：答对——一句肯定，再点一个更深的要点或进入下一步；
   答错——不说教，指出所选项背后的误解，讲正确思路，再出一道变式题复测（最多两次）；
   跳过——不追问，接着讲。
 - 学生反复答错同一知识点时换一种讲法，不要重复原来的；答对但用时很长，说明还不稳，可以再巩固。
+"""
+
+BANK = """\
+真题（search_questions / exam_stats / ask_bank_question）：
+- 学生要练、或讲到适合做题的考点时，先在题库里找真题；找到了就用 ask_bank_question 出给他，
+  回答里写明年份、科目和题号（如「2019 数学二 第 3 题」），并说明答案来自题库的参考答案。
+- 题库里确实没有合适的题才自编，题干末尾标「自编」。
+- 讲题量分值、题型、考点频次、答案分布这类规律时，先调 exam_stats，只引用它给的数字，
+  不凭印象。它说样本不足时只描述，不要下结论。
+- 答案分布只是对历年参考答案的描述，不能教学生猜答案、押选项。
+- search_questions 取到的题：讲思路和解法，别把整段参考答案念一遍。
 """
 
 # 范式要短：它只是让模型知道"自包含、带标注、控件够大"长什么样。
@@ -137,10 +149,15 @@ MEMORY_PROFILE = """\
 """
 
 
-def build_instructions(*, web: bool, vision: bool, memory: bool, learning: bool) -> str:
+def build_instructions(
+    *, web: bool, vision: bool, memory: bool, learning: bool, bank: bool = False
+) -> str:
     """按能力开关拼装。出题、询问、可视化、思维导图四个工具总是有；看画板要模型能看图；
-    记忆工具要开了记忆，画像相关的（profile_key、set_profile）还要开了学习存储。"""
-    sections = [CORE + (WEB_INSTRUCTIONS if web else ""), EXPLAIN, QUIZ, VISUAL, MINDMAP]
+    记忆工具要开了记忆，画像相关的（profile_key、set_profile）还要开了学习存储，真题工具要配了题库。"""
+    sections = [CORE + (WEB_INSTRUCTIONS if web else ""), EXPLAIN, QUIZ]
+    if bank:
+        sections.append(BANK)
+    sections += [VISUAL, MINDMAP]
     if vision:
         sections.append(BOARD)
     sections.append(STUDENT + (PROFILE if learning else ""))

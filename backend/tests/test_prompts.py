@@ -25,6 +25,7 @@ def test_the_basic_sections_are_always_there() -> None:
     assert all(section in text for section in ALWAYS)
     for absent in (
         prompts.BOARD,
+        prompts.BANK,
         prompts.PLAN,
         prompts.PROFILE,
         prompts.MEMORY,
@@ -47,6 +48,15 @@ def test_the_board_section_needs_vision() -> None:
 def test_the_web_section_needs_web() -> None:
     assert prompts.WEB_INSTRUCTIONS in _build(web=True)
     assert prompts.WEB_INSTRUCTIONS not in _build()
+
+
+def test_the_bank_section_needs_a_bank_and_self_made_questions_are_marked() -> None:
+    assert prompts.BANK in _build(bank=True)
+    assert prompts.BANK not in _build(memory=True, learning=True)
+    # 真题和自编题要分得开：自编题在题干末尾标出来。
+    assert "「自编」" in prompts.QUIZ
+    for tool in ("search_questions", "exam_stats", "ask_bank_question"):
+        assert tool in prompts.BANK
 
 
 def test_the_plan_section_needs_the_learning_store() -> None:

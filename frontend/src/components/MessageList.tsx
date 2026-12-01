@@ -9,7 +9,7 @@ import {
 import { Bubble, Sources, ThoughtChain, Welcome } from "@ant-design/x";
 import { Button, Image, Tooltip } from "antd";
 import type { ChatStatus, UIMessage } from "ai";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import type { Capabilities } from "../lib/api";
@@ -42,6 +42,8 @@ interface MessageListProps {
   restoredToolIds?: ReadonlySet<string>;
   /** 空会话时显示欢迎语；子会话里换成一句提示。 */
   showWelcome?: boolean;
+  /** 挂载后滚到这条回答并短暂高亮；找不到就不动。 */
+  scrollToMessageId?: string;
   /** 空会话时欢迎语下面的起手按钮。 */
   starters?: Starter[];
   onStart?: (text: string) => void;
@@ -273,10 +275,27 @@ export function MessageList({
   onToolOutput,
   restoredToolIds = NO_TOOLS,
   showWelcome = true,
+  scrollToMessageId,
   starters = [],
   onStart = () => {},
   endRef,
 }: MessageListProps) {
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!scrollToMessageId) return;
+    const target = [...(listRef.current?.querySelectorAll<HTMLElement>(".answer[data-message-id]") ?? [])].find(
+      (element) => element.dataset.messageId === scrollToMessageId,
+    );
+    if (!target) return;
+    target.scrollIntoView({ block: "center" });
+    target.classList.add("answer-flash");
+    const timer = window.setTimeout(() => target.classList.remove("answer-flash"), 1600);
+    return () => {
+      window.clearTimeout(timer);
+      target.classList.remove("answer-flash");
+    };
+  }, [scrollToMessageId]);
+
   const last = messages[messages.length - 1];
   const busy = status === "submitted" || status === "streaming";
   // 模型先"思考"再回答。思考内容开着显示时，它自己就是进度提示；
@@ -293,7 +312,7 @@ export function MessageList({
   }
 
   return (
-    <div className="message-list">
+    <div className="message-list" ref={listRef}>
       {messages.map((message) => {
         if (message.role === "user") {
           return (

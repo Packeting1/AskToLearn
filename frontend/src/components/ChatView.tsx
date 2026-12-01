@@ -36,6 +36,8 @@ interface ChatViewProps {
   contextCount?: number;
   /** 新开的子会话预填的引用。 */
   initialQuote?: string;
+  /** 打开后滚到这条消息并短暂高亮（从笔记本跳回来源）。 */
+  scrollToMessageId?: string;
   capabilities: Capabilities;
   autoRead: boolean;
   speechRate: number;
@@ -49,6 +51,8 @@ interface ChatViewProps {
   onOpenChild?: (id: string) => void;
   /** 选中回答里的文字，新开一个子会话。 */
   onQuoteChild?: (quote: string, messageId: string) => void;
+  /** 收藏选中的文字（有的话带上所属消息的 id）；后端不支持笔记本时不传。 */
+  onBookmark?: (text: string, messageId?: string) => void;
   /** 空会话时是否显示欢迎语；子会话里不显示。 */
   showWelcome?: boolean;
   /** 把画板发给模型；主会话才传。 */
@@ -71,6 +75,7 @@ export function ChatView({
   initialMessages,
   contextCount = 0,
   initialQuote,
+  scrollToMessageId,
   capabilities,
   autoRead,
   speechRate,
@@ -81,6 +86,7 @@ export function ChatView({
   childSessions = [],
   onOpenChild = () => {},
   onQuoteChild,
+  onBookmark,
   showWelcome = true,
   onQuoteBoard,
   initialFiles,
@@ -153,7 +159,8 @@ export function ChatView({
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
-  const stickRef = useRef(true);
+  // 要跳到某条消息时不能一上来就贴底，否则会把它滚走。
+  const stickRef = useRef(scrollToMessageId === undefined);
   const { pending, dismiss } = useSelectionQuote(scrollRef);
 
   const busy = status === "submitted" || status === "streaming";
@@ -345,6 +352,7 @@ export function ChatView({
             onToolOutput={(tool, output) => answerTool(tool.name, tool.key, output)}
             restoredToolIds={restoredTools}
             showWelcome={showWelcome}
+            scrollToMessageId={scrollToMessageId}
             starters={starters}
             onStart={(text) => send(text)}
             endRef={endRef}
@@ -380,6 +388,7 @@ export function ChatView({
             reading={speaking?.id === SELECTION_ID}
             onRead={speakSelection}
             onQuote={setQuote}
+            onBookmark={onBookmark && ((text) => onBookmark(text, branchTarget))}
             onBranch={
               branchTarget && onQuoteChild ? (text) => onQuoteChild(text, branchTarget) : undefined
             }

@@ -53,7 +53,7 @@ const REVIEW_NAMES = 3;
 
 const backendRequest = backendFetch(getConfig);
 
-async function call(
+export async function call(
   request: FetchLike,
   path: string,
   method: string,

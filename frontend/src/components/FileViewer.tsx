@@ -18,6 +18,8 @@ interface FileViewerProps {
   onQuoteText: (text: string) => void;
   /** 框选一块（扫描页或图片）后开子会话。 */
   onQuoteImage: (file: File) => void;
+  /** 收藏选中的文字；后端不支持笔记本时不传。 */
+  onBookmark?: (text: string) => void;
   onClose: () => void;
   /** PDF 里当前主要可见的页码。 */
   onPage?: (page: number) => void;
@@ -33,6 +35,7 @@ export function FileViewer({
   onOpenChild,
   onQuoteText,
   onQuoteImage,
+  onBookmark,
   onClose,
   onPage,
 }: FileViewerProps) {
@@ -169,6 +172,7 @@ export function FileViewer({
           pending={pending}
           dismiss={dismiss}
           onBranch={onQuoteText}
+          onBookmark={onBookmark}
           branchLabel="子会话"
         />
       )}

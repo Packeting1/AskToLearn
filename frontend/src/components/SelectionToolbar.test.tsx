@@ -58,6 +58,9 @@ describe("SelectionToolbar", () => {
     render({ onRead: vi.fn(), onQuote: vi.fn(), onBranch: vi.fn() });
     expect(labels()).toEqual(["复制", "朗读", "引用", "子引用"]);
 
+    render({ onBookmark: vi.fn() });
+    expect(labels()).toEqual(["复制", "收藏"]);
+
     render({ onBranch: vi.fn(), branchLabel: "子会话" });
     expect(labels()).toEqual(["复制", "子会话"]);
   });
@@ -101,6 +104,17 @@ describe("SelectionToolbar", () => {
     press("子引用");
 
     expect(calls).toEqual(["dismiss", "quote:中值定理", "dismiss", "branch:中值定理"]);
+  });
+
+  it("收藏先收起操作条，再把选中的文字交出去", () => {
+    const dismiss = vi.fn();
+    const onBookmark = vi.fn();
+    render({ dismiss, onBookmark });
+
+    press("收藏");
+
+    expect(dismiss).toHaveBeenCalledOnce();
+    expect(onBookmark).toHaveBeenCalledWith("中值定理");
   });
 
   it("复制把文字写进剪贴板，同样收起操作条，并提示结果", async () => {

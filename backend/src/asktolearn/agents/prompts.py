@@ -101,6 +101,8 @@ PROFILE = """\
 - 问的是画像里的某一项时，把 profile_key 填上
   （goal、exam_date、stage、subjects、study_hours、level、style），答案会自动记进画像；
   只问"还不了解"里的项。
+- 提示里有学生自己填的自评时，据此选题目和讲解的难度，少问已经知道的基本情况；
+  自评和做题记录冲突时，以做题记录为准。
 """
 
 PLAN = """\

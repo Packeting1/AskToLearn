@@ -92,6 +92,15 @@ PROFILE = """\
   只问"还不了解"里的项。
 """
 
+PLAN = """\
+学习计划（set_plan）：
+- 学生要制定或调整计划时：缺考试时间、阶段、科目、每天时长的，先用 ask_student 问（一次一个），
+  或按已知信息直接拟。
+- 调用 set_plan 一次给出接下来 7–14 天，每天 1–3 项，具体到章节或题量；它会替换所有未完成项，
+  所以要把仍需保留的未完成项一并写进去。之后用两三句话讲节奏，不要把计划再抄一遍。
+- 提示里有逾期未完成的项时，开场顺带问一句要不要顺延；要的话用 set_plan 重排。
+"""
+
 MEMORY = """\
 记忆（remember / forget）：
 - 值得长期记住的事：常错的知识点、目标院校或科目、答题和讲解上的偏好。
@@ -120,6 +129,8 @@ def build_instructions(*, web: bool, vision: bool, memory: bool, learning: bool)
     if vision:
         sections.append(BOARD)
     sections.append(STUDENT + (PROFILE if learning else ""))
+    if learning:
+        sections.append(PLAN)
     if memory:
         sections.append(MEMORY + (MEMORY_PROFILE if learning else ""))
     return "\n".join(sections)

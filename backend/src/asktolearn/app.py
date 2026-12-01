@@ -8,7 +8,17 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from asktolearn.api import admin, capabilities, chat, health, learning, memory, speech
+from asktolearn.api import (
+    admin,
+    capabilities,
+    chat,
+    health,
+    learning,
+    memory,
+    notebook,
+    plan,
+    speech,
+)
 from asktolearn.config import Settings, get_settings
 from asktolearn.runtime import build_services, load_settings
 from asktolearn.services.speech import SpeechToText, TextToSpeech
@@ -49,6 +59,8 @@ def create_app(
     app.include_router(speech.router)
     app.include_router(memory.router)
     app.include_router(learning.router)
+    app.include_router(notebook.router)
+    app.include_router(plan.router)
     app.include_router(admin.page)
     app.include_router(admin.router)
     app.mount("/admin/assets", StaticFiles(directory=admin.STATIC_DIR), name="admin-assets")

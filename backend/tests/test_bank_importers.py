@@ -281,6 +281,18 @@ CHIYUNXIAN: list[dict[str, Any]] = [
         "answer": "A",
         "imgs": [],
     },
+    {
+        "id": "2016-03",
+        "year": 2016,
+        "num": 3,
+        "book": "ds",
+        "chapter": "ds2",
+        "point": "ds_link",
+        "stem": "四个选项画在题图里",
+        "options": None,
+        "answer": "C",
+        "imgs": ["assets/bok/2016-03-1.png"],
+    },
 ]
 
 CHIYUNXIAN_META: dict[str, Any] = {
@@ -376,6 +388,7 @@ def _cs408_root(tmp_path: Path) -> Path:
         "window.__408_DATA__ = " + json.dumps(CHIYUNXIAN_META, ensure_ascii=False) + ";",
     )
     _write(tmp_path, "chiyunxian__408/assets/bok/2016-01-1.png", "png")
+    _write(tmp_path, "chiyunxian__408/assets/bok/2016-03-1.png", "png")
     _write(tmp_path, "1deaaa__22408/历年408真题/2016-408真题.md", PAPER_MD)
     _write(tmp_path, "1deaaa__22408/历年408真题/imgs/2016-p09-fig01.png", "png")
     _write(
@@ -465,13 +478,13 @@ def test_english2_reads_groups_as_sections_and_spreads_scores(tmp_path: Path) ->
         ("writing_b", 15.0),
     ]
     by_number = {question.number: question for question in paper.questions}
-    assert by_number[1].stem == "" and by_number[1].kind == "cloze"
+    assert by_number[1].stem == "第 1 空（见材料）" and by_number[1].kind == "cloze"
     assert by_number[1].answer == {"choices": [1]}
     assert by_number[26].kind == "reading"
     assert by_number[26].score == 10.0  # 来源没给小题分值，按 Part A 的 40 分平摊
     assert len(by_number[41].options) == 7
     assert by_number[41].answer == {"choices": [3]}
-    assert by_number[41].stem == ""
+    assert by_number[41].stem == "第 41 题（见材料）"
     assert by_number[46].answer == {"text": "参考译文"}
     assert by_number[48].images == ("english2/2016/2016-2-q48.jpg",)
     assert (assets / "english2/2016/2016-2-q48.jpg").read_text(encoding="utf-8") == "jpg"
@@ -483,7 +496,7 @@ def test_cs408_merges_single_choice_and_comprehensive(tmp_path: Path) -> None:
     papers, context = _load("cs408", _cs408_root(tmp_path), assets)
     (paper,) = papers
     assert [(section.kind, section.score) for section in paper.sections] == [
-        ("single", 4.0),
+        ("single", 6.0),
         ("comprehensive", 17.0),
     ]
     by_number = {question.number: question for question in paper.questions}
@@ -491,6 +504,14 @@ def test_cs408_merges_single_choice_and_comprehensive(tmp_path: Path) -> None:
     assert by_number[1].topic == "链表"
     assert by_number[1].tags == ("链表", "线性表", "数据结构", "计算机408")
     assert by_number[1].images == ("cs408/2016/2016-01-1.png",)
+    # 选项画在题图里时补四个占位，答案下标仍按字母换算。
+    assert by_number[3].options == (
+        "A（选项见图）",
+        "B（选项见图）",
+        "C（选项见图）",
+        "D（选项见图）",
+    )
+    assert by_number[3].answer == {"choices": [2]}
     assert by_number[2].verify == "single_source"
     assert any("不一致" in warning.message for warning in context.warnings)
     assert by_number[41].answer == {"text": "（1）第一问的答案。"}

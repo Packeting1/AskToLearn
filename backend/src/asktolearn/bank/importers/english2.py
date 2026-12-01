@@ -250,11 +250,23 @@ def _question(
         answer = {"text": raw_answer}
     else:
         answer = {}
+    # 完形和 Part B 的小题本身没有题干（正文在材料里）；补一句占位，
+    # 列表、搜索和朗读才不会拿到空字符串。
+    stem = as_str(item.get("stem")).strip()
+    if not stem:
+        if kind == "cloze":
+            stem = f"第 {number} 空（见材料）"
+        elif kind == "part_b":
+            stem = f"第 {number} 题（见材料）"
+        elif kind == "translation":
+            stem = "把材料里的段落译成中文"
+        else:
+            stem = f"第 {number} 题（见材料）"
     topic = TOPICS.get(kind, kind)
     return ImportedQuestion(
         number=number,
         kind=kind,
-        stem=as_str(item.get("stem")).strip(),
+        stem=stem,
         options=options,
         answer=answer,
         score=as_float(item.get("score")),

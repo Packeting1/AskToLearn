@@ -1,0 +1,277 @@
+import { LeftOutlined, RightOutlined } from "@ant-design/icons";
+import { Alert, Button, Input } from "antd";
+import { useEffect, useRef, useState } from "react";
+
+import {
+  type Attempt,
+  type BankQuestion,
+  type Page,
+  askText,
+  blankLabel,
+  isChoice,
+  isGrouped,
+  isMultiple,
+  questionNote,
+  questionTitle,
+} from "../lib/bank";
+import { AnswerReview, BankMarkdown, ChoiceOptions, MaterialBlock, QuestionImages, VerifyTag } from "./BankParts";
+
+export interface SubmitInput {
+  choice?: number | number[];
+  text?: string;
+  elapsed_ms?: number;
+}
+
+interface QuestionPageProps {
+  page: Page;
+  /** 已经提交过的题的作答结果，按题目 id 存。 */
+  results: Record<string, Attempt>;
+  /** 失败时要抛错，页面里给出提示。 */
+  onSubmit: (question: BankQuestion, input: SubmitInput) => Promise<void>;
+  onAsk?: (text: string) => void;
+  onBookmark?: (text: string) => void;
+  onPrev?: () => void;
+  onNext?: () => void;
+  /** 页签没在前台时不要抢方向键：切到别的页签后两个页签的题都还挂载着。 */
+  active?: boolean;
+}
+
+/** 一页真题：一份材料加它的小题（完形、阅读、Part B），或单独一道题。 */
+export function QuestionPage({
+  page,
+  results,
+  onSubmit,
+  onAsk,
+  onBookmark,
+  onPrev,
+  onNext,
+  active = true,
+}: QuestionPageProps) {
+  const [picked, setPicked] = useState<Record<string, number[]>>({});
+  const [texts, setTexts] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<Record<string, boolean>>({});
+  const [error, setError] = useState<string>();
+  // 页面挂载时开始计时，同一页的每一道题共用这个起点。
+  const shownAt = useRef<number>(undefined);
+
+  const grouped = page.questions.length > 1 || isGrouped(page.section.kind);
+  const multiple = page.questions.some((question) => isMultiple(question.kind));
+  const needsButton = grouped || multiple;
+  const blanks = grouped && page.section.material?.includes("{{") === true;
+  const answered = page.questions.filter((question) => results[question.id]);
+  const rightCount = answered.filter((question) => results[question.id].correct === true).length;
+  const score = page.questions.reduce(
+    (sum, question) => sum + (results[question.id]?.correct ? (question.score ?? 0) : 0),
+    0,
+  );
+  const totalScore = page.questions.reduce((sum, question) => sum + (question.score ?? 0), 0);
+
+  const pending = page.questions.filter((question) => {
+    if (results[question.id]) return false;
+    return isChoice(question.kind)
+      ? (picked[question.id]?.length ?? 0) > 0
+      : (texts[question.id] ?? "").trim() !== "";
+  });
+
+  useEffect(() => {
+    shownAt.current ??= performance.now();
+  }, []);
+
+  async function send(question: BankQuestion, input: SubmitInput) {
+    setBusy((current) => ({ ...current, [question.id]: true }));
+    setError(undefined);
+    try {
+      const start = shownAt.current ?? performance.now();
+      await onSubmit(question, { ...input, elapsed_ms: Math.round(performance.now() - start) });
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "提交失败，请稍后再试");
+    } finally {
+      setBusy((current) => ({ ...current, [question.id]: false }));
+    }
+  }
+
+  function pick(question: BankQuestion, index: number) {
+    const current = picked[question.id] ?? [];
+    // 单题单选点一下就算交了；成组的题和要多选的题先攒着，等整页一起提交。
+    if (!needsButton) {
+      setPicked((state) => ({ ...state, [question.id]: [index] }));
+      void send(question, { choice: index });
+      return;
+    }
+    setPicked((state) => {
+      if (!isMultiple(question.kind)) return { ...state, [question.id]: [index] };
+      const next = current.includes(index)
+        ? current.filter((item) => item !== index)
+        : [...current, index].sort((a, b) => a - b);
+      return { ...state, [question.id]: next };
+    });
+  }
+
+  async function submitAll() {
+    for (const question of page.questions) {
+      if (results[question.id]) continue;
+      if (isChoice(question.kind)) {
+        const choice = picked[question.id] ?? [];
+        if (choice.length === 0) continue;
+        await send(question, { choice: isMultiple(question.kind) ? choice : choice[0] });
+      } else {
+        const text = (texts[question.id] ?? "").trim();
+        if (text === "") continue;
+        await send(question, { text });
+      }
+    }
+  }
+
+  // 键盘操作不抢输入框：在文本框里打字时方向键和回车都归输入框。
+  useEffect(() => {
+    if (!active) return;
+    function onKey(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+        return;
+      }
+      if (event.key === "ArrowLeft" && onPrev) {
+        event.preventDefault();
+        onPrev();
+      } else if (event.key === "ArrowRight" && onNext) {
+        event.preventDefault();
+        onNext();
+      } else if (event.key === "Enter" && needsButton && pending.length > 0) {
+        event.preventDefault();
+        void submitAll();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  const single = page.questions.length === 1 ? page.questions[0] : undefined;
+  const heading = single
+    ? questionTitle(single)
+    : `${page.questions[0].year} ${page.section.title}（第 ${page.questions[0].number}–${page.questions[page.questions.length - 1].number} 题）`;
+
+  return (
+    <section className="bank-question" aria-label="真题">
+      <header className="bank-question-head">
+        <h3>{heading}</h3>
+        <div className="bank-head-tags">
+          {single && <VerifyTag verify={single.verify} />}
+          {single?.topic && <span className="bank-topic">{single.topic}</span>}
+          {totalScore > 0 && <span className="bank-score">{totalScore} 分</span>}
+        </div>
+      </header>
+
+      {page.section.material && (
+        <MaterialBlock title={page.section.title} material={page.section.material} blanks={blanks} />
+      )}
+      {page.section.instructions && <p className="bank-instructions">{page.section.instructions}</p>}
+
+      {page.section.kind === "part_b" && page.questions[0]?.options.length > 0 && (
+        <ol className="bank-legend">
+          {page.questions[0].options.map((option, index) => (
+            <li key={index}>
+              <span className="bank-letter">{String.fromCharCode(65 + index)}</span>
+              <span className="bank-option-text">
+                <BankMarkdown text={option} />
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+
+      {page.questions.map((question) => {
+        const result = results[question.id];
+        const choice = isChoice(question.kind);
+        const compact = grouped && (page.section.kind === "cloze" || page.section.kind === "part_b");
+        const lettersOnly = grouped && page.section.kind === "part_b";
+        const placeholderStem = compact && question.stem.includes("见材料");
+        return (
+          <article key={question.id} className={compact ? "bank-blank" : "bank-item"}>
+            {compact ? (
+              <span className="bank-blank-label">{blankLabel(question)}</span>
+            ) : single ? null : (
+              // 单题页的题号、分值和来源已经在页头写过了，不再重复一遍。
+              <div className="bank-item-head">
+                <span className="bank-item-title">第 {question.number} 题</span>
+                {question.score !== null && <span className="bank-score">{question.score} 分</span>}
+                <VerifyTag verify={question.verify} />
+              </div>
+            )}
+            {!placeholderStem && question.stem && (
+              <div className="bank-stem">
+                <BankMarkdown text={question.stem} />
+              </div>
+            )}
+            <QuestionImages question={question} />
+            {choice ? (
+              <ChoiceOptions
+                question={question}
+                picked={picked[question.id] ?? []}
+                onPick={(index) => pick(question, index)}
+                result={result}
+                compact={compact}
+                lettersOnly={lettersOnly}
+              />
+            ) : result ? null : (
+              <div className="bank-text">
+                <Input.TextArea
+                  autoSize={{ minRows: 4, maxRows: 12 }}
+                  aria-label={`第 ${question.number} 题的作答`}
+                  placeholder="写下你的答案，提交后对参考答案。"
+                  value={texts[question.id] ?? ""}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setTexts((current) => ({ ...current, [question.id]: value }));
+                  }}
+                />
+                <Button
+                  type="primary"
+                  disabled={(texts[question.id] ?? "").trim() === "" || busy[question.id] === true}
+                  onClick={() => void send(question, { text: texts[question.id] })}
+                >
+                  提交
+                </Button>
+              </div>
+            )}
+            {result && <AnswerReview result={result} />}
+          </article>
+        );
+      })}
+
+      {needsButton && (
+        <div className="bank-submit">
+          <Button type="primary" disabled={pending.length === 0} onClick={() => void submitAll()}>
+            提交这一组
+          </Button>
+          {answered.length > 0 && (
+            <span className="bank-score-summary">
+              已答 {answered.length}/{page.questions.length} · 答对 {rightCount}
+              {totalScore > 0 && ` · 得 ${Math.round(score * 10) / 10}/${totalScore} 分`}
+            </span>
+          )}
+        </div>
+      )}
+
+      {error && <Alert type="error" showIcon title={error} />}
+
+      <footer className="bank-actions">
+        <div className="bank-nav">
+          <Button icon={<LeftOutlined />} disabled={!onPrev} onClick={onPrev}>
+            上一题
+          </Button>
+          <Button icon={<RightOutlined />} disabled={!onNext} onClick={onNext}>
+            下一题
+          </Button>
+        </div>
+        <div className="bank-tools">
+          {onAsk && (
+            <Button onClick={() => onAsk(askText(page, picked, results))}>
+              问问 AI
+            </Button>
+          )}
+          {onBookmark && <Button onClick={() => onBookmark(questionNote(page, picked, results))}>收藏</Button>}
+        </div>
+      </footer>
+    </section>
+  );
+}

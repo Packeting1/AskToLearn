@@ -10,6 +10,7 @@ import type { UIMessage } from "ai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
 
+import { BankPanel } from "./components/BankPanel";
 import { BoardPanel } from "./components/BoardPanel";
 import { ConversationPanel } from "./components/ConversationPanel";
 import { ChatView } from "./components/ChatView";
@@ -150,6 +151,7 @@ function Workspace({
   /** 「我的学习」当前页签；个人资料里的错题本入口直接落到错题本。 */
   const [learningTab, setLearningTab] = useState<LearningTab>("learning");
   const [notebookOpen, setNotebookOpen] = useState(false);
+  const [bankOpen, setBankOpen] = useState(false);
   const { message } = AntApp.useApp();
   const [activeChild, setActiveChild] = useState<ActiveChild>();
   /** 子会话放大到主区域显示。 */
@@ -506,7 +508,7 @@ function Workspace({
   }
 
   /** 收藏选中的文字；来源记下会话和消息，笔记本里才能跳回来。 */
-  async function bookmark(text: string, source: BookmarkSource) {
+  async function bookmark(text: string, source?: BookmarkSource) {
     try {
       await addBookmark(text, source);
       void message.success("已收藏");
@@ -597,6 +599,14 @@ function Workspace({
               // 清掉上一次的跳转目标，再点同一条来源才会重新滚动。
               setSession((current) => ({ ...current, scrollTo: undefined }));
               setNotebookOpen(true);
+            }
+          : undefined
+      }
+      onOpenBank={
+        capabilities.bank
+          ? () => {
+              setDrawerOpen(false);
+              setBankOpen(true);
             }
           : undefined
       }
@@ -898,6 +908,18 @@ function Workspace({
           }}
           onOpenSource={(source) => void openSource(source)}
           hasConversation={hasConversation}
+        />
+      )}
+
+      {capabilities.bank && (
+        <BankPanel
+          open={bankOpen}
+          onClose={() => setBankOpen(false)}
+          onAsk={(text) => {
+            setBankOpen(false);
+            startNew(undefined, limitQuote(text));
+          }}
+          onBookmark={capabilities.learning ? (text) => void bookmark(text) : undefined}
         />
       )}
 

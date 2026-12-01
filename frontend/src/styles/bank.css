@@ -1,0 +1,431 @@
+/* 真题面板与聊天里的真题卡。颜色全部走 App.css 和 antd 的变量。 */
+
+.bank-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bank-filter-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.bank-filter-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.bank-question {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bank-question-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.bank-question-head h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.bank-head-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.bank-topic,
+.bank-score {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.bank-instructions {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.bank-material .ant-collapse-content-box {
+  padding-top: 0;
+}
+
+.bank-stem {
+  line-height: 1.6;
+}
+
+.bank-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 题图要放大看，白底免得深色主题下线条看不清。 */
+.bank-image {
+  max-width: 100%;
+  max-height: 320px;
+  background: #fff;
+  border-radius: 8px;
+}
+
+.bank-image-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.bank-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bank-options.is-compact {
+  flex-flow: row wrap;
+  gap: 6px;
+}
+
+.bank-option {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 12px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  background: var(--panel);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 12px;
+}
+
+.bank-options.is-compact .bank-option {
+  min-height: 40px;
+  padding: 4px 10px;
+  font-size: 13px;
+  border-radius: 10px;
+}
+
+.bank-options.is-letters .bank-option {
+  justify-content: center;
+  min-width: 44px;
+}
+
+.bank-option:disabled {
+  cursor: default;
+}
+
+.bank-option:not(:disabled):hover {
+  border-color: var(--ant-color-primary);
+}
+
+.bank-option:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: 2px;
+}
+
+.bank-option.is-picked {
+  border-color: var(--ant-color-primary);
+  background: var(--ant-color-primary-bg);
+}
+
+.bank-option.is-correct {
+  border-color: var(--ant-color-success);
+  background: var(--ant-color-success-bg);
+}
+
+.bank-option.is-wrong {
+  border-color: var(--ant-color-error);
+  background: var(--ant-color-error-bg);
+}
+
+.bank-option.is-correct .anticon {
+  color: var(--ant-color-success);
+}
+
+.bank-option.is-wrong .anticon {
+  color: var(--ant-color-error);
+}
+
+.bank-letter {
+  flex: none;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.bank-option-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.bank-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bank-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.bank-item-title {
+  font-weight: 600;
+}
+
+.bank-blank {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--ant-color-border-secondary);
+}
+
+.bank-blank-label {
+  flex: none;
+  width: 72px;
+  padding-top: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.bank-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  margin: 0;
+  list-style: none;
+  background: var(--quote);
+  border-radius: 12px;
+}
+
+.bank-legend li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.bank-review {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--ant-color-border-secondary);
+}
+
+.bank-verdict {
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+
+.bank-reference {
+  padding: 8px 10px;
+  margin: 8px 0;
+  background: var(--quote);
+  border-radius: 10px;
+}
+
+.bank-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.bank-note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.bank-submit,
+.bank-actions,
+.bank-nav,
+.bank-tools,
+.bank-paper-head,
+.bank-paper-years {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.bank-actions {
+  justify-content: space-between;
+}
+
+.bank-score-summary,
+.bank-paper-meta {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* 题号条贴在抽屉底部：长题干滚下去以后仍然能直接跳题。 */
+.bank-numberbar {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 0;
+  margin-top: 12px;
+  background: var(--panel);
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+.bank-number {
+  min-width: 44px;
+  height: 44px;
+  color: inherit;
+  cursor: pointer;
+  background: var(--panel);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 10px;
+}
+
+.bank-number.is-current {
+  color: var(--ant-color-primary);
+  border-color: var(--ant-color-primary);
+}
+
+.bank-number.is-done::after {
+  margin-left: 2px;
+  color: var(--ant-color-success);
+  content: "✓";
+}
+
+.bank-paper-group h4 {
+  margin: 8px 0;
+}
+
+.bank-sample {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.bank-stat-block h4 {
+  margin: 16px 0 8px;
+  font-size: 14px;
+}
+
+.bank-bar {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+
+.bank-bar-label {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bank-bar-track {
+  height: 10px;
+  overflow: hidden;
+  background: var(--quote);
+  border-radius: 6px;
+}
+
+.bank-bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--ant-color-primary);
+  border-radius: 6px;
+}
+
+.bank-bar-value {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.bank-heat {
+  display: grid;
+  gap: 3px;
+  font-size: 11px;
+}
+
+.bank-heat-head,
+.bank-heat-topic {
+  color: var(--muted);
+}
+
+.bank-heat-topic {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bank-heat-cell {
+  padding: 4px 0;
+  text-align: center;
+  background: var(--quote);
+  border-radius: 4px;
+}
+
+.bank-heat-cell.level-1 {
+  background: color-mix(in srgb, var(--ant-color-primary) 18%, transparent);
+}
+
+.bank-heat-cell.level-2 {
+  background: color-mix(in srgb, var(--ant-color-primary) 34%, transparent);
+}
+
+.bank-heat-cell.level-3 {
+  background: color-mix(in srgb, var(--ant-color-primary) 52%, transparent);
+}
+
+.bank-heat-cell.level-4 {
+  color: #fff;
+  background: color-mix(in srgb, var(--ant-color-primary) 78%, transparent);
+}
+
+/* 聊天里的真题卡：题干、选项、解析都在气泡里，宽度跟着气泡走。 */
+.bank-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: min(440px, calc(100vw - 120px));
+  padding: 12px 14px;
+  margin: 10px 0;
+  background: var(--quote);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 14px;
+}
+
+.bank-status {
+  margin: 0;
+  color: var(--muted);
+}
+
+.bank-text {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+@media (pointer: coarse) {
+  .bank-number {
+    min-width: 44px;
+    height: 44px;
+  }
+}

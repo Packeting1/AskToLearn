@@ -41,8 +41,11 @@ function fakeDocument(pages: number) {
   };
 }
 
-type ObserverCallback = (entries: { target: Element; isIntersecting: boolean }[]) => void;
-let intersection: { callback: ObserverCallback; elements: Element[] };
+type Seen = { target: Element; isIntersecting: boolean; intersectionRect?: { height: number } };
+type ObserverCallback = (entries: Seen[]) => void;
+type Watch = { callback: ObserverCallback; elements: Element[] };
+let intersection: Watch;
+let viewing: Watch;
 let resize: (width: number) => void;
 
 let host: HTMLElement;
@@ -78,7 +81,19 @@ function canvasOf(page: number) {
   return host.querySelector<HTMLCanvasElement>(`.pdf-page[data-page="${page}"] canvas`)!;
 }
 
-async function open(pages: number, cropMode = false) {
+function viewed(heights: Record<number, number>) {
+  const all = [...host.querySelectorAll<HTMLElement>(".pdf-page")];
+  act(() =>
+    viewing.callback(
+      all.map((target) => {
+        const height = heights[Number(target.dataset.page)] ?? 0;
+        return { target, isIntersecting: height > 0, intersectionRect: { height } };
+      }),
+    ),
+  );
+}
+
+async function open(pages: number, cropMode = false, onPage?: (page: number) => void) {
   pdfjs.getDocument.mockReturnValue({
     promise: Promise.resolve(fakeDocument(pages)),
     destroy: pdfjs.destroy,
@@ -91,6 +106,7 @@ async function open(pages: number, cropMode = false) {
         cropMode={cropMode}
         onCrop={() => {}}
         onError={onError}
+        onPage={onPage}
       />,
     ),
   );
@@ -119,11 +135,15 @@ beforeEach(() => {
   vi.stubGlobal(
     "IntersectionObserver",
     class {
-      constructor(callback: ObserverCallback) {
-        intersection = { callback, elements: [] };
+      private readonly state: Watch;
+      constructor(callback: ObserverCallback, options: IntersectionObserverInit) {
+        // 预取用的观察者带 rootMargin，判断"正在看哪页"的没有。
+        this.state = { callback, elements: [] };
+        if (options.rootMargin) intersection = this.state;
+        else viewing = this.state;
       }
       observe(element: Element) {
-        intersection.elements.push(element);
+        this.state.elements.push(element);
       }
       disconnect() {}
     },
@@ -196,6 +216,20 @@ describe("PdfPages", () => {
     visible(2);
     await settled(() => expect(host.querySelectorAll(".crop-overlay")).toHaveLength(1));
     expect(host.querySelector('.pdf-page[data-page="2"] .crop-overlay')).not.toBeNull();
+  });
+
+  it("报告露出面积最大的那一页，页码没变就不再回调", async () => {
+    const onPage = vi.fn();
+    await open(5, false, onPage);
+    await settled(() => expect(viewing.elements).toHaveLength(5));
+
+    viewed({ 1: 100, 2: 500 });
+    expect(onPage.mock.calls).toEqual([[2]]);
+    viewed({ 1: 80, 2: 520 });
+    viewed({ 2: 300, 3: 300 });
+    expect(onPage.mock.calls).toEqual([[2]]);
+    viewed({ 2: 100, 3: 500 });
+    expect(onPage.mock.calls).toEqual([[2], [3]]);
   });
 
   it("关掉时销毁文档", async () => {

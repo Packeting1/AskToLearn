@@ -8,6 +8,8 @@ import { CropOverlay } from "./CropOverlay";
 /** 离可见区域一屏之内的页就开始画，翻页时不会先看到空白。 */
 const PREFETCH_MARGIN = "100% 0px";
 const RESIZE_DEBOUNCE_MS = 150;
+/** 页面露出的面积随滚动连续变化，阈值密一点才能及时发现"哪页露得最多"换了。 */
+const VISIBLE_THRESHOLDS = Array.from({ length: 11 }, (_, index) => index / 10);
 
 interface PageSize {
   width: number;
@@ -125,6 +127,8 @@ interface PdfPagesProps {
   /** 框选的结果；裁不出来时是 undefined。 */
   onCrop: (image: File | undefined) => void;
   onError: (message: string) => void;
+  /** 当前露出最多的那一页（从 1 数起）；只在页码变了才调用。 */
+  onPage?: (page: number) => void;
 }
 
 interface Loaded {
@@ -141,14 +145,14 @@ function freeDocument(loading: PDFDocumentLoadingTask | undefined): void {
  * 整份 PDF 的懒渲染：先量出每一页的尺寸、用占位撑起完整的滚动高度，
  * 再只给可见区域附近的页画 canvas，页数多也不会把内存吃光。
  */
-export function PdfPages({ file, scrollRef, cropMode, onCrop, onError }: PdfPagesProps) {
+export function PdfPages({ file, scrollRef, cropMode, onCrop, onError, onPage }: PdfPagesProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState<Loaded>();
   const [width, setWidth] = useState(0);
   const [near, setNear] = useState<ReadonlySet<number>>(() => new Set());
-  const latest = useRef({ onCrop, onError });
+  const latest = useRef({ onCrop, onError, onPage });
   useEffect(() => {
-    latest.current = { onCrop, onError };
+    latest.current = { onCrop, onError, onPage };
   });
   const [onCropped] = useState(() => (image: File | undefined) => latest.current.onCrop(image));
 
@@ -214,6 +218,36 @@ export function PdfPages({ file, scrollRef, cropMode, onCrop, onError }: PdfPage
           return next;
         }),
       { root, rootMargin: PREFETCH_MARGIN },
+    );
+    for (const element of host.querySelectorAll(".pdf-page")) observer.observe(element);
+    return () => observer.disconnect();
+  }, [ready, scrollRef]);
+
+  // 和上面的预取观察者分开：预取的范围比视口大一屏，不能用来判断读者正在看哪一页。
+  useEffect(() => {
+    const host = hostRef.current;
+    const root = scrollRef.current;
+    if (!ready || !host || !root) return;
+    const shown = new Map<number, number>();
+    let reported: number | undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const page = Number((entry.target as HTMLElement).dataset.page);
+          if (entry.isIntersecting) shown.set(page, entry.intersectionRect.height);
+          else shown.delete(page);
+        }
+        let best: number | undefined;
+        for (const [page, height] of shown) {
+          const better = best === undefined || height > shown.get(best)! || (height === shown.get(best) && page < best);
+          if (better) best = page;
+        }
+        if (best !== undefined && best !== reported) {
+          reported = best;
+          latest.current.onPage?.(best);
+        }
+      },
+      { root, threshold: VISIBLE_THRESHOLDS },
     );
     for (const element of host.querySelectorAll(".pdf-page")) observer.observe(element);
     return () => observer.disconnect();

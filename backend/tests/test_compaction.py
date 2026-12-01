@@ -233,6 +233,29 @@ async def test_the_summary_keeps_what_the_student_was_asked_and_answered() -> No
     assert "问过学生：你现在在哪个阶段？，答：强化" in prompts[0]
 
 
+@pytest.mark.parametrize(
+    ("output", "line"),
+    [
+        ({"choice": 1}, "出过真题 math2-2016-1（学生作答）"),
+        ({"skipped": True}, "出过真题 math2-2016-1（学生跳过）"),
+    ],
+)
+async def test_the_summary_keeps_a_line_for_a_bank_question(
+    output: dict[str, object], line: str
+) -> None:
+    messages = [
+        _message(0, "user", "来一道真题"),
+        _tool_message(1, "ask_bank_question", {"question_id": "math2-2016-1"}, output),
+        _message(2, "user", "继续"),
+        *_history(turns=2)[:5],
+    ]
+    prompts: list[str] = []
+
+    await compact(messages, model=_recording_model(prompts), max_wait=MAX_WAIT, keep_last=2)
+
+    assert line in prompts[0]
+
+
 async def test_compact_falls_back_when_the_model_fails(caplog: pytest.LogCaptureFixture) -> None:
     async def broken(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         raise RuntimeError("模型挂了")

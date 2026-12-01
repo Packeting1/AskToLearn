@@ -950,12 +950,19 @@ body {
   font-size: 12px;
 }
 
-/* 被引用正文末尾的小气泡：点开进入子会话（BTW）。 */
+/* 回答末尾的小气泡：每个子会话（BTW）一个，点开进入。 */
+.btw-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+
 .btw-chip {
   display: inline-flex;
+  max-width: 100%;
   align-items: center;
   gap: 4px;
-  margin: 4px 0 8px;
   padding: 2px 10px;
   font-size: 12px;
   color: var(--ant-color-primary);
@@ -965,12 +972,14 @@ body {
   border-radius: 999px;
 }
 
-.btw-chip:hover {
-  border-color: var(--ant-color-primary);
+.btw-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.answer-section + .answer-section {
-  margin-top: 4px;
+.btw-chip:hover {
+  border-color: var(--ant-color-primary);
 }
 
 /* 子会话还没提问时的提示，取代主会话的欢迎和建议问题。 */

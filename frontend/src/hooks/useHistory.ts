@@ -92,26 +92,22 @@ export function useHistory() {
   /** 主会话下挂着的子引用会话（BTW）。 */
   const children = useCallback((parentId: string) => store.children(parentId), [store]);
 
+  /** 从某个文件开出来的子会话。 */
+  const byFile = useCallback((fileId: string) => store.byFile(fileId), [store]);
+
   /**
    * 保存子引用会话。第一次提问时才会真正建记录（`id` 是打开草稿时就定下的），
    * 所以只是点开引用面板、没提问的话不会留下空会话和气泡。
+   * `messages` 是继承的前缀加上自己的，存储层会把前缀切掉。
    */
   const saveChild = useCallback(
     async (
       id: string,
       messages: UIMessage[],
-      meta: { parentId: string; anchor: ChildAnchor; contextCount: number },
+      meta: { parentId?: string; anchor: ChildAnchor; contextCount: number },
     ) => {
       try {
-        await store.save({
-          id,
-          updatedAt: Date.now(),
-          title: "顺便一提",
-          parentId: meta.parentId,
-          anchor: meta.anchor,
-          contextCount: meta.contextCount,
-          messages,
-        });
+        await store.save({ id, updatedAt: Date.now(), messages, ...meta });
       } catch {
         // 同上：写不进去就算了，不要冒成未处理的错误。
       }
@@ -165,6 +161,7 @@ export function useHistory() {
     save,
     load,
     children,
+    byFile,
     saveChild,
     rename,
     remove,

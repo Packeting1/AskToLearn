@@ -1,0 +1,173 @@
+// @vitest-environment happy-dom
+import type { UIMessage } from "ai";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { NO_CAPABILITIES } from "../lib/api";
+import type { ConversationSummary } from "../lib/history";
+import { MessageList } from "./MessageList";
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+const containers: HTMLElement[] = [];
+
+afterEach(() => {
+  containers.splice(0).forEach((container) => container.remove());
+});
+
+function user(id: string, text: string, image?: string): UIMessage {
+  return {
+    id,
+    role: "user",
+    parts: [
+      ...(image
+        ? [{ type: "file" as const, mediaType: "image/jpeg", filename: "题.jpg", url: image }]
+        : []),
+      { type: "text", text },
+    ],
+  };
+}
+
+function assistant(id: string, parts: UIMessage["parts"]): UIMessage {
+  return { id, role: "assistant", parts };
+}
+
+function child(id: string, anchor: ConversationSummary["anchor"], turns = 1): ConversationSummary {
+  return { id, title: id, updatedAt: 1, anchor, turns };
+}
+
+function quoteAnchor(messageId: string, quote: string): ConversationSummary["anchor"] {
+  return { kind: "message", messageId, quote };
+}
+
+function render(
+  messages: UIMessage[],
+  options: { childSessions?: ConversationSummary[]; onOpenChild?: (id: string) => void } = {},
+): HTMLElement {
+  const container = document.createElement("div");
+  document.body.append(container);
+  containers.push(container);
+  act(() => {
+    createRoot(container).render(
+      <MessageList
+        messages={messages}
+        status="ready"
+        capabilities={NO_CAPABILITIES}
+        speaking={null}
+        showThinking
+        childSessions={options.childSessions ?? []}
+        onSpeak={() => {}}
+        onStopSpeak={() => {}}
+        onOpenChild={options.onOpenChild ?? (() => {})}
+        endRef={{ current: null }}
+      />,
+    );
+  });
+  return container;
+}
+
+describe("MessageList", () => {
+  it("用户消息里的图片可以点开预览，引用单独显示", () => {
+    const container = render([
+      user("u1", "> 引用的原文\n\n这题怎么做？", "data:image/jpeg;base64,AA"),
+    ]);
+
+    const image = container.querySelector("img.ant-image-img");
+    expect(image?.getAttribute("src")).toBe("data:image/jpeg;base64,AA");
+    expect(container.querySelector(".question-quote")?.textContent).toBe("引用的原文");
+    expect(container.querySelector(".question-text")?.textContent).toBe("这题怎么做？");
+
+    // 能预览时图片上才有遮罩。
+    expect(container.querySelector(".ant-image-cover")).not.toBeNull();
+  });
+
+  it("思考、工具、来源、正文按模型输出的顺序排开", () => {
+    const container = render([
+      user("u1", "问"),
+      assistant("a1", [
+        { type: "reasoning", text: "先想一想", state: "done" },
+        {
+          type: "tool-web_search",
+          toolCallId: "t1",
+          state: "output-available",
+          input: { query: "极限定义" },
+          output: "结果",
+        },
+        { type: "source-url", sourceId: "s1", url: "https://a.com/x", title: "甲站" },
+        { type: "reasoning", text: "再想一想", state: "done" },
+        { type: "text", text: "最终答案", state: "done" },
+      ]),
+    ]);
+    const html = container.innerHTML;
+    // 思考默认收起，正文不在页面里，只能认思考块本身。
+    const order = [
+      html.indexOf("thinking-block"),
+      html.indexOf("联网搜索"),
+      html.indexOf("参考了 1 个网页"),
+      html.lastIndexOf("thinking-block"),
+      html.indexOf("最终答案"),
+    ];
+
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect(order[0]).not.toBe(order[3]);
+    expect(order).toEqual([...order].sort((x, y) => x - y));
+  });
+
+  it("子会话的气泡一个一个排在回答末尾，带引用前 12 字和轮数", () => {
+    const quote = "泰勒公式是把函数展开成多项式的方法";
+    const container = render(
+      [
+        user("u1", "问"),
+        assistant("a1", [
+          { type: "text", text: "第一段\n\n第二段", state: "done" },
+          { type: "source-url", sourceId: "s1", url: "https://a.com/x", title: "甲站" },
+        ]),
+        assistant("a2", [{ type: "text", text: "别的回答", state: "done" }]),
+      ],
+      {
+        childSessions: [
+          child("c1", quoteAnchor("a1", quote), 2),
+          child("c2", quoteAnchor("a1", "拉格朗日\n余项"), 1),
+          child("c3", quoteAnchor("a1", ""), 3),
+          child("c4", quoteAnchor("a2", "别的引用"), 1),
+          child("c5", { kind: "file", fileId: "f", name: "x.pdf" }, 1),
+        ],
+      },
+    );
+
+    const chips = (message: string) =>
+      Array.from(container.querySelectorAll(`[data-message-id="${message}"] .btw-chip`)).map(
+        (chip) => chip.textContent,
+      );
+    expect(chips("a1")).toEqual([
+      "「泰勒公式是把函数展开成多…」 · 2 轮",
+      "「拉格朗日 余项」 · 1 轮",
+      "顺便一提 · 3 轮",
+    ]);
+    expect(chips("a2")).toEqual(["「别的引用」 · 1 轮"]);
+
+    // 气泡在正文和来源之后、整条回答的最后。
+    const answer = container.querySelector('[data-message-id="a1"]') as HTMLElement;
+    const last = answer.lastElementChild as HTMLElement;
+    expect(last.className).toBe("btw-chips");
+    expect(answer.innerHTML.indexOf("第二段")).toBeLessThan(answer.innerHTML.indexOf("btw-chips"));
+    expect(answer.innerHTML.indexOf("参考了 1 个网页")).toBeLessThan(
+      answer.innerHTML.indexOf("btw-chips"),
+    );
+  });
+
+  it("点气泡打开对应的子会话", () => {
+    const onOpenChild = vi.fn();
+    const container = render(
+      [user("u1", "问"), assistant("a1", [{ type: "text", text: "答", state: "done" }])],
+      {
+        childSessions: [child("c1", quoteAnchor("a1", "甲"), 1), child("c2", quoteAnchor("a1", "乙"), 1)],
+        onOpenChild,
+      },
+    );
+
+    act(() => (container.querySelectorAll(".btw-chip")[1] as HTMLElement).click());
+    expect(onOpenChild).toHaveBeenCalledExactlyOnceWith("c2");
+  });
+});

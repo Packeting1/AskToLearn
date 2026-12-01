@@ -18,14 +18,6 @@ export function fileKind(name: string): FileKind {
   return "other";
 }
 
-/**
- * 同一个文件（同名同大小）得到同一个 id，重开文件还能找回之前从它开的子会话。
- * 前缀和画板的 `board:` 区分开，正文里都不会出现气泡。
- */
-export function fileAnchorId(name: string, size: number): string {
-  return `file:${name}:${size}`;
-}
-
 /** 框选的范围，单位是元素显示出来的 CSS 像素，相对元素左上角。 */
 export interface CropRect {
   x: number;

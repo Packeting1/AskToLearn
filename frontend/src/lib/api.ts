@@ -19,6 +19,8 @@ export interface Capabilities {
   learning: boolean;
   /** 后端能看一眼画板、指出明显的错误（画板旁观）。 */
   boardGlance: boolean;
+  /** 后端导入了历年真题题库。 */
+  bank: boolean;
 }
 
 export const NO_CAPABILITIES: Capabilities = {
@@ -32,6 +34,7 @@ export const NO_CAPABILITIES: Capabilities = {
   askStudent: false,
   learning: false,
   boardGlance: false,
+  bank: false,
 };
 
 const backendRequest = backendFetch(getConfig);
@@ -71,6 +74,7 @@ export async function fetchCapabilities(
       askStudent: body.ask_student === true,
       learning: body.learning === true,
       boardGlance: body.board_glance === true,
+      bank: body.bank === true,
     };
   } catch {
     return NO_CAPABILITIES;

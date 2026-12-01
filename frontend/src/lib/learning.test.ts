@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { NO_CAPABILITIES } from "./api";
 import {
   type Concept,
+  BANK_PROMPT,
   accuracyPercent,
   addNote,
   clearNotes,
@@ -168,6 +169,17 @@ describe("starters", () => {
   it("没有到期点、没有卡点笔记、没开出题时对应按钮不出现", () => {
     expect(labels(on, [], false)).toEqual(["考我一道题"]);
     expect(labels({ ...on, quiz: false }, ["A"], false)).toEqual(["复习到期的 1 个知识点"]);
+  });
+
+  it("有题库时排一个「刷一道真题」，挤不进前三个就不显示", () => {
+    const withBank = { ...NO_CAPABILITIES, quiz: true, bank: true };
+    expect(labels(withBank, [], false)).toEqual(["考我一道题", "刷一道真题"]);
+    expect(starters(withBank, [], false)[1].text).toBe(BANK_PROMPT);
+    expect(labels({ ...on, bank: true }, ["A", "B"], true, 2)).toEqual([
+      "复习到期的 2 个知识点",
+      "考我一道题",
+      "讲讲我没搞懂的",
+    ]);
   });
 
   it("后端没开记忆时，到期和卡点按钮都不出现", () => {

@@ -25,6 +25,7 @@ describe("fetchCapabilities", () => {
         ask_student: true,
         learning: true,
         board_glance: true,
+        bank: true,
       }),
     ]);
     expect(await fetchCapabilities(request)).toEqual({
@@ -38,6 +39,7 @@ describe("fetchCapabilities", () => {
       askStudent: true,
       learning: true,
       boardGlance: true,
+      bank: true,
     });
   });
 

@@ -55,6 +55,7 @@ export const NOTE_KINDS: { kind: NoteKind; label: string }[] = [
 const REVIEW_NAMES = 3;
 const MAX_STARTERS = 3;
 export const PLAN_PROMPT = "帮我制定接下来两周的学习计划。";
+export const BANK_PROMPT = "从题库里挑一道我薄弱考点的真题考我。";
 
 const backendRequest = backendFetch(getConfig);
 
@@ -174,7 +175,7 @@ export interface Starter {
 
 /** 欢迎页的起手按钮：只给当下确实能做的事。 */
 export function starters(
-  capabilities: Pick<Capabilities, "learning" | "quiz">,
+  capabilities: Pick<Capabilities, "learning" | "quiz" | "bank">,
   dueNames: string[],
   hasConfusion: boolean,
   dueCount = dueNames.length,
@@ -189,5 +190,6 @@ export function starters(
   if (capabilities.learning && hasConfusion) {
     result.push({ label: "讲讲我没搞懂的", text: "讲讲我之前没搞懂的地方，挑一个最要紧的。" });
   }
+  if (capabilities.bank) result.push({ label: "刷一道真题", text: BANK_PROMPT });
   return result.slice(0, MAX_STARTERS);
 }

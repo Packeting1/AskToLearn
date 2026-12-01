@@ -45,6 +45,30 @@ export function parseQuizOutput(output: unknown): QuizOutput | undefined {
   if (output.skipped === true) return { skipped: true };
   return typeof output.choice === "number" ? { choice: output.choice } : undefined;
 }
+export interface BankAsk {
+  questionId: string;
+  concept: string;
+}
+
+/** 入参还没到齐（流式）时返回 undefined。 */
+export function parseBankAsk(input: unknown): BankAsk | undefined {
+  if (!isRecord(input) || typeof input.question_id !== "string" || input.question_id === "") return undefined;
+  return { questionId: input.question_id, concept: typeof input.concept === "string" ? input.concept : "" };
+}
+
+/** 交回后端的真题作答：多选是下标数组。 */
+export type BankAnswer = { choice: number | number[]; elapsed_ms?: number } | { skipped: true };
+
+export function parseBankAnswer(output: unknown): BankAnswer | undefined {
+  if (!isRecord(output)) return undefined;
+  if (output.skipped === true) return { skipped: true };
+  const { choice } = output;
+  if (typeof choice === "number") return { choice };
+  if (Array.isArray(choice) && choice.every((item) => typeof item === "number")) {
+    return { choice: choice as number[] };
+  }
+  return undefined;
+}
 
 export interface Ask {
   question: string;

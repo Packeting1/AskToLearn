@@ -118,11 +118,27 @@ class Settings(BaseSettings):
     # 条数上限，超了淘汰最旧的。
     memory_max_notes: int = Field(default=50, ge=1, le=1000)
 
+    # 历年真题题库：由导入命令写入（`python -m asktolearn.bank.cli import`）的独立 SQLite 文件，
+    # 素材是复制出来的图片。都不进仓库，backup / Docker 时要和配置一起放进挂载的卷。
+    # 不跟随记忆开关；库不存在时 /bank 接口返回 404。
+    bank_path: Path | None = Path("data/bank.db")
+    bank_assets: Path | None = Path("data/bank-assets")
+    # 最近一次导入报告，`GET /bank/report` 和配置页的题库区读它。
+    bank_report: Path | None = Path("data/bank-report.json")
+
     # 非本机访问后端时必须设置，客户端通过 `Authorization: Bearer <token>` 提供。
     access_token: SecretStr | None = None
     cors_origins: list[str] = _TAURI_ORIGINS
 
-    @field_validator("config_file", "memory_path", "compaction_path", mode="before")
+    @field_validator(
+        "config_file",
+        "memory_path",
+        "compaction_path",
+        "bank_path",
+        "bank_assets",
+        "bank_report",
+        mode="before",
+    )
     @classmethod
     def _empty_path_means_off(cls, value: object) -> object:
         # 环境变量写成空值时，Path("") 会变成当前目录；留空表示不存，而不是存到当前目录。

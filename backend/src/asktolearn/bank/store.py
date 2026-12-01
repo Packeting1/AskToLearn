@@ -1,0 +1,591 @@
+"""题库的查询、统计与校对写入。
+
+库由导入命令建立（`python -m asktolearn.bank.cli import`），和记忆库、摘要库互不影响。
+文件不存在时要返回 404 而不是自动建一个空库，所以读路径都先看文件在不在。
+"""
+
+import contextlib
+import json
+import sqlite3
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from asktolearn.bank.models import (
+    AnswerShare,
+    BankStats,
+    ImportedPaper,
+    ImportedQuestion,
+    PaperCounts,
+    PaperDetail,
+    PaperRow,
+    PublicQuestion,
+    Question,
+    SectionRow,
+    StatGroup,
+    SubjectCoverage,
+    Verify,
+    as_int,
+    as_list,
+    as_object,
+    as_str,
+    is_choice,
+    parse_choice_letters,
+)
+from asktolearn.bank.schema import SCHEMA
+from asktolearn.services.database import Database
+
+_PAPER_COLUMNS = (
+    "p.id, p.subject, p.year, p.title, p.score_total, p.duration_min, p.source, p.imported_at"
+)
+_PAPER_COUNT = (
+    "(SELECT COUNT(*) FROM questions q WHERE q.paper_id = p.id AND q.retired = 0) AS questions"
+)
+_PUBLIC_COLUMNS = (
+    "q.id, q.paper_id, q.section_id, p.subject, p.year, q.number, q.kind, q.score, q.stem,"
+    " q.options, q.images, q.tags, q.topic, q.verify, q.retired"
+)
+_FULL_COLUMNS = f"{_PUBLIC_COLUMNS}, q.answer, q.explanation, q.solution, q.source"
+_SECTION_COLUMNS = "id, idx, title, kind, score, material, instructions"
+
+# 选择题为 1 个正确选项（单选/选择/完形/阅读/新题型），多的算多选，其余算文本题。
+_CHOICE_LENGTH = "json_array_length(q.answer, '$.choices')"
+_COUNT_COLUMNS = (
+    "COUNT(*) AS questions,"
+    " COALESCE(SUM(COALESCE(q.score, 0)), 0) AS score,"
+    f" SUM(CASE WHEN {_CHOICE_LENGTH} = 1 THEN 1 ELSE 0 END) AS single,"
+    f" SUM(CASE WHEN {_CHOICE_LENGTH} > 1 THEN 1 ELSE 0 END) AS multiple,"
+    f" SUM(CASE WHEN json_type(q.answer, '$.choices') = 'array' THEN 0 ELSE 1 END) AS text"
+)
+_ANSWER_KEY = (
+    "CASE WHEN json_type(q.answer, '$.choices') = 'array' THEN"
+    " (SELECT group_concat(char(65 + value), '') FROM"
+    " (SELECT value FROM json_each(q.answer, '$.choices') ORDER BY value))"
+    " ELSE '文本' END"
+)
+
+
+class BankMissing(Exception):
+    """题库文件不存在（还没导入）。接口把它翻成 404。"""
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _json(value: object) -> object:
+    if not isinstance(value, str):
+        return None
+    try:
+        return json.loads(value)
+    except ValueError:
+        return None
+
+
+def _texts(value: object) -> tuple[str, ...]:
+    return tuple(name for name in map(as_str, as_list(_json(value))) if name)
+
+
+def _answer(value: object) -> dict[str, Any]:
+    return as_object(_json(value))
+
+
+def _paper(row: tuple[Any, ...]) -> PaperRow:
+    return PaperRow(
+        id=str(row[0]),
+        subject=str(row[1]),
+        year=int(row[2]),
+        title=str(row[3]),
+        score_total=row[4],
+        duration_min=row[5],
+        source=row[6],
+        imported_at=str(row[7]),
+        questions=int(row[8]),
+    )
+
+
+def _public(row: tuple[Any, ...]) -> PublicQuestion:
+    return PublicQuestion(
+        id=str(row[0]),
+        paper_id=str(row[1]),
+        section_id=str(row[2]),
+        subject=str(row[3]),
+        year=int(row[4]),
+        number=int(row[5]),
+        kind=str(row[6]),
+        score=row[7],
+        stem=str(row[8]),
+        options=_texts(row[9]),
+        images=_texts(row[10]),
+        tags=_texts(row[11]),
+        topic=str(row[12]),
+        verify=str(row[13]),
+        retired=bool(row[14]),
+    )
+
+
+def _question(row: tuple[Any, ...]) -> Question:
+    return Question(
+        id=str(row[0]),
+        paper_id=str(row[1]),
+        section_id=str(row[2]),
+        subject=str(row[3]),
+        year=int(row[4]),
+        number=int(row[5]),
+        kind=str(row[6]),
+        score=row[7],
+        stem=str(row[8]),
+        options=_texts(row[9]),
+        images=_texts(row[10]),
+        tags=_texts(row[11]),
+        topic=str(row[12]),
+        verify=str(row[13]),
+        retired=bool(row[14]),
+        answer=_answer(row[15]),
+        explanation=row[16],
+        solution=row[17],
+        source=row[18],
+    )
+
+
+def _stat_group(row: tuple[Any, ...]) -> StatGroup:
+    return StatGroup(
+        key=str(row[0]),
+        questions=int(row[1]),
+        score=float(row[2]),
+        # 单选和多选分开数，报告里也合成一组「选择题」。
+        choice=int(row[3]) + int(row[4]),
+        text=int(row[5]),
+    )
+
+
+def _like(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+class BankStore:
+    def __init__(self, path: Path, assets: Path, report_path: Path | None = None) -> None:
+        self.path = path
+        self.assets = assets
+        self.report_path = report_path
+        self._db = Database(path, SCHEMA)
+
+    # ---- 可用性与导入 ----
+
+    def ready(self) -> bool:
+        """库存在且至少有一份试卷。`/capabilities` 用它决定是否显示「真题」入口。"""
+        if not self.path.exists():
+            return False
+        try:
+            with contextlib.closing(self._db.connect()) as connection:
+                return connection.execute("SELECT 1 FROM papers LIMIT 1").fetchone() is not None
+        except sqlite3.Error:
+            return False
+
+    def _connect(self) -> sqlite3.Connection:
+        if not self.path.exists():
+            raise BankMissing("还没有导入题库：先在后端运行导入命令（见 AGENTS.md）")
+        return self._db.connect()
+
+    def save_paper(self, paper: ImportedPaper) -> None:
+        """一份试卷一个事务；`verify='manual'` 的题原样保留（连同作废标记）。"""
+        now = _now()
+        with contextlib.closing(self._db.connect()) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                "INSERT INTO papers (id, subject, year, title, score_total, duration_min,"
+                " source, imported_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT (id) DO UPDATE SET subject = excluded.subject,"
+                " year = excluded.year, title = excluded.title,"
+                " score_total = excluded.score_total, duration_min = excluded.duration_min,"
+                " source = excluded.source, imported_at = excluded.imported_at",
+                (
+                    paper.id,
+                    paper.subject,
+                    paper.year,
+                    paper.title,
+                    paper.score_total,
+                    paper.duration_min,
+                    paper.source,
+                    now,
+                ),
+            )
+            for index, section in enumerate(paper.sections, start=1):
+                section_id = f"{paper.id}-s{index}"
+                connection.execute(
+                    "INSERT INTO sections (id, paper_id, idx, title, kind, score, material,"
+                    " instructions) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+                    " ON CONFLICT (id) DO UPDATE SET paper_id = excluded.paper_id,"
+                    " idx = excluded.idx, title = excluded.title, kind = excluded.kind,"
+                    " score = excluded.score, material = excluded.material,"
+                    " instructions = excluded.instructions",
+                    (
+                        section_id,
+                        paper.id,
+                        index,
+                        section.title,
+                        section.kind,
+                        section.score,
+                        section.material,
+                        section.instructions,
+                    ),
+                )
+                for item in section.questions:
+                    self._save_question(connection, paper, section_id, item, now)
+
+    @staticmethod
+    def _save_question(
+        connection: sqlite3.Connection,
+        paper: ImportedPaper,
+        section_id: str,
+        item: ImportedQuestion,
+        now: str,
+    ) -> None:
+        question_id = f"{paper.id}-{item.number}"
+        existing = connection.execute(
+            "SELECT verify FROM questions WHERE id = ?", (question_id,)
+        ).fetchone()
+        if existing is not None and existing[0] == "manual":
+            return
+        connection.execute(
+            "INSERT INTO questions (id, paper_id, section_id, number, kind, score, stem, options,"
+            " answer, explanation, solution, images, tags, topic, source, verify, retired,"
+            " created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)"
+            " ON CONFLICT (id) DO UPDATE SET paper_id = excluded.paper_id,"
+            " section_id = excluded.section_id, number = excluded.number, kind = excluded.kind,"
+            " score = excluded.score, stem = excluded.stem, options = excluded.options,"
+            " answer = excluded.answer, explanation = excluded.explanation,"
+            " solution = excluded.solution, images = excluded.images, tags = excluded.tags,"
+            " topic = excluded.topic, source = excluded.source, verify = excluded.verify",
+            (
+                question_id,
+                paper.id,
+                section_id,
+                item.number,
+                item.kind,
+                item.score,
+                item.stem,
+                json.dumps(list(item.options), ensure_ascii=False),
+                json.dumps(item.answer, ensure_ascii=False),
+                item.explanation,
+                item.solution,
+                json.dumps(list(item.images), ensure_ascii=False),
+                json.dumps(list(item.tags), ensure_ascii=False),
+                item.topic,
+                item.source,
+                item.verify,
+                now,
+            ),
+        )
+
+    # ---- 读 ----
+
+    def papers(self, subject: str | None = None) -> list[PaperRow]:
+        sql = f"SELECT {_PAPER_COLUMNS}, {_PAPER_COUNT} FROM papers p"
+        params: list[Any] = []
+        if subject is not None:
+            sql += " WHERE p.subject = ?"
+            params.append(subject)
+        sql += " ORDER BY p.subject, p.year"
+        with contextlib.closing(self._connect()) as connection:
+            rows = connection.execute(sql, params).fetchall()
+        return [_paper(row) for row in rows]
+
+    def paper(self, paper_id: str) -> PaperDetail | None:
+        with contextlib.closing(self._connect()) as connection:
+            row = connection.execute(
+                f"SELECT {_PAPER_COLUMNS}, {_PAPER_COUNT} FROM papers p WHERE p.id = ?",
+                (paper_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            sections = connection.execute(
+                f"SELECT {_SECTION_COLUMNS} FROM sections WHERE paper_id = ? ORDER BY idx",
+                (paper_id,),
+            ).fetchall()
+            questions = connection.execute(
+                f"SELECT {_PUBLIC_COLUMNS} FROM questions q JOIN papers p ON p.id = q.paper_id"
+                " WHERE q.paper_id = ? AND q.retired = 0 ORDER BY q.number",
+                (paper_id,),
+            ).fetchall()
+        by_section: dict[str, list[PublicQuestion]] = {}
+        for question in map(_public, questions):
+            by_section.setdefault(question.section_id, []).append(question)
+        return PaperDetail(
+            paper=_paper(row),
+            sections=tuple(
+                SectionRow(
+                    id=str(section[0]),
+                    idx=int(section[1]),
+                    title=str(section[2]),
+                    kind=str(section[3]),
+                    score=section[4],
+                    material=section[5],
+                    instructions=section[6],
+                    questions=tuple(by_section.get(str(section[0]), [])),
+                )
+                for section in sections
+            ),
+        )
+
+    def questions(
+        self,
+        *,
+        subject: str | None = None,
+        year: int | None = None,
+        kind: str | None = None,
+        topic: str | None = None,
+        query: str | None = None,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[list[PublicQuestion], int]:
+        where = ["q.retired = 0"]
+        params: list[Any] = []
+        if subject is not None:
+            where.append("p.subject = ?")
+            params.append(subject)
+        if year is not None:
+            where.append("p.year = ?")
+            params.append(year)
+        if kind is not None:
+            where.append("q.kind = ?")
+            params.append(kind)
+        if topic is not None:
+            where.append("q.topic = ?")
+            params.append(topic)
+        if query:
+            where.append("q.stem LIKE ? ESCAPE '\\'")
+            params.append(f"%{_like(query)}%")
+        clause = " AND ".join(where)
+        source = f" FROM questions q JOIN papers p ON p.id = q.paper_id WHERE {clause}"
+        with contextlib.closing(self._connect()) as connection:
+            total = connection.execute(f"SELECT COUNT(*){source}", params).fetchone()
+            rows = connection.execute(
+                f"SELECT {_PUBLIC_COLUMNS}{source} ORDER BY p.subject, p.year, q.number"
+                " LIMIT ? OFFSET ?",
+                [*params, limit, offset],
+            ).fetchall()
+        return [_public(row) for row in rows], int(total[0]) if total else 0
+
+    def question(self, question_id: str) -> Question | None:
+        with contextlib.closing(self._connect()) as connection:
+            row = connection.execute(
+                f"SELECT {_FULL_COLUMNS} FROM questions q JOIN papers p ON p.id = q.paper_id"
+                " WHERE q.id = ?",
+                (question_id,),
+            ).fetchone()
+        return _question(row) if row is not None else None
+
+    def review(self, verify: str, limit: int = 50, offset: int = 0) -> list[Question]:
+        with contextlib.closing(self._connect()) as connection:
+            rows = connection.execute(
+                f"SELECT {_FULL_COLUMNS} FROM questions q JOIN papers p ON p.id = q.paper_id"
+                " WHERE q.verify = ? ORDER BY p.subject, p.year, q.number LIMIT ? OFFSET ?",
+                (verify, limit, offset),
+            ).fetchall()
+        return [_question(row) for row in rows]
+
+    def stats(
+        self,
+        *,
+        subject: str | None = None,
+        by: str = "year",
+        since: int | None = None,
+        until: int | None = None,
+    ) -> BankStats:
+        where = ["q.retired = 0"]
+        params: list[Any] = []
+        if subject is not None:
+            where.append("p.subject = ?")
+            params.append(subject)
+        if since is not None:
+            where.append("p.year >= ?")
+            params.append(since)
+        if until is not None:
+            where.append("p.year <= ?")
+            params.append(until)
+        clause = " AND ".join(where)
+        source = " FROM questions q JOIN papers p ON p.id = q.paper_id"
+        if by == "tag":
+            source += ", json_each(q.tags) AS tag"
+        source += f" WHERE {clause}"
+        group_by = {
+            "year": "CAST(p.year AS TEXT)",
+            "kind": "q.kind",
+            "tag": "tag.value",
+            "answer": _ANSWER_KEY,
+        }[by]
+        with contextlib.closing(self._connect()) as connection:
+            total = connection.execute(
+                f"SELECT '合计' AS k, {_COUNT_COLUMNS}{source}", params
+            ).fetchone()
+            groups = connection.execute(
+                f"SELECT {group_by} AS k, {_COUNT_COLUMNS}{source}"
+                " GROUP BY k ORDER BY questions DESC, k",
+                params,
+            ).fetchall()
+            answers = connection.execute(
+                f"SELECT {_ANSWER_KEY} AS k, COUNT(*){source} GROUP BY k ORDER BY k", params
+            ).fetchall()
+            coverage = connection.execute(
+                "SELECT p.subject, p.year, COUNT(q.id) FROM papers p"
+                " LEFT JOIN questions q ON q.paper_id = p.id AND q.retired = 0"
+                " GROUP BY p.subject, p.year ORDER BY p.subject, p.year"
+            ).fetchall()
+        return BankStats(
+            total=_stat_group(total) if total is not None else StatGroup("合计", 0, 0.0, 0, 0),
+            groups=tuple(_stat_group(row) for row in groups),
+            answers=tuple(AnswerShare(str(row[0]), int(row[1])) for row in answers),
+            coverage=_coverage(coverage),
+        )
+
+    def summary(self) -> list[PaperCounts]:
+        """每份试卷的题数、题型分布、缺答案数和素材数，导入报告用。"""
+        with contextlib.closing(self._connect()) as connection:
+            rows = connection.execute(
+                "SELECT p.id, p.subject, p.year, p.title, COUNT(q.id) AS questions,"
+                f" COALESCE(SUM(CASE WHEN q.id IS NULL THEN 0 WHEN {_CHOICE_LENGTH} = 1"
+                " THEN 1 ELSE 0 END), 0),"
+                f" COALESCE(SUM(CASE WHEN {_CHOICE_LENGTH} > 1 THEN 1 ELSE 0 END), 0),"
+                " COALESCE(SUM(CASE WHEN q.id IS NULL THEN 0"
+                " WHEN json_type(q.answer, '$.choices') = 'array' THEN 0 ELSE 1 END), 0),"
+                " COALESCE(SUM(CASE WHEN q.verify = 'missing_answer' THEN 1 ELSE 0 END), 0),"
+                " COALESCE(SUM(json_array_length(q.images)), 0)"
+                " FROM papers p LEFT JOIN questions q ON q.paper_id = p.id AND q.retired = 0"
+                " GROUP BY p.id ORDER BY p.subject, p.year"
+            ).fetchall()
+            kinds: dict[str, list[tuple[str, int]]] = {}
+            for paper_id, kind, count in connection.execute(
+                "SELECT paper_id, kind, COUNT(*) FROM questions WHERE retired = 0"
+                " GROUP BY paper_id, kind ORDER BY COUNT(*) DESC, kind"
+            ).fetchall():
+                kinds.setdefault(str(paper_id), []).append((str(kind), int(count)))
+        return [
+            PaperCounts(
+                id=str(row[0]),
+                subject=str(row[1]),
+                year=int(row[2]),
+                title=str(row[3]),
+                questions=int(row[4]),
+                single=int(row[5]),
+                multiple=int(row[6]),
+                text=int(row[7]),
+                missing_answer=int(row[8]),
+                assets=int(row[9]),
+                kinds=tuple(kinds.get(str(row[0]), [])),
+            )
+            for row in rows
+        ]
+
+    def report(self) -> dict[str, Any] | None:
+        if self.report_path is None or not self.report_path.exists():
+            return None
+        try:
+            payload = json.loads(self.report_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return as_object(payload) or None
+
+    # ---- 校对 ----
+
+    def patch(
+        self,
+        question_id: str,
+        *,
+        stem: str | None = None,
+        answer: str | dict[str, Any] | None = None,
+        explanation: str | None = None,
+        verify: Verify | None = None,
+        retired: bool | None = None,
+    ) -> Question | None:
+        """改答案会自动置 `verify='manual'`；显式给了 verify 时以给的为准。"""
+        current = self.question(question_id)
+        if current is None:
+            return None
+        fields: dict[str, Any] = {}
+        if stem is not None:
+            fields["stem"] = stem
+        if explanation is not None:
+            fields["explanation"] = explanation
+        if answer is not None:
+            fields["answer"] = json.dumps(_normalize_answer(answer, current), ensure_ascii=False)
+            if verify is None:
+                verify = "manual"
+        if verify is not None:
+            fields["verify"] = verify
+        if retired is not None:
+            fields["retired"] = int(retired)
+        if not fields:
+            return current
+        assignments = ", ".join(f"{name} = ?" for name in fields)
+        with contextlib.closing(self._connect()) as connection, connection:
+            connection.execute(
+                f"UPDATE questions SET {assignments} WHERE id = ?",
+                (*fields.values(), question_id),
+            )
+        return self.question(question_id)
+
+    # ---- 素材 ----
+
+    def resolve_asset(self, relative: str) -> Path | None:
+        """素材的相对路径 → 磁盘路径；越界、绝对路径、不存在都返回 None。"""
+        if not relative or relative.startswith(("/", "\\")):
+            return None
+        if any(part in ("..", "") for part in Path(relative).parts):
+            return None
+        root = self.assets.resolve()
+        try:
+            target = (root / relative).resolve(strict=True)
+        except (OSError, RuntimeError):
+            return None
+        if not target.is_relative_to(root) or not target.is_file():
+            return None
+        return target
+
+
+def _coverage(rows: list[tuple[Any, ...]]) -> tuple[SubjectCoverage, ...]:
+    years: dict[str, list[int]] = {}
+    totals: dict[str, int] = {}
+    for subject, year, questions in rows:
+        key = str(subject)
+        years.setdefault(key, []).append(int(year))
+        totals[key] = totals.get(key, 0) + int(questions)
+    return tuple(
+        SubjectCoverage(subject=key, years=tuple(sorted(value)), questions=totals[key])
+        for key, value in sorted(years.items())
+    )
+
+
+def _normalize_answer(value: str | dict[str, Any], question: Question) -> dict[str, Any]:
+    """把校对页面填的答案（字母或一段话）整理成入库的形状。"""
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            raise ValueError("答案不能为空")
+        if is_choice(question.kind):
+            return {"choices": parse_choice_letters(text, len(question.options))}
+        return {"text": text}
+    if "choices" in value:
+        if not is_choice(question.kind):
+            raise ValueError("文本题的答案不能是一组选项下标")
+        raw = as_list(value["choices"])
+        if not raw:
+            raise ValueError("choices 必须是非空的下标数组")
+        indices: list[int] = []
+        for item in raw:
+            index = as_int(item)
+            if index is None:
+                raise ValueError("choices 里只能放整数下标")
+            if not 0 <= index < len(question.options):
+                raise ValueError(f"选项下标越界：{index}")
+            if index not in indices:
+                indices.append(index)
+        return {"choices": sorted(indices)}
+    if "text" in value:
+        text = as_str(value["text"])
+        if not text.strip():
+            raise ValueError("答案不能为空")
+        if is_choice(question.kind):
+            raise ValueError("选择题的答案必须是一组选项下标")
+        return {"text": text}
+    raise ValueError("answer 里要么有 choices，要么有 text")

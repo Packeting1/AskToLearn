@@ -178,6 +178,61 @@ async def test_compact_leaves_a_short_history_alone() -> None:
     assert _ids(result) == _ids(messages)
 
 
+def _tool_message(index: int, tool: str, args: dict[str, Any], output: object) -> UIMessage:
+    part = {
+        "type": f"tool-{tool}",
+        "toolCallId": f"c{index}",
+        "input": args,
+        "state": "output-available",
+        "output": output,
+    }
+    return UIMessage.model_validate({"id": f"m{index}", "role": "assistant", "parts": [part]})
+
+
+@pytest.mark.parametrize(
+    ("output", "line"),
+    [
+        ({"choice": 1, "elapsed_ms": 4000}, "出过题（概念：重要极限，学生选对）"),
+        ({"choice": 0, "elapsed_ms": 4000}, "出过题（概念：重要极限，学生选错）"),
+        ({"skipped": True}, "出过题（概念：重要极限，学生跳过）"),
+    ],
+)
+async def test_the_summary_keeps_a_line_for_each_quiz(output: dict[str, object], line: str) -> None:
+    quiz = {
+        "question": "极限等于几？",
+        "options": ["0", "1", "不存在"],
+        "answer": 1,
+        "explanation": "第一个重要极限",
+        "concept": "重要极限",
+    }
+    messages = [
+        _message(0, "user", "考考我"),
+        _tool_message(1, "ask_question", quiz, output),
+        *_history(turns=2)[:5],
+    ]
+    prompts: list[str] = []
+
+    await compact(messages, model=_recording_model(prompts), max_wait=MAX_WAIT, keep_last=2)
+
+    assert line in prompts[0]
+    assert "极限等于几" not in prompts[0]
+
+
+async def test_the_summary_keeps_what_the_student_was_asked_and_answered() -> None:
+    ask = {"question": "你现在在哪个阶段？", "options": ["基础", "强化"], "profile_key": "stage"}
+    messages = [
+        _message(0, "user", "你好"),
+        _tool_message(1, "ask_student", ask, {"choice": 1}),
+        _message(2, "user", "继续"),
+        *_history(turns=2)[:5],
+    ]
+    prompts: list[str] = []
+
+    await compact(messages, model=_recording_model(prompts), max_wait=MAX_WAIT, keep_last=2)
+
+    assert "问过学生：你现在在哪个阶段？，答：强化" in prompts[0]
+
+
 async def test_compact_falls_back_when_the_model_fails(caplog: pytest.LogCaptureFixture) -> None:
     async def broken(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         raise RuntimeError("模型挂了")

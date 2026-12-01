@@ -6,7 +6,8 @@
 压缩失败（模型报错、超时）一律退化成"不压缩"，`/chat` 不能因此失败。
 
 送去总结的只有正文：图片换成"（图片）"，思考过程和工具调用的输入输出都不发——
-工具结果常是整页网页，太大，而结论已经写在助手的正文里。
+工具结果常是整页网页，太大，而结论已经写在助手的正文里。出题和询问学生例外，各留一行
+（做对做错、学生怎么答），它们是掌握情况和了解程度的证据，正文里没有。
 """
 
 import asyncio
@@ -17,13 +18,16 @@ from collections.abc import Sequence
 from pydantic_ai import Agent, ModelSettings
 from pydantic_ai.models import Model
 from pydantic_ai.ui.vercel_ai.request_types import (
+    DynamicToolUIPart,
     FileUIPart,
     ReasoningUIPart,
     TextUIPart,
+    ToolUIPart,
     UIMessage,
 )
 
 from asktolearn.config import Settings
+from asktolearn.services.exercises import summary_line
 from asktolearn.services.summaries import StoredSummary, SummaryStore
 
 logger = logging.getLogger(__name__)
@@ -207,6 +211,8 @@ def _message_text(message: UIMessage) -> str:
             chunks.append(part.text.strip())
         elif isinstance(part, FileUIPart):
             chunks.append("（图片）")
+        elif isinstance(part, ToolUIPart | DynamicToolUIPart) and (line := summary_line(part)):
+            chunks.append(line)
     return "\n".join(chunks)
 
 

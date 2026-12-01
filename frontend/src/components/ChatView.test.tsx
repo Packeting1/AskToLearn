@@ -117,8 +117,10 @@ const pending = (name: string, id: string, input: unknown): UIMessage => ({
   parts: [{ type: `tool-${name}`, toolCallId: id, state: "input-available", input } as UIMessage["parts"][number]],
 });
 
+const lastMessage = (sent: Sent) => sent.messages[sent.messages.length - 1];
+
 const lastPart = (sent: Sent) => {
-  const { parts } = sent.messages[sent.messages.length - 1];
+  const { parts } = lastMessage(sent);
   return parts[parts.length - 1] as Record<string, unknown>;
 };
 
@@ -276,7 +278,7 @@ describe("ChatView 的自动发送与起手按钮", () => {
     await act(async () => new Promise((resolve) => setTimeout(resolve, 80)));
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(requests()[0].messages.at(-1)?.parts[0]).toMatchObject({ text: "复习一下" });
+    expect(lastMessage(requests()[0]).parts[0]).toMatchObject({ text: "复习一下" });
   });
 
   it("没有 autoSend 就什么都不发", async () => {
@@ -291,6 +293,6 @@ describe("ChatView 的自动发送与起手按钮", () => {
     act(() => button?.click());
     await settle(1);
 
-    expect(requests()[0].messages.at(-1)?.parts[0]).toMatchObject({ text: "考我一道题。" });
+    expect(lastMessage(requests()[0]).parts[0]).toMatchObject({ text: "考我一道题。" });
   });
 });

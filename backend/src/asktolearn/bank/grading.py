@@ -98,9 +98,15 @@ class _GeneratedRubric(BaseModel):
     notes: str = Field(default="", max_length=500)
 
 
+Verdict = Literal["hit", "partial", "miss"]
+
+
 class StepScore(BaseModel):
     title: str = Field(min_length=1, max_length=60)
     score: float = Field(ge=0)
+    # 前端要显示「得分 / 满分」和命中徽标，所以把采分点的满分和命中程度一起带出去。
+    max: float = Field(gt=0)
+    verdict: Verdict = "miss"
     comment: str = Field(default="", max_length=500)
 
 
@@ -115,9 +121,6 @@ class Comment(BaseModel):
 class GradeError(BaseModel):
     type: Literal["concept", "method", "calculation", "reading"]
     evidence: str = Field(min_length=1, max_length=600)
-
-
-Verdict = Literal["hit", "partial", "miss"]
 
 
 class _PointVerdict(BaseModel):
@@ -270,6 +273,8 @@ def _normalize(raw: _RawGrade, rubric: Rubric) -> Graded:
         StepScore(
             title=point.title,
             score=point_score(point.max, verdicts[index].verdict),
+            max=point.max,
+            verdict=verdicts[index].verdict,
             comment=verdicts[index].comment,
         )
         for index, point in enumerate(rubric.steps, start=1)

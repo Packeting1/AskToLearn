@@ -226,6 +226,12 @@ def test_a_text_answer_comes_back_graded_point_by_point(tmp_path: Path) -> None:
         ("结论", 1.5),
     ]
     assert body["steps"][0]["comment"] == "第 1 点：考生原话"
+    # 前端要显示「得分 / 满分」和命中徽标。
+    assert [(step["max"], step["verdict"]) for step in body["steps"]] == [
+        (4.0, "hit"),
+        (3.0, "hit"),
+        (3.0, "partial"),
+    ]
     assert body["comments"][0]["x"] == 0.1
     assert body["errors"][0]["type"] == "method"
     assert body["summary"] == "命中 2 个采分点，最该补「结论」这一条。"

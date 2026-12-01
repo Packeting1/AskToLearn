@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useSelectionQuote } from "../hooks/useSelectionQuote";
 import { useSpeaker } from "../hooks/useSpeaker";
 import type { Capabilities } from "../lib/api";
+import type { Starter } from "../lib/learning";
 import { thinkingOptions, transport } from "../lib/chat";
 import { describeError } from "../lib/errors";
 import type { ConversationSummary } from "../lib/history";
@@ -46,6 +47,10 @@ interface ChatViewProps {
   onQuoteBoard?: () => Promise<File | undefined>;
   /** 打开时先放进输入框的图片（画板里框选出来的那块）。 */
   initialFiles?: File[];
+  /** 挂载后自动发出的第一条提问（复习入口）；只发一次。 */
+  autoSend?: string;
+  /** 空会话欢迎页上的起手按钮，点击等于发送对应文字。 */
+  starters?: Starter[];
   onPersist: (id: string, messages: UIMessage[]) => void;
 }
 
@@ -67,6 +72,8 @@ export function ChatView({
   showWelcome = true,
   onQuoteBoard,
   initialFiles,
+  autoSend,
+  starters,
   onPersist,
 }: ChatViewProps) {
   // 每次换会话都重新挂载（key 是会话 id），所以 id 和初始消息只在挂载时读取一次；
@@ -229,6 +236,23 @@ export function ChatView({
     else void sendMessage({ files: images }, options);
   }
 
+  // 延后到定时器里发：StrictMode 会先挂载再卸载再挂载，卸载时的清理会 stop() 刚发出的请求，
+  // 定时器在清理里被取消，只有最后一次挂载的那个会真的发。
+  const sendRef = useRef(send);
+  useEffect(() => {
+    sendRef.current = send;
+  });
+  const autoSent = useRef(false);
+  useEffect(() => {
+    if (!autoSend) return;
+    const timer = window.setTimeout(() => {
+      if (autoSent.current) return;
+      autoSent.current = true;
+      sendRef.current(autoSend);
+    });
+    return () => window.clearTimeout(timer);
+  }, [autoSend]);
+
   function speakSelection(text: string) {
     if (speaking?.id === SELECTION_ID) stopSpeaking();
     else speak(SELECTION_ID, text);
@@ -263,6 +287,8 @@ export function ChatView({
             onStopSpeak={interruptSpeech}
             onOpenChild={onOpenChild}
             showWelcome={showWelcome}
+            starters={starters}
+            onStart={(text) => send(text)}
             endRef={endRef}
           />
           {error && (

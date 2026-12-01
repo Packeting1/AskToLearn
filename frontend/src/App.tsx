@@ -16,7 +16,8 @@ import { ChatView } from "./components/ChatView";
 import { FileViewer } from "./components/FileViewer";
 import { LearningPanel } from "./components/LearningPanel";
 import { NotebookPanel } from "./components/NotebookPanel";
-import { SettingsModal } from "./components/SettingsModal";
+import { ProfilePage } from "./components/ProfilePage";
+import { SettingsView } from "./components/SettingsView";
 import { useCapabilities } from "./hooks/useCapabilities";
 import { DarkModeContext, useDarkMode } from "./hooks/useDarkMode";
 import { useChildSessions } from "./hooks/useChildSessions";
@@ -44,7 +45,7 @@ import { fileId } from "./lib/fileId";
 import { type ChildAnchor, type ConversationSummary, newConversationId } from "./lib/history";
 import { toBase64 } from "./lib/images";
 import { openLinksExternally } from "./lib/links";
-import { reviewPrompt, starters } from "./lib/learning";
+import { type LearningTab, profileCard, reviewPrompt, starters } from "./lib/learning";
 import { textOf } from "./lib/messages";
 import { type BookmarkSource, addBookmark, fileSource, quizPrompt } from "./lib/notebook";
 import {
@@ -124,13 +125,18 @@ function Workspace({
   // iPad 上不能运行后端，首次启动必须先填写服务器地址。
   const [firstRun, setFirstRun] = useState(() => isIOSDevice() && !hasSavedConfig(localStorage));
   const [config, setConfig] = useState(getConfig);
-  const [settingsOpen, setSettingsOpen] = useState(firstRun);
+  /** 设置和个人资料共用一个整屏面板；两者可以互相进入。 */
+  const [sheet, setSheet] = useState<
+    { view: "settings" } | { view: "profile"; focus?: "memory"; from?: "settings" } | undefined
+  >(() => (firstRun ? { view: "settings" } : undefined));
   const [session, setSession] = useState<Session>(() => ({
     id: newConversationId(),
     messages: [],
   }));
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [learningOpen, setLearningOpen] = useState(false);
+  /** 「我的学习」当前页签；个人资料里的错题本入口直接落到错题本。 */
+  const [learningTab, setLearningTab] = useState<LearningTab>("learning");
   const [notebookOpen, setNotebookOpen] = useState(false);
   const { message } = AntApp.useApp();
   const [activeChild, setActiveChild] = useState<ActiveChild>();
@@ -215,7 +221,7 @@ function Workspace({
 
   // 外接键盘（妙控键盘）上按 Esc：先关阅读器；全屏画板先退回侧边，侧边才关掉。
   const overlayOpen = boardOpen || readerFile !== undefined;
-  const modalOpen = settingsOpen || activeChild !== undefined;
+  const modalOpen = sheet !== undefined || activeChild !== undefined;
   useEffect(() => {
     if (!overlayOpen || modalOpen) return;
     const onKey = (event: KeyboardEvent) => {
@@ -521,6 +527,7 @@ function Workspace({
     startNew();
   }
 
+  const card = profileCard(summary.goal, summary.examDaysLeft);
   const panel = (
     <ConversationPanel
       items={history.items}
@@ -532,6 +539,13 @@ function Workspace({
       onRename={(id, next) => void history.rename(id, next)}
       onDelete={(id) => void deleteConversation(id)}
       onLoadMore={history.loadMore}
+      profile={{
+        ...card,
+        onOpen: () => {
+          setDrawerOpen(false);
+          setSheet({ view: "profile" });
+        },
+      }}
       learning={
         capabilities.learning
           ? {
@@ -555,7 +569,7 @@ function Workspace({
       }
       onOpenSettings={() => {
         setDrawerOpen(false);
-        setSettingsOpen(true);
+        setSheet({ view: "settings" });
       }}
     />
   );
@@ -857,6 +871,8 @@ function Workspace({
       {capabilities.learning && (
         <LearningPanel
           open={learningOpen}
+          tab={learningTab}
+          onTabChange={setLearningTab}
           onClose={() => setLearningOpen(false)}
           onReview={(names) => {
             setLearningOpen(false);
@@ -866,28 +882,83 @@ function Workspace({
             setLearningOpen(false);
             startNew(text);
           }}
+          onOpenProfile={() => {
+            setLearningOpen(false);
+            setSheet({ view: "profile" });
+          }}
           onChanged={refreshLearning}
         />
       )}
 
-      {settingsOpen && (
-        <SettingsModal
+      {sheet?.view === "settings" && (
+        <SettingsView
           config={config}
           preferences={preferences}
+          capabilities={capabilities}
+          online={online}
           hint={
             firstRun
               ? "请输入服务器上后端的地址，例如 http://192.168.1.10:8000"
               : undefined
           }
           hasHistory={history.items.length > 0}
-          onClearHistory={() => void clearHistory()}
-          onClose={() => setSettingsOpen(false)}
-          onSave={(nextConfig, nextPreferences) => {
-            setConfig(updateConfig(nextConfig));
-            onPreferences(updatePreferences(nextPreferences));
-            setFirstRun(false);
-            setSettingsOpen(false);
+          profile={card}
+          onSaveConfig={(next) => {
+            setConfig(updateConfig(next));
+            // 首次启动填完地址就直接回到对话，不用再点一次关闭。
+            if (firstRun) {
+              setFirstRun(false);
+              setSheet(undefined);
+            }
           }}
+          onPreferences={onPreferences}
+          onClose={() => setSheet(undefined)}
+          onOpenProfile={(focus) => setSheet({ view: "profile", focus, from: "settings" })}
+          onOpenLearning={
+            capabilities.learning
+              ? () => {
+                  setSheet(undefined);
+                  setLearningTab("learning");
+                  setLearningOpen(true);
+                }
+              : undefined
+          }
+          onOpenNotebook={
+            capabilities.learning
+              ? () => {
+                  setSheet(undefined);
+                  setNotebookOpen(true);
+                }
+              : undefined
+          }
+          onClearHistory={() => void clearHistory()}
+        />
+      )}
+
+      {sheet?.view === "profile" && (
+        <ProfilePage
+          capabilities={capabilities}
+          summary={summary}
+          focus={sheet.focus}
+          onClose={() => setSheet(undefined)}
+          onBack={sheet.from === "settings" ? () => setSheet({ view: "settings" }) : undefined}
+          onOpenSettings={
+            sheet.from === "settings" ? undefined : () => setSheet({ view: "settings" })
+          }
+          onOpenLearning={(tab) => {
+            setSheet(undefined);
+            setLearningTab(tab);
+            setLearningOpen(true);
+          }}
+          onOpenNotebook={
+            capabilities.learning
+              ? () => {
+                  setSheet(undefined);
+                  setNotebookOpen(true);
+                }
+              : undefined
+          }
+          onChanged={refreshLearning}
         />
       )}
     </div>

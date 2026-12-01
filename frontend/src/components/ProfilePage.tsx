@@ -1,0 +1,184 @@
+import { BookOutlined, BulbOutlined, SettingOutlined } from "@ant-design/icons";
+import { Alert, App as AntApp, Button, Spin } from "antd";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import type { LearningSummary } from "../hooks/useLearningSummary";
+import type { Capabilities } from "../lib/api";
+import {
+  type LearningTab,
+  type LearningView,
+  type Note,
+  fetchLearning,
+  fetchNotes,
+  profileCard,
+} from "../lib/learning";
+import { Facts } from "./profile/Facts";
+import { LearningAnalysis } from "./profile/LearningAnalysis";
+import { MemoryManager } from "./profile/MemoryManager";
+import { type Row, SettingsGroup } from "./settings/Rows";
+import { Sheet } from "./settings/Sheet";
+
+interface ProfilePageProps {
+  capabilities: Capabilities;
+  /** 侧栏摘要，画像还没读回来时先拿它顶。 */
+  summary: LearningSummary;
+  /** 从设置里点「AI 的记忆」进来：打开就滚到记忆那一段。 */
+  focus?: "memory";
+  onClose: () => void;
+  /** 从设置里进来的：左上角是返回设置。 */
+  onBack?: () => void;
+  /** 从侧栏进来的：右上角是去设置。 */
+  onOpenSettings?: () => void;
+  onOpenLearning: (tab: LearningTab) => void;
+  onOpenNotebook?: () => void;
+  /** 画像或笔记改了，侧栏摘要要跟着刷新。 */
+  onChanged: () => void;
+}
+
+function valueOf(facts: LearningView["profile"], key: string): string | undefined {
+  return facts.find((item) => item.key === key)?.value ?? undefined;
+}
+
+/** 个人资料页：头卡 → AI 对你的了解 → 学习分析 → AI 的记忆 → 复查回看。 */
+export function ProfilePage({
+  capabilities,
+  summary,
+  focus,
+  onClose,
+  onBack,
+  onOpenSettings,
+  onOpenLearning,
+  onOpenNotebook,
+  onChanged,
+}: ProfilePageProps) {
+  const { message } = AntApp.useApp();
+  const [data, setData] = useState<{ learning: LearningView; notes: Note[] }>();
+  const [failed, setFailed] = useState(false);
+  const controller = useRef<AbortController>(undefined);
+  const memory = useRef<HTMLDivElement>(null);
+
+  const reload = useCallback(() => {
+    controller.current?.abort();
+    const current = new AbortController();
+    controller.current = current;
+    return Promise.all([fetchLearning(current.signal), fetchNotes(current.signal)]).then(
+      ([learning, notes]) => {
+        if (current.signal.aborted) return;
+        setData({ learning, notes });
+        setFailed(false);
+      },
+      () => {
+        if (!current.signal.aborted) setFailed(true);
+      },
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!capabilities.learning) return;
+    void reload();
+    return () => controller.current?.abort();
+  }, [capabilities.learning, reload]);
+
+  useEffect(() => {
+    if (focus !== "memory" || !data) return;
+    memory.current?.scrollIntoView?.({ block: "start" });
+  }, [focus, data]);
+
+  const change = useCallback(
+    async (action: () => Promise<unknown>) => {
+      try {
+        await action();
+      } catch (error) {
+        void message.error(error instanceof Error ? error.message : "操作失败");
+      }
+      // 失败也刷新：可能别处已经改过了，界面要和后端一致。
+      await reload();
+      onChanged();
+    },
+    [message, reload, onChanged],
+  );
+
+  const facts = data?.learning.profile;
+  const card = profileCard(
+    facts ? (valueOf(facts, "goal") ?? null) : summary.goal,
+    data ? data.learning.exam_days_left : summary.examDaysLeft,
+  );
+  const meta = facts && [valueOf(facts, "stage"), valueOf(facts, "subjects")].filter(Boolean).join(" · ");
+
+  const reviewRows: Row[] = [
+    {
+      key: "mistakes",
+      icon: <BulbOutlined />,
+      tone: "orange",
+      label: "错题本",
+      value: "做错的题再做一遍",
+      onClick: () => onOpenLearning("mistakes"),
+    },
+  ];
+  if (onOpenNotebook) {
+    reviewRows.push({
+      key: "notebook",
+      icon: <BookOutlined />,
+      tone: "green",
+      label: "笔记本",
+      value: "收藏过的段落",
+      onClick: onOpenNotebook,
+    });
+  }
+  // 答题记录、试卷历史、调查问卷由 FE-R 加进这个数组。
+
+  return (
+    <Sheet
+      title="个人资料"
+      onClose={onClose}
+      onBack={onBack}
+      extra={
+        onOpenSettings && (
+          <Button type="text" icon={<SettingOutlined />} aria-label="设置" onClick={onOpenSettings} />
+        )
+      }
+    >
+      <div className="profile-page">
+        <header className="profile-hero">
+          <span className="profile-avatar profile-avatar-large">{card.initial}</span>
+          <div className="profile-hero-text">
+            <p className="profile-hero-title">{card.title}</p>
+            <p className="profile-hero-sub">{card.subtitle}</p>
+            {meta && <p className="profile-hero-meta">{meta}</p>}
+          </div>
+        </header>
+
+        {!capabilities.learning && (
+          <p className="settings-footnote">
+            后端没有开启长期记忆，个人资料、AI 的记忆和学习分析都用不了。在后端开启后重启就能看到。
+          </p>
+        )}
+
+        {capabilities.learning &&
+          (failed ? (
+            <Alert
+              type="error"
+              showIcon
+              title="读不到学习数据，确认后端已启动并开启了记忆功能。"
+            />
+          ) : data ? (
+            <Facts profile={data.learning.profile} noteCount={data.notes.length} change={change} />
+          ) : (
+            <Spin className="profile-loading" />
+          ))}
+
+        {capabilities.learning && <LearningAnalysis />}
+
+        {capabilities.learning && data && (
+          <div ref={memory}>
+            <MemoryManager notes={data.notes} change={change} />
+          </div>
+        )}
+
+        {capabilities.learning && (
+          <SettingsGroup title="复查回看" rows={reviewRows} />
+        )}
+      </div>
+    </Sheet>
+  );
+}

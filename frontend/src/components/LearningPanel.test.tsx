@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import { App as AntApp } from "antd";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Concept, LearningView, Note } from "../lib/learning";
+import type { Concept, LearningTab, LearningView } from "../lib/learning";
 import type { Mistake, MistakeList } from "../lib/mistakes";
 import type { PlanView } from "../lib/plan";
 import { LearningPanel } from "./LearningPanel";
@@ -32,7 +32,6 @@ const PROFILE = [
 ];
 
 let view: LearningView;
-let notes: Note[];
 let mistakes: MistakeList;
 let plan: PlanView;
 let calls: { method: string; url: string; body?: unknown }[];
@@ -52,7 +51,6 @@ function stubBackend() {
         return new Response(JSON.stringify({ detail }), { status: 422 });
       }
       if (method === "GET" && url === "/learning") return Response.json(view);
-      if (method === "GET" && url === "/memory") return Response.json({ notes });
       if (method === "GET" && url === "/learning/mistakes") return Response.json(mistakes);
       if (method === "GET" && url === "/plan") return Response.json(plan);
       if (method === "POST" && url.endsWith("/answer")) {
@@ -69,25 +67,42 @@ async function flush() {
   });
 }
 
-async function mount(
-  handlers: {
-    onReview?: (names: string[]) => void;
-    onAsk?: (text: string) => void;
-    onChanged?: () => void;
-  } = {},
-) {
+interface Handlers {
+  onReview?: (names: string[]) => void;
+  onAsk?: (text: string) => void;
+  onChanged?: () => void;
+  onOpenProfile?: () => void;
+  onTabChange?: (tab: LearningTab) => void;
+  tab?: LearningTab;
+}
+
+/** 页签由外面拿着（App 要能指定落在哪一页），所以测试里也得跟着换。 */
+function Harness({ handlers }: { handlers: Handlers }) {
+  const [tab, setTab] = useState<LearningTab>(handlers.tab ?? "learning");
+  return (
+    <LearningPanel
+      open
+      tab={tab}
+      onTabChange={(next) => {
+        setTab(next);
+        handlers.onTabChange?.(next);
+      }}
+      onClose={() => {}}
+      onReview={handlers.onReview ?? (() => {})}
+      onAsk={handlers.onAsk ?? (() => {})}
+      onOpenProfile={handlers.onOpenProfile ?? (() => {})}
+      onChanged={handlers.onChanged ?? (() => {})}
+    />
+  );
+}
+
+async function mount(handlers: Handlers = {}) {
   const container = document.createElement("div");
   document.body.append(container);
   act(() => {
     createRoot(container).render(
       <AntApp>
-        <LearningPanel
-          open
-          onClose={() => {}}
-          onReview={handlers.onReview ?? (() => {})}
-          onAsk={handlers.onAsk ?? (() => {})}
-          onChanged={handlers.onChanged ?? (() => {})}
-        />
+        <Harness handlers={handlers} />
       </AntApp>,
     );
   });
@@ -144,10 +159,6 @@ beforeEach(() => {
     profile: PROFILE,
     exam_days_left: 25,
   };
-  notes = [
-    { id: 1, text: "常漏负号", created_at: "", kind: "habit" },
-    { id: 2, text: "不懂等价无穷小", created_at: "", kind: "confusion" },
-  ];
   mistakes = {
     mistakes: [mistake("m1"), mistake("m2", { concept: "导数" }), mistake("m3", { resolved_at: "2026-12-02T00:00:00Z" })],
     open_total: 2,
@@ -224,79 +235,26 @@ describe("LearningPanel", () => {
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
-  it("点画像一项可以编辑，失焦保存发 PUT；未知项显示\"还不知道\"", async () => {
-    await mount();
-    expect(byLabel("编辑目标院校与专业")?.textContent).toBe("还不知道");
+  it("学情页签里留一行指向个人资料，点了把控制权交出去", async () => {
+    const onOpenProfile = vi.fn();
+    await mount({ onOpenProfile });
 
-    act(() => byLabel("编辑目标院校与专业")?.click());
-    const input = byLabel("目标院校与专业") as HTMLInputElement;
-    act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, " 清华 计算机 ");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await act(async () => input.blur());
-    await flush();
-
-    expect(calls).toContainEqual({ method: "PUT", url: "/learning/profile/goal", body: { value: "清华 计算机" } });
+    const link = $<HTMLButtonElement>(".learning-profile-link");
+    expect(link?.textContent).toContain("AI 了解到的你");
+    act(() => link?.click());
+    expect(onOpenProfile).toHaveBeenCalledTimes(1);
   });
 
-  it("没改内容就失焦不发请求", async () => {
-    await mount();
-    act(() => byLabel("编辑当前阶段")?.click());
-    await act(async () => (byLabel("当前阶段") as HTMLInputElement).blur());
-    await flush();
-    expect(calls.some((call) => call.method === "PUT")).toBe(false);
-  });
+  it("可以由外面指定落在哪一页签，点页签会回调", async () => {
+    const onTabChange = vi.fn();
+    await mount({ tab: "mistakes", onTabChange });
 
-  it("笔记按类型分组，可以修改、删除、清空，也能新增", async () => {
-    await mount();
-    const kinds = [...document.querySelectorAll(".note-group")].map((group) => group.getAttribute("data-kind"));
-    expect(kinds).toEqual(["habit", "confusion"]);
+    expect($(".ant-tabs-tab-active")?.textContent).toContain("错题本");
+    expect(textOfBody()).toContain("你当时选的：A. 零");
 
-    act(() => byLabel("编辑笔记：常漏负号")?.click());
-    const input = byLabel("笔记：常漏负号") as HTMLInputElement;
-    act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "常漏负号和括号");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await act(async () => input.blur());
-    await flush();
-    expect(calls).toContainEqual({ method: "PATCH", url: "/memory/1", body: { text: "常漏负号和括号" } });
-
-    const kindSelect = byLabel("分类：常漏负号")?.closest(".ant-select");
-    act(() => void kindSelect?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
-    const option = [...document.querySelectorAll<HTMLElement>(".ant-select-item-option")].find(
-      (item) => item.textContent === "卡点",
-    );
-    act(() => option?.click());
-    await flush();
-    expect(calls).toContainEqual({
-      method: "PATCH",
-      url: "/memory/1",
-      body: { text: "常漏负号", kind: "confusion" },
-    });
-
-    act(() => byLabel("删除笔记：不懂等价无穷小")?.click());
-    await flush();
-    confirm();
-    await flush();
-    expect(calls).toContainEqual({ method: "DELETE", url: "/memory/2", body: undefined });
-
-    const add = byLabel("新笔记") as HTMLInputElement;
-    act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(add, "想多做真题");
-      add.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    act(() => $<HTMLElement>(".note-add button")?.click());
-    await flush();
-    expect(calls).toContainEqual({ method: "POST", url: "/memory", body: { text: "想多做真题", kind: "other" } });
-
-    const clear = [...document.querySelectorAll<HTMLElement>(".learning-subhead button")].find((b) => b.textContent === "清空全部");
-    act(() => clear?.click());
-    await flush();
-    confirm();
-    await flush();
-    expect(calls).toContainEqual({ method: "DELETE", url: "/memory", body: undefined });
+    await openTab("学情");
+    expect(onTabChange).toHaveBeenCalledWith("learning");
+    expect($(".ant-tabs-tab-active")?.textContent).toContain("学情");
   });
 
   it("操作失败时提示后端给的原因，并照样刷新", async () => {

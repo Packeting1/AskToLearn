@@ -10,7 +10,10 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 afterEach(() => document.body.replaceChildren());
 
-function render(learning?: { dueCount: number; onOpen: () => void }): HTMLElement {
+function render(
+  learning?: { dueCount: number; onOpen: () => void },
+  profile?: { initial: string; title: string; subtitle: string; onOpen: () => void },
+): HTMLElement {
   const container = document.createElement("div");
   document.body.append(container);
   act(() => {
@@ -28,6 +31,7 @@ function render(learning?: { dueCount: number; onOpen: () => void }): HTMLElemen
           onOpenSettings={() => {}}
           onLoadMore={() => {}}
           learning={learning}
+          profile={profile}
         />
       </AntApp>,
     );
@@ -56,5 +60,37 @@ describe("ConversationPanel 的\"我的学习\"入口", () => {
   it("没有到期的知识点时不显示徽标", () => {
     const container = render({ dueCount: 0, onOpen: () => {} });
     expect(learningButton(container)?.querySelector(".ant-badge-count")).toBeNull();
+  });
+});
+
+describe("ConversationPanel 的个人资料行", () => {
+  it("排在最上面，显示头像字和目标，点了进个人资料", () => {
+    const onOpen = vi.fn();
+    const container = render(undefined, {
+      initial: "清",
+      title: "清华 计算机",
+      subtitle: "距考试还有 40 天",
+      onOpen,
+    });
+
+    const row = container.querySelector<HTMLButtonElement>(".sidebar-profile");
+    expect(row?.querySelector(".profile-avatar")?.textContent).toBe("清");
+    expect(row?.textContent).toContain("清华 计算机");
+    expect(row?.textContent).toContain("距考试还有 40 天");
+    const footer = container.querySelector(".sidebar-footer");
+    expect(footer?.firstElementChild).toBe(row);
+
+    act(() => row?.click());
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("没有画像时显示「设置个人资料」", () => {
+    const container = render(undefined, {
+      initial: "我",
+      title: "设置个人资料",
+      subtitle: "填一下目标院校和考试日期",
+      onOpen: () => {},
+    });
+    expect(container.querySelector(".sidebar-profile")?.textContent).toContain("设置个人资料");
   });
 });

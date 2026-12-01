@@ -17,7 +17,7 @@ import {
   hasSavedConfig,
   updateConfig,
 } from "./lib/backend";
-import { newConversationId } from "./lib/history";
+import { type ConversationSummary, newConversationId } from "./lib/history";
 import { openLinksExternally } from "./lib/links";
 import { type Preferences, getPreferences, updatePreferences } from "./lib/prefs";
 import { isIOSDevice } from "./lib/platform";
@@ -67,6 +67,15 @@ function Workspace({
     messages: [],
   }));
   const [drawerOpen, setDrawerOpen] = useState(false);
+  /** 当前主会话上挂着的子引用会话（BTW），显示成正文里的小气泡。 */
+  const [childSessions, setChildSessions] = useState<ConversationSummary[]>([]);
+  /** 正在打开的子会话；有值时右侧抽屉显示它。 */
+  const [activeChild, setActiveChild] = useState<{
+    id: string;
+    messages: UIMessage[];
+    contextCount: number;
+    quote?: string;
+  }>();
 
   const online = useBackendOnline(config);
   const capabilities = useCapabilities(config, online);
@@ -87,13 +96,57 @@ function Workspace({
 
   const title = history.items.find((item) => item.id === session.id)?.title ?? "新对话";
 
+  const loadChildren = history.children;
+  useEffect(() => {
+    let active = true;
+    void loadChildren(session.id).then((items) => {
+      if (active) setChildSessions(items);
+    });
+    return () => {
+      active = false;
+    };
+  }, [loadChildren, session.id]);
+
+  /** 打开一个子会话（BTW），抽屉里接着聊。 */
+  async function openChild(id: string) {
+    const stored = await history.load(id);
+    if (!stored) return;
+    setActiveChild({
+      id: stored.id,
+      messages: stored.messages,
+      contextCount: stored.contextCount ?? 0,
+      quote: stored.anchor?.quote,
+    });
+  }
+
+  /**
+   * 选中回答里的一段话，新开一个子会话：带上主会话到这一刻为止的全部消息当上下文，
+   * 之后主会话怎么聊都不再进这个子会话。
+   */
+  async function quoteInChild(quote: string, messageId: string) {
+    const id = await history.createChild(session.id, { messageId, quote }, session.messages);
+    setChildSessions(await history.children(session.id));
+    await openChild(id);
+  }
+
+  const persistChild = history.saveChild;
+  const refreshChildren = history.children;
+  const persistChildMessages = useCallback(
+    (id: string, messages: UIMessage[]) => {
+      void persistChild(id, messages).then(() => refreshChildren(session.id).then(setChildSessions));
+    },
+    [persistChild, refreshChildren, session.id],
+  );
+
   function startNew() {
     setSession({ id: newConversationId(), messages: [] });
     setDrawerOpen(false);
+    setActiveChild(undefined);
   }
 
   async function openConversation(id: string) {
     setDrawerOpen(false);
+    setActiveChild(undefined);
     if (id === session.id) return;
     const stored = await history.load(id);
     if (stored) setSession({ id: stored.id, messages: stored.messages });
@@ -102,6 +155,7 @@ function Workspace({
   async function deleteConversation(id: string) {
     deleted.current.add(id);
     await history.remove(id);
+    setActiveChild(undefined);
     if (id === session.id) startNew();
   }
 
@@ -174,9 +228,42 @@ function Workspace({
           showThinking={preferences.showThinking}
           thinking={preferences.thinking}
           onThinking={(level) => onPreferences(updatePreferences({ ...preferences, thinking: level }))}
+          childSessions={childSessions}
+          onOpenChild={(id) => void openChild(id)}
+          onQuoteChild={(quote, messageId) => void quoteInChild(quote, messageId)}
           onPersist={persist}
         />
       </main>
+
+      <Drawer
+        open={activeChild !== undefined}
+        onClose={() => setActiveChild(undefined)}
+        placement="right"
+        width={480}
+        title="顺便一提"
+        className="btw-drawer"
+        styles={{ body: { padding: 0, display: "flex", flexDirection: "column" } }}
+      >
+        {activeChild && (
+          <ChatView
+            key={activeChild.id}
+            sessionId={activeChild.id}
+            initialMessages={activeChild.messages}
+            contextCount={activeChild.contextCount}
+            initialQuote={activeChild.quote}
+            capabilities={capabilities}
+            autoRead={preferences.autoRead}
+            speechRate={preferences.speechRate}
+            sendShortcut={preferences.sendShortcut}
+            showThinking={preferences.showThinking}
+            thinking={preferences.thinking}
+            onThinking={(level) =>
+              onPreferences(updatePreferences({ ...preferences, thinking: level }))
+            }
+            onPersist={persistChildMessages}
+          />
+        )}
+      </Drawer>
 
       {settingsOpen && (
         <SettingsModal
@@ -212,6 +299,17 @@ export default function App() {
   }, [dark, preferences.fontSize]);
 
   useEffect(openLinksExternally, []);
+
+  // 桌面端不要浏览器自带的右键菜单（刷新、另存为那一套）；输入框里要留着，否则连粘贴都没有。
+  useEffect(() => {
+    const block = (event: MouseEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest("input, textarea, [contenteditable='true']")) return;
+      event.preventDefault();
+    };
+    document.addEventListener("contextmenu", block);
+    return () => document.removeEventListener("contextmenu", block);
+  }, []);
 
   return (
     <ConfigProvider

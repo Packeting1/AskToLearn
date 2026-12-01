@@ -1,7 +1,13 @@
 import type { UIMessage } from "ai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { type ConversationSummary, type HistoryStore, openHistory } from "../lib/history";
+import {
+  type ChildAnchor,
+  type ConversationSummary,
+  type HistoryStore,
+  newConversationId,
+  openHistory,
+} from "../lib/history";
 
 /** 侧栏一次显示 20 条，滚到底再取下一页。 */
 const PAGE_SIZE = 20;
@@ -84,6 +90,38 @@ export function useHistory() {
 
   const load = useCallback((id: string) => store.load(id), [store]);
 
+  /** 主会话下挂着的子引用会话（BTW）。 */
+  const children = useCallback((parentId: string) => store.children(parentId), [store]);
+
+  /**
+   * 新开一个子引用会话：消息里带着主会话到这一刻为止的上下文，
+   * 之后主会话怎么聊都不影响它。
+   */
+  const createChild = useCallback(
+    async (parentId: string, anchor: ChildAnchor, messages: UIMessage[]) => {
+      const id = newConversationId();
+      await store.save({
+        id,
+        updatedAt: Date.now(),
+        title: "顺便一提",
+        parentId,
+        anchor,
+        contextCount: messages.length,
+        messages,
+      });
+      return id;
+    },
+    [store],
+  );
+
+  /** 子会话继续聊时保存：上下文条数、挂在哪里都不变，只更新消息和条数。 */
+  const saveChild = useCallback(
+    async (id: string, messages: UIMessage[]) => {
+      await store.save({ id, updatedAt: Date.now(), messages });
+    },
+    [store],
+  );
+
   const rename = useCallback(
     async (id: string, title: string) => {
       const trimmed = title.trim();
@@ -129,6 +167,9 @@ export function useHistory() {
     loadMore,
     save,
     load,
+    children,
+    createChild,
+    saveChild,
     rename,
     remove,
     clear,

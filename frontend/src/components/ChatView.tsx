@@ -1,6 +1,12 @@
-import { MessageOutlined } from "@ant-design/icons";
+import {
+  BranchesOutlined,
+  CopyOutlined,
+  MessageOutlined,
+  PauseCircleOutlined,
+  SoundOutlined,
+} from "@ant-design/icons";
 import { useChat } from "@ai-sdk/react";
-import { Alert, Button } from "antd";
+import { Alert, App as AntApp, Button } from "antd";
 import type { FileUIPart, UIMessage } from "ai";
 import { useEffect, useRef, useState } from "react";
 
@@ -9,6 +15,7 @@ import { useSpeaker } from "../hooks/useSpeaker";
 import type { Capabilities } from "../lib/api";
 import { thinkingOptions, transport } from "../lib/chat";
 import { describeError } from "../lib/errors";
+import type { ConversationSummary } from "../lib/history";
 import { textOf } from "../lib/messages";
 import type { SendShortcut, ThinkingLevel } from "../lib/prefs";
 import { Composer } from "./Composer";
@@ -16,10 +23,38 @@ import { MessageList } from "./MessageList";
 
 const STICK_THRESHOLD_PX = 120;
 const SAVE_DELAY_MS = 500;
+/** 朗读选中文字时用的假消息 id，和真的消息 id 不会撞。 */
+const SELECTION_ID = "selection";
+
+/**
+ * 剪贴板 API 要安全上下文和权限，老 WebView 还会拒绝；退回临时 textarea 的复制。
+ * 这个退路也得在用户点击的调用栈里跑，所以同步执行。
+ */
+function legacyCopy(text: string): boolean {
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  document.body.append(area);
+  area.select();
+  let copied: boolean;
+  try {
+    copied = document.execCommand("copy");
+  } catch {
+    copied = false;
+  }
+  area.remove();
+  return copied;
+}
 
 interface ChatViewProps {
   sessionId: string;
   initialMessages: UIMessage[];
+  /** 子会话：前 N 条是从主会话继承的上下文，不显示在对话里。 */
+  contextCount?: number;
+  /** 新开的子会话预填的引用。 */
+  initialQuote?: string;
   capabilities: Capabilities;
   autoRead: boolean;
   speechRate: number;
@@ -28,12 +63,19 @@ interface ChatViewProps {
   /** 提问时想要的思考强度，改动记在偏好里，下次启动还在。 */
   thinking: ThinkingLevel;
   onThinking: (level: ThinkingLevel) => void;
+  /** 这个会话上挂着的子引用会话（BTW）。 */
+  childSessions?: ConversationSummary[];
+  onOpenChild?: (id: string) => void;
+  /** 选中回答里的文字，新开一个子会话。 */
+  onQuoteChild?: (quote: string, messageId: string) => void;
   onPersist: (id: string, messages: UIMessage[]) => void;
 }
 
 export function ChatView({
   sessionId,
   initialMessages,
+  contextCount = 0,
+  initialQuote,
   capabilities,
   autoRead,
   speechRate,
@@ -41,6 +83,9 @@ export function ChatView({
   showThinking,
   thinking,
   onThinking,
+  childSessions = [],
+  onOpenChild = () => {},
+  onQuoteChild,
   onPersist,
 }: ChatViewProps) {
   // 每次换会话都重新挂载（key 是会话 id），所以 id 和初始消息只在挂载时读取一次；
@@ -51,7 +96,8 @@ export function ChatView({
     transport,
   });
   const [speechError, setSpeechError] = useState<string>();
-  const [quote, setQuote] = useState<string>();
+  const [quote, setQuote] = useState<string | undefined>(initialQuote);
+  const { message } = AntApp.useApp();
   const {
     state: speaking,
     speak,
@@ -192,9 +238,36 @@ export function ChatView({
 
   function takeQuote(text: string) {
     setQuote(text);
+    finishSelection();
+  }
+
+  /** 操作条消失，同时收掉浏览器里的选区。 */
+  function finishSelection() {
     dismiss();
     window.getSelection()?.removeAllRanges();
   }
+
+  function copySelection(text: string) {
+    finishSelection();
+    const write = navigator.clipboard?.writeText(text);
+    if (write) {
+      void write
+        .then(() => message.success("已复制"))
+        .catch(() => message.warning(legacyCopy(text) ? "已复制" : "复制失败，用 Ctrl+C 复制吧"));
+      return;
+    }
+    if (!legacyCopy(text)) message.warning("复制失败，用 Ctrl+C 复制吧");
+    else message.success("已复制");
+  }
+
+  function speakSelection(text: string) {
+    if (speaking?.id === SELECTION_ID) stopSpeaking();
+    else speak(SELECTION_ID, text);
+    finishSelection();
+  }
+
+  // 子会话里前 contextCount 条是继承来的上下文，不在抽屉里显示。
+  const visible = contextCount > 0 ? messages.slice(contextCount) : messages;
 
   return (
     <div className="chat">
@@ -210,14 +283,16 @@ export function ChatView({
       >
         <div className="chat-column">
           <MessageList
-            messages={messages}
+            messages={visible}
             status={status}
             capabilities={capabilities}
             speaking={speaking}
             showThinking={showThinking}
+            childSessions={childSessions}
             onSpeak={readMessage}
             onStopSpeak={interruptSpeech}
             onSuggestion={send}
+            onOpenChild={onOpenChild}
             endRef={endRef}
           />
           {error && (
@@ -261,17 +336,52 @@ export function ChatView({
       </div>
 
       {pending && (
-        <Button
-          className="quote-fab"
-          type="primary"
-          shape="round"
-          icon={<MessageOutlined />}
+        <div
+          className="selection-toolbar"
+          style={{ top: pending.top, left: pending.left }}
+          // 点工具条不能把选区弄丢，所以按下时就拦下来。
           onPointerDown={(event) => event.preventDefault()}
           onMouseDown={(event) => event.preventDefault()}
-          onClick={() => takeQuote(pending)}
         >
-          引用提问
-        </Button>
+          <Button
+            type="text"
+            size="small"
+            icon={<CopyOutlined />}
+            onClick={() => copySelection(pending.quote)}
+          >
+            复制
+          </Button>
+          <Button
+            type="text"
+            size="small"
+            icon={speaking?.id === SELECTION_ID ? <PauseCircleOutlined /> : <SoundOutlined />}
+            onClick={() => speakSelection(pending.quote)}
+          >
+            {speaking?.id === SELECTION_ID ? "停止" : "朗读"}
+          </Button>
+          <Button
+            type="text"
+            size="small"
+            icon={<MessageOutlined />}
+            onClick={() => takeQuote(pending.quote)}
+          >
+            引用
+          </Button>
+          {pending.messageId && onQuoteChild && (
+            <Button
+              type="text"
+              size="small"
+              icon={<BranchesOutlined />}
+              onClick={() => {
+                const { quote: text, messageId } = pending;
+                finishSelection();
+                if (messageId) onQuoteChild(text, messageId);
+              }}
+            >
+              子引用
+            </Button>
+          )}
+        </div>
       )}
     </div>
   );

@@ -52,6 +52,10 @@ describe("openHistory", () => {
       id: "c1",
       title: "图片提问",
       updatedAt: 10,
+      parentId: undefined,
+      anchor: undefined,
+      turns: 2,
+      contextCount: 0,
       messages,
     });
     expect(await store.load("missing")).toBeUndefined();
@@ -155,5 +159,85 @@ describe("openHistory", () => {
 
     await store.clear();
     expect(await store.list()).toEqual([]);
+  });
+
+  it("子会话不进侧栏，按主会话查得到，带着挂在哪段话上", async () => {
+    const store = freshStore();
+    await store.save(conversation("main", 1, [message("m1", "主会话")]));
+    await store.save({
+      id: "btw",
+      updatedAt: 2,
+      title: "顺便一提",
+      parentId: "main",
+      anchor: { messageId: "a1", quote: "这里有一段被引用的话" },
+      contextCount: 1,
+      messages: [
+        message("m1", "主会话"),
+        { ...message("m2", "顺便问一句"), role: "user" as const },
+      ],
+    });
+
+    expect((await store.list()).map((item) => item.id)).toEqual(["main"]);
+    expect(await store.children("main")).toEqual([
+      {
+        id: "btw",
+        title: "顺便一提",
+        updatedAt: 2,
+        parentId: "main",
+        anchor: { messageId: "a1", quote: "这里有一段被引用的话" },
+        turns: 1,
+        contextCount: 1,
+      },
+    ]);
+
+    // 分页也不能把子会话数进去。
+    expect(await store.list({ limit: 1 })).toHaveLength(1);
+    expect(await store.list({ offset: 1, limit: 1 })).toEqual([]);
+  });
+
+  it("子会话继续聊：挂载点、上下文条数不变，问的次数跟着涨", async () => {
+    const store = freshStore();
+    await store.save(conversation("main", 1, [message("m1", "主会话")]));
+    await store.save({
+      id: "btw",
+      updatedAt: 2,
+      title: "顺便一提",
+      parentId: "main",
+      anchor: { messageId: "a1", quote: "引用" },
+      contextCount: 1,
+      messages: [message("m1", "主会话")],
+    });
+
+    await store.save({
+      id: "btw",
+      updatedAt: 5,
+      messages: [message("m1", "主会话"), message("m2", "追问"), message("m3", "再追问")],
+    });
+
+    const [child] = await store.children("main");
+    expect(child).toMatchObject({
+      id: "btw",
+      parentId: "main",
+      anchor: { messageId: "a1", quote: "引用" },
+      contextCount: 1,
+      turns: 2,
+    });
+    expect((await store.load("btw"))?.messages).toHaveLength(3);
+  });
+
+  it("删主会话时子会话一起删掉，不留孤儿", async () => {
+    const store = freshStore();
+    await store.save(conversation("main", 1, [message("m1", "主会话")]));
+    await store.save({
+      id: "btw",
+      updatedAt: 2,
+      parentId: "main",
+      anchor: { messageId: "a1", quote: "引用" },
+      messages: [message("m1", "主会话")],
+    });
+
+    await store.remove("main");
+    expect(await store.children("main")).toEqual([]);
+    expect(await store.load("btw")).toBeUndefined();
   });
 });

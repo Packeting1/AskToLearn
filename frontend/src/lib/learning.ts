@@ -1,0 +1,153 @@
+import { ensureOk } from "./api";
+import type { Capabilities } from "./api";
+import { type FetchLike, backendFetch, getConfig } from "./backend";
+
+export interface Concept {
+  name: string;
+  display: string;
+  attempts: number;
+  correct: number;
+  streak: number;
+  box: number;
+  last_at: string;
+  due_at: string;
+}
+
+export interface ProfileItem {
+  key: string;
+  label: string;
+  value: string | null;
+  updated_at: string | null;
+}
+
+export interface LearningView {
+  due: Concept[];
+  weak: Concept[];
+  recent: Concept[];
+  stats: { attempts: number; correct: number; concepts: number };
+  profile: ProfileItem[];
+  exam_days_left: number | null;
+}
+
+export type NoteKind = "habit" | "confusion" | "other";
+
+export interface Note {
+  id: number;
+  text: string;
+  created_at: string;
+  kind: NoteKind;
+}
+
+export const NOTE_KINDS: { kind: NoteKind; label: string }[] = [
+  { kind: "habit", label: "做题习惯" },
+  { kind: "confusion", label: "卡点" },
+  { kind: "other", label: "其他" },
+];
+
+/** 盒子上限，和后端 Leitner 的最高一级一致。 */
+export const MAX_BOX = 6;
+/** 开场白里列出的到期知识点个数，再多就读不完了。 */
+const REVIEW_NAMES = 3;
+
+const backendRequest = backendFetch(getConfig);
+
+async function call(
+  request: FetchLike,
+  path: string,
+  method: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<Response> {
+  const init: RequestInit = { method, signal };
+  if (body !== undefined) {
+    init.headers = { "Content-Type": "application/json" };
+    init.body = JSON.stringify(body);
+  }
+  return ensureOk(await request(path, init));
+}
+
+export async function fetchLearning(
+  signal?: AbortSignal,
+  request: FetchLike = backendRequest,
+): Promise<LearningView> {
+  return (await call(request, "/learning", "GET", undefined, signal)).json();
+}
+
+export async function fetchNotes(
+  signal?: AbortSignal,
+  request: FetchLike = backendRequest,
+): Promise<Note[]> {
+  const body = (await (await call(request, "/memory", "GET", undefined, signal)).json()) as {
+    notes: Note[];
+  };
+  return body.notes;
+}
+
+export async function deleteConcept(name: string, request: FetchLike = backendRequest) {
+  await call(request, `/learning/concepts/${encodeURIComponent(name)}`, "DELETE");
+}
+
+/** 空字符串表示清除这一项。 */
+export async function saveProfile(key: string, value: string, request: FetchLike = backendRequest) {
+  await call(request, `/learning/profile/${key}`, "PUT", { value });
+}
+
+export async function addNote(text: string, kind: NoteKind, request: FetchLike = backendRequest) {
+  await call(request, "/memory", "POST", { text, kind });
+}
+
+export async function updateNote(id: number, text: string, request: FetchLike = backendRequest) {
+  await call(request, `/memory/${id}`, "PATCH", { text });
+}
+
+export async function deleteNote(id: number, request: FetchLike = backendRequest) {
+  await call(request, `/memory/${id}`, "DELETE");
+}
+
+export async function clearNotes(request: FetchLike = backendRequest) {
+  await call(request, "/memory", "DELETE");
+}
+
+export function accuracyPercent(concept: Pick<Concept, "attempts" | "correct">): number {
+  return concept.attempts === 0 ? 0 : Math.round((concept.correct / concept.attempts) * 100);
+}
+
+/** 按本地日历日数，不按 24 小时数：昨晚到期的，今早就该说"已逾期 1 天"。 */
+function localDay(date: Date): number {
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000;
+}
+
+/** 下次复习的相对时间：已经到期（含今天）都说"今天到期"，更早的才说逾期。 */
+export function dueLabel(dueAt: string, now: Date = new Date()): string {
+  const days = localDay(new Date(dueAt)) - localDay(now);
+  if (days < 0) return `已逾期 ${-days} 天`;
+  if (days === 0) return "今天到期";
+  if (days === 1) return "明天";
+  return `${days} 天后`;
+}
+
+export function reviewPrompt(names: string[]): string {
+  return `复习一下这些到期的知识点：${names.slice(0, REVIEW_NAMES).join("、")}。请逐个出题检验，一次一道。`;
+}
+
+export interface Starter {
+  label: string;
+  text: string;
+}
+
+/** 欢迎页的起手按钮：只给当下确实能做的事。 */
+export function starters(
+  capabilities: Pick<Capabilities, "learning" | "quiz">,
+  dueNames: string[],
+  hasConfusion: boolean,
+): Starter[] {
+  const result: Starter[] = [];
+  if (capabilities.learning && dueNames.length > 0) {
+    result.push({ label: `复习到期的 ${dueNames.length} 个知识点`, text: reviewPrompt(dueNames) });
+  }
+  if (capabilities.quiz) result.push({ label: "考我一道题", text: "考我一道题。" });
+  if (capabilities.learning && hasConfusion) {
+    result.push({ label: "讲讲我没搞懂的", text: "讲讲我之前没搞懂的地方，挑一个最要紧的。" });
+  }
+  return result;
+}

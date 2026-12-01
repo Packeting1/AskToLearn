@@ -194,6 +194,10 @@ body {
   border-top: 0.5px solid var(--border);
 }
 
+.learning-badge {
+  margin-inline-start: 6px;
+}
+
 /* 会话列表：圆角行，选中的一行淡蓝底、蓝字，像 iPadOS 的侧栏。 */
 .conversation-list .ant-conversations-item {
   min-height: 40px;
@@ -860,6 +864,160 @@ body {
   align-items: center;
   justify-content: center;
   text-align: center;
+}
+
+.starters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+}
+
+/* 我的学习 */
+.learning-drawer .ant-drawer-header {
+  padding-top: calc(12px + var(--safe-top));
+  padding-right: calc(16px + var(--safe-right));
+}
+
+.learning-drawer .ant-drawer-body {
+  padding-right: calc(16px + var(--safe-right));
+  padding-bottom: calc(16px + var(--safe-bottom));
+}
+
+.learning-loading {
+  display: block;
+  margin-top: 40px;
+}
+
+.learning-section + .learning-section {
+  margin-top: 24px;
+}
+
+.learning-heading {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+.learning-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 16px 0 4px;
+}
+
+.learning-subhead h4 {
+  margin: 0;
+}
+
+h4.learning-subhead {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.learning-hint,
+.exam-countdown {
+  margin: 4px 0;
+  color: var(--muted);
+}
+
+.exam-countdown {
+  font-weight: 600;
+  color: var(--ant-color-primary);
+}
+
+.learning-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 8px 0 4px;
+  text-align: center;
+}
+
+.learning-stats > div {
+  display: flex;
+  flex-direction: column;
+  padding: 10px 4px;
+  background: var(--ant-color-fill-quaternary);
+  border-radius: 12px;
+}
+
+.learning-stats strong {
+  font-size: 20px;
+}
+
+.learning-stats span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.learner-list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.learner-row,
+.concept-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 0;
+  border-bottom: 0.5px solid var(--border);
+}
+
+.learner-label {
+  flex: none;
+  width: 8em;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.inline-edit {
+  flex: 1;
+  height: auto;
+  min-height: 32px;
+  padding-inline: 8px;
+  text-align: start;
+  white-space: normal;
+}
+
+.inline-edit-empty {
+  color: var(--muted);
+}
+
+.concept-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: 6px 0;
+}
+
+.concept-name {
+  font-weight: 600;
+}
+
+.concept-meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.note-group-title {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.note-add {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.note-add .ant-select {
+  flex: none;
+  width: 104px;
 }
 
 /* 输入区：引用条用的是 Sender.Header，只调整文字。 */

@@ -1,0 +1,140 @@
+import { describe, expect, it } from "vitest";
+
+import { NO_CAPABILITIES } from "./api";
+import {
+  type Concept,
+  accuracyPercent,
+  addNote,
+  clearNotes,
+  deleteConcept,
+  deleteNote,
+  dueLabel,
+  fetchLearning,
+  fetchNotes,
+  reviewPrompt,
+  saveProfile,
+  starters,
+  updateNote,
+} from "./learning";
+
+function respond(body: BodyInit | null = null, init?: ResponseInit) {
+  const calls: { url: string; init?: RequestInit }[] = [];
+  const request = (input: RequestInfo | URL, requestInit?: RequestInit) => {
+    calls.push({ url: String(input), init: requestInit });
+    return Promise.resolve(new Response(body, init));
+  };
+  return { request, calls };
+}
+
+const concept: Concept = {
+  name: "洛必达法则",
+  display: "洛必达法则",
+  attempts: 4,
+  correct: 3,
+  streak: 1,
+  box: 2,
+  last_at: "2026-12-01T08:00:00+00:00",
+  due_at: "2026-12-03T08:00:00+00:00",
+};
+
+describe("学习与记忆接口", () => {
+  it("读取学习概况和笔记", async () => {
+    const view = { due: [concept], weak: [], recent: [], stats: { attempts: 4, correct: 3, concepts: 1 } };
+    const learning = respond(JSON.stringify(view));
+    expect(await fetchLearning(undefined, learning.request)).toEqual(view);
+    expect(learning.calls[0].url).toBe("/learning");
+
+    const notes = respond(JSON.stringify({ notes: [{ id: 1, text: "常漏符号", created_at: "", kind: "habit" }] }));
+    expect((await fetchNotes(undefined, notes.request))[0].text).toBe("常漏符号");
+    expect(notes.calls[0].url).toBe("/memory");
+  });
+
+  it("删除知识点时对名字做 URL 编码", async () => {
+    const { request, calls } = respond(null, { status: 204 });
+    await deleteConcept("a/b 极限", request);
+    expect(calls[0].url).toBe(`/learning/concepts/${encodeURIComponent("a/b 极限")}`);
+    expect(calls[0].init?.method).toBe("DELETE");
+  });
+
+  it("画像用 PUT 写入，空串表示清除", async () => {
+    const { request, calls } = respond("{}");
+    await saveProfile("goal", "", request);
+    expect(calls[0].url).toBe("/learning/profile/goal");
+    expect(calls[0].init?.method).toBe("PUT");
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ value: "" });
+  });
+
+  it("笔记的增、改、删、清空", async () => {
+    const { request, calls } = respond("{}");
+    await addNote("喜欢看图", "other", request);
+    await updateNote(7, "改过", request);
+    await deleteNote(7, request);
+    await clearNotes(request);
+
+    expect(calls.map((call) => `${call.init?.method} ${call.url}`)).toEqual([
+      "POST /memory",
+      "PATCH /memory/7",
+      "DELETE /memory/7",
+      "DELETE /memory",
+    ]);
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ text: "喜欢看图", kind: "other" });
+    expect(JSON.parse(String(calls[1].init?.body))).toEqual({ text: "改过" });
+  });
+
+  it("失败时抛出后端给的原因", async () => {
+    const { request } = respond(JSON.stringify({ detail: "没有这个知识点" }), { status: 404 });
+    await expect(deleteConcept("x", request)).rejects.toThrow("没有这个知识点");
+  });
+});
+
+describe("dueLabel", () => {
+  const now = new Date(2026, 11, 1, 20, 0); // 本地 12 月 1 日晚上
+
+  it("按本地日历日说相对时间", () => {
+    const at = (day: number, hour = 9) => new Date(2026, 11, day, hour).toISOString();
+    expect(dueLabel(at(1, 6), now)).toBe("今天到期");
+    expect(dueLabel(at(1, 23), now)).toBe("今天到期");
+    expect(dueLabel(at(2, 0), now)).toBe("明天");
+    expect(dueLabel(at(4), now)).toBe("3 天后");
+    expect(dueLabel(new Date(2026, 10, 30, 23).toISOString(), now)).toBe("已逾期 1 天");
+    expect(dueLabel(new Date(2026, 10, 25, 9).toISOString(), now)).toBe("已逾期 6 天");
+  });
+});
+
+describe("accuracyPercent", () => {
+  it("没作答是 0，其余四舍五入", () => {
+    expect(accuracyPercent({ attempts: 0, correct: 0 })).toBe(0);
+    expect(accuracyPercent({ attempts: 3, correct: 2 })).toBe(67);
+  });
+});
+
+describe("reviewPrompt", () => {
+  it("只列前三个到期的知识点", () => {
+    expect(reviewPrompt(["A", "B", "C", "D"])).toBe(
+      "复习一下这些到期的知识点：A、B、C。请逐个出题检验，一次一道。",
+    );
+  });
+});
+
+describe("starters", () => {
+  const on = { ...NO_CAPABILITIES, learning: true, quiz: true };
+  const labels = (...args: Parameters<typeof starters>) => starters(...args).map((s) => s.label);
+
+  it("按条件给出最多三个按钮", () => {
+    expect(labels(on, ["A", "B"], true)).toEqual([
+      "复习到期的 2 个知识点",
+      "考我一道题",
+      "讲讲我没搞懂的",
+    ]);
+  });
+
+  it("没有到期点、没有卡点笔记、没开出题时对应按钮不出现", () => {
+    expect(labels(on, [], false)).toEqual(["考我一道题"]);
+    expect(labels({ ...on, quiz: false }, ["A"], false)).toEqual(["复习到期的 1 个知识点"]);
+  });
+
+  it("后端没开记忆时，到期和卡点按钮都不出现", () => {
+    expect(labels({ ...on, learning: false }, ["A"], true)).toEqual(["考我一道题"]);
+    expect(starters(NO_CAPABILITIES, ["A"], true)).toEqual([]);
+  });
+});

@@ -1,78 +1,62 @@
 import { Empty, Spin, Tag } from "antd";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { backendFetch, getConfig } from "../../lib/backend";
+import { type Exam, examStatusLabel, fetchExams } from "../../lib/bankExam";
+import { subjectLabel } from "../../lib/bank";
+import { ExamSession } from "../exam/ExamSession";
 import { Sheet } from "../settings/Sheet";
-
-interface ExamRecord {
-  id: string;
-  subject?: string | null;
-  status?: string | null;
-  score?: number | null;
-  total?: number | null;
-  at?: string | null;
-}
+import "../../styles/bank-exam.css";
 
 interface ExamHistoryProps {
   onClose: () => void;
   onBack: () => void;
 }
 
-const backendRequest = backendFetch(getConfig);
+const STATUS_COLOR: Record<string, string> = {
+  in_progress: "processing",
+  submitted: "warning",
+  graded: "success",
+};
 
-function parseExam(raw: unknown): ExamRecord | undefined {
-  if (typeof raw !== "object" || raw === null) return undefined;
-  const item = raw as Record<string, unknown>;
-  if (typeof item.id !== "string") return undefined;
-  const text = (value: unknown) => (typeof value === "string" ? value : null);
-  const number = (value: unknown) => (typeof value === "number" ? value : null);
-  return {
-    id: item.id,
-    subject: text(item.subject),
-    status: text(item.status),
-    score: number(item.score),
-    total: number(item.total),
-    at: text(item.at),
-  };
+function dateOf(exam: Exam): string {
+  const value = exam.submitted_at ?? exam.created_at;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString("zh-CN");
 }
 
-/**
- * 试卷历史。模拟考试（4d）还没做，接口不存在时只留一句"上线后可看"，
- * 形状按 `/bank/exams` 的约定取 `{exams: [...]}`，等 4d 定下来再细化。
- */
+/** 试卷历史：未交卷的继续考，已交卷的看成绩；点开就是考场或成绩页。 */
 export function ExamHistory({ onClose, onBack }: ExamHistoryProps) {
-  const [exams, setExams] = useState<ExamRecord[]>();
-  const [missing, setMissing] = useState(false);
+  const [exams, setExams] = useState<Exam[]>();
+  const [failed, setFailed] = useState(false);
+  const [openId, setOpenId] = useState<string>();
+  const controller = useRef<AbortController>(undefined);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    backendRequest("/bank/exams", { signal: controller.signal }).then(
-      async (response) => {
-        if (controller.signal.aborted) return;
-        if (response.status === 404 || response.status === 501) {
-          setMissing(true);
-          return;
-        }
-        if (!response.ok) {
-          setMissing(true);
-          return;
-        }
-        const body = (await response.json().catch(() => ({}))) as { exams?: unknown };
-        const items = Array.isArray(body.exams) ? body.exams : [];
-        setExams(items.map(parseExam).filter((item): item is ExamRecord => item !== undefined));
+  const load = useCallback(() => {
+    controller.current?.abort();
+    const current = new AbortController();
+    controller.current = current;
+    return fetchExams(undefined, current.signal).then(
+      (list) => {
+        if (current.signal.aborted) return;
+        setExams(list);
+        setFailed(false);
       },
       () => {
-        if (!controller.signal.aborted) setMissing(true);
+        if (!current.signal.aborted) setFailed(true);
       },
     );
-    return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    void load();
+    return () => controller.current?.abort();
+  }, [load]);
 
   return (
     <Sheet title="试卷历史" onClose={onClose} onBack={onBack}>
       <div className="sheet-page">
-        {missing ? (
-          <p className="settings-footnote">模拟考试上线后可看。做过的试卷、得分和用时都会记在这里。</p>
+        {failed ? (
+          <p className="settings-footnote">这个后端还没有模拟考试接口，或者题库还没导入。</p>
         ) : exams === undefined ? (
           <Spin className="answer-loading" />
         ) : exams.length === 0 ? (
@@ -80,20 +64,38 @@ export function ExamHistory({ onClose, onBack }: ExamHistoryProps) {
         ) : (
           <div className="settings-group">
             {exams.map((exam) => (
-              <div key={exam.id} className="settings-row">
-                <span className="settings-label">{exam.subject ?? "试卷"}</span>
+              <button
+                key={exam.id}
+                type="button"
+                className="settings-row exam-history-row"
+                onClick={() => setOpenId(exam.id)}
+              >
+                <span className="settings-label">{exam.title}</span>
                 <span className="settings-value">
+                  <span className="bank-score">
+                    {subjectLabel(exam.subject)} · {dateOf(exam)}
+                  </span>
+                  <Tag color={STATUS_COLOR[exam.status]}>{examStatusLabel(exam.status)}</Tag>
                   {exam.score !== null && (
-                    <>{exam.total !== null ? `${exam.score} / ${exam.total}` : exam.score}</>
+                    <span className="bank-score">
+                      {exam.score} / {exam.total_score}
+                    </span>
                   )}
-                  {exam.status && <Tag>{exam.status}</Tag>}
-                  {exam.at && new Date(exam.at).toLocaleDateString("zh-CN")}
                 </span>
-              </div>
+              </button>
             ))}
           </div>
         )}
       </div>
+      {openId && (
+        <ExamSession
+          examId={openId}
+          onClose={() => {
+            setOpenId(undefined);
+            void load();
+          }}
+        />
+      )}
     </Sheet>
   );
 }

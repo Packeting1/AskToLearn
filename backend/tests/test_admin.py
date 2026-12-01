@@ -89,6 +89,7 @@ def test_save_takes_effect_immediately_and_persists_across_restarts() -> None:
         "board_view": True,
         "ask_student": True,
         "board_glance": True,
+        "bank": False,
     }
 
     response = client.put(
@@ -120,6 +121,7 @@ def test_save_takes_effect_immediately_and_persists_across_restarts() -> None:
         "board_view": False,
         "ask_student": True,
         "board_glance": False,
+        "bank": False,
     }
 
     saved = json.loads(_config_file().read_text(encoding="utf-8"))
@@ -139,6 +141,7 @@ def test_save_takes_effect_immediately_and_persists_across_restarts() -> None:
         "board_view": False,
         "ask_student": True,
         "board_glance": False,
+        "bank": False,
     }
     assert (
         restarted.get("/admin/api/config").json()["values"]["tts_ref_audio"]

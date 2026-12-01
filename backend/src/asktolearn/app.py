@@ -4,13 +4,15 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from asktolearn.api import (
     admin,
     analysis,
+    bank,
     board,
     capabilities,
     chat,
@@ -22,12 +24,18 @@ from asktolearn.api import (
     speech,
     survey,
 )
+from asktolearn.bank.store import BankMissing
 from asktolearn.config import Settings, get_settings
 from asktolearn.runtime import build_services, load_settings
 from asktolearn.services.speech import SpeechToText, TextToSpeech
 
 # 识别和合成都在远程机器上跑模型，首次加载模型时会比较慢。
 _SPEECH_TIMEOUT = httpx.Timeout(120.0, connect=10.0)
+
+
+async def _bank_missing(_: Request, error: Exception) -> Response:
+    # 题库文件不存在时是“还没导入”，不是服务端出错。
+    return JSONResponse({"detail": str(error)}, status_code=404)
 
 
 def create_app(
@@ -46,6 +54,7 @@ def create_app(
         await client.aclose()
 
     app = FastAPI(title="AskToLearn", lifespan=lifespan)
+    app.add_exception_handler(BankMissing, _bank_missing)
     app.state.http_client = client
     app.state.glance_limiter = board.MinInterval(board.GLANCE_MIN_INTERVAL)
     app.state.analysis_limiter = board.MinInterval(analysis.ANALYSIS_MIN_INTERVAL)
@@ -69,6 +78,7 @@ def create_app(
     app.include_router(plan.router)
     app.include_router(survey.router)
     app.include_router(board.router)
+    app.include_router(bank.router)
     app.include_router(admin.page)
     app.include_router(admin.router)
     app.mount("/admin/assets", StaticFiles(directory=admin.STATIC_DIR), name="admin-assets")

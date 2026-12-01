@@ -5,6 +5,7 @@ import {
   MAX_QUOTE_CHARS,
   composeQuestion,
   limitQuote,
+  outgoingMessage,
   splitQuote,
 } from "./quote";
 
@@ -36,6 +37,22 @@ describe("composeQuestion / splitQuote", () => {
 
   it("只有引用块时问题为空", () => {
     expect(splitQuote("> 只有引用")).toEqual({ quote: "只有引用", question: "" });
+  });
+});
+
+describe("outgoingMessage", () => {
+  it("引用必须跟着发送出去，只选了引用时补默认问题", () => {
+    expect(outgoingMessage("一阶近似只保证相切", "")).toBe(
+      `> 一阶近似只保证相切\n\n${DEFAULT_QUOTE_QUESTION}`,
+    );
+    expect(outgoingMessage("一阶近似只保证相切", "为什么？")).toBe(
+      "> 一阶近似只保证相切\n\n为什么？",
+    );
+  });
+
+  it("没有引用也没有文字时返回 undefined（只发图片的情况）", () => {
+    expect(outgoingMessage(undefined, "   ")).toBeUndefined();
+    expect(outgoingMessage(undefined, "问题")).toBe("问题");
   });
 });
 

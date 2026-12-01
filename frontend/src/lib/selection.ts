@@ -51,6 +51,8 @@ function nodeText(node: Node): string {
   if (node.nodeType !== 1) return "";
 
   const element = node as Element;
+  // sr-only 是给读屏软件的辅助文字（公式加载中会塞一句 "Loading"），用户看不见，也不要进引用。
+  if (element.classList.contains("sr-only")) return "";
   if (element.classList.contains("katex")) {
     const tex = katexSource(element);
     // 先把公式换回 TeX，再让 markstream 重新渲染，引用里才能看到正常公式。

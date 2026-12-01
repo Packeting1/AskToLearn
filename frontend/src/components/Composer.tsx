@@ -7,16 +7,17 @@ import { useEffect, useRef, useState } from "react";
 import { type Capabilities, transcribe } from "../lib/api";
 import { describeError, describeMicError } from "../lib/errors";
 import { MAX_IMAGES, prepareImage } from "../lib/images";
+import { outgoingMessage } from "../lib/quote";
 import { type Recorder, startRecording } from "../lib/recorder";
 import { recordingToWav } from "../lib/wav";
 
 const MAX_RECORDING_SECONDS = 120;
 
 /**
- * Sender 只用文字的为空来判断发送按钮是否可点，所以只贴了图片时先塞一个空格。
+ * Sender 只用文字是否为空判断发送按钮能否点，所以只贴了图片、或只选中了引用时先塞一个空格。
  * 提交时会 trim，这个空格不会进问题里。
  */
-const IMAGE_ONLY_VALUE = " ";
+const EMPTY_VALUE_PLACEHOLDER = " ";
 
 type RecordingPhase = "idle" | "recording" | "transcribing";
 
@@ -122,9 +123,11 @@ export function Composer({
   function submit(raw: string) {
     const question = raw.trim();
     if (busy || phase !== "idle") return;
-    if (!question && images.length === 0) return;
+    // 引用和问题拼成一条消息：引用写成 `>` 引用块，模型才能看到被选中的那段内容。
+    const message = outgoingMessage(quote, question);
+    if (message === undefined && images.length === 0) return;
     onPrime();
-    onSend(question, images);
+    onSend(message ?? "", images);
     setText("");
     setImages([]);
     setNotice(undefined);
@@ -227,10 +230,12 @@ export function Composer({
         }}
       />
       <Sender
-        value={text === "" && images.length > 0 ? IMAGE_ONLY_VALUE : text}
+        value={
+          text === "" && (images.length > 0 || quote) ? EMPTY_VALUE_PLACEHOLDER : text
+        }
         onChange={(next) => {
           setNotice(undefined);
-          setText(next === IMAGE_ONLY_VALUE ? "" : next);
+          setText(next === EMPTY_VALUE_PLACEHOLDER ? "" : next);
         }}
         onSubmit={submit}
         onPasteFile={(files) => {

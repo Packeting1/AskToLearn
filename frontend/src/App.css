@@ -9,7 +9,8 @@
   --glass: rgb(255 255 255 / 68%);
   --glass-edge: rgb(255 255 255 / 70%);
   --glass-shadow: 0 8px 32px rgb(0 0 0 / 12%);
-  --chat-font-size: 14px;
+  --type-scale: 1;
+  --chat-font-size: calc(14px * var(--type-scale));
   --topbar-h: calc(var(--safe-top) + 52px);
 
   font-family:
@@ -819,11 +820,11 @@ body {
 
 /* 设置里的正文字号：只放大缩小消息区，侧栏和设置界面不动。 */
 :root[data-font="small"] {
-  --chat-font-size: 13px;
+  --chat-font-size: calc(13px * var(--type-scale));
 }
 
 :root[data-font="large"] {
-  --chat-font-size: 16px;
+  --chat-font-size: calc(16px * var(--type-scale));
 }
 
 .message-list .ant-bubble-content,
@@ -1069,5 +1070,30 @@ body {
 @media (hover: none) {
   .ant-tooltip {
     display: none !important;
+  }
+}
+
+/* 系统里开了"减弱动态效果"：浮层不再滑入，面板不再过渡。 */
+@media (prefers-reduced-motion: reduce) {
+  .board-panel,
+  .file-reader {
+    animation: none;
+  }
+
+  .main {
+    transition: none;
+  }
+}
+
+/* "增强对比度"：分隔线和次要文字都加深。 */
+@media (prefers-contrast: more) {
+  :root {
+    --border: rgb(60 60 67 / 45%);
+    --muted: rgb(60 60 67 / 85%);
+  }
+
+  :root[data-theme="dark"] {
+    --border: rgb(235 235 245 / 45%);
+    --muted: rgb(235 235 245 / 85%);
   }
 }

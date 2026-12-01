@@ -17,6 +17,7 @@ import { FileViewer } from "./components/FileViewer";
 import { SettingsModal } from "./components/SettingsModal";
 import { useCapabilities } from "./hooks/useCapabilities";
 import { DarkModeContext, useDarkMode } from "./hooks/useDarkMode";
+import { useDynamicType } from "./hooks/useDynamicType";
 import { useHistory } from "./hooks/useHistory";
 import { useViewportFit } from "./hooks/useViewportFit";
 import { useWindowWidth } from "./hooks/useWindowWidth";
@@ -114,6 +115,8 @@ function Workspace({
   /** 正在阅读的文件（PDF / Word / 图片）。 */
   const [readerFile, setReaderFile] = useState<File>();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const fileButtonRef = useRef<HTMLButtonElement>(null);
+  const boardButtonRef = useRef<HTMLButtonElement>(null);
   const boardStoreRef = useRef<Promise<BoardStore> | null>(null);
   const boardStore = useCallback(() => {
     boardStoreRef.current ??= openBoardStore();
@@ -126,6 +129,34 @@ function Workspace({
   const width = useWindowWidth();
   const wide = width >= SIDEBAR_MIN_WIDTH;
   const dockBoard = width >= BOARD_DOCK_MIN_WIDTH;
+
+  // 外接键盘（妙控键盘）上按 Esc 收起画板或阅读器；弹窗、抽屉开着时 Esc 归它们。
+  const overlayOpen = boardOpen || readerFile !== undefined;
+  const modalOpen = settingsOpen || activeChild !== undefined;
+  useEffect(() => {
+    if (!overlayOpen || modalOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      setReaderFile(undefined);
+      setBoardOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [overlayOpen, modalOpen]);
+
+  // 浮层关掉后，读屏和键盘的焦点回到打开它的按钮，不要掉到页面最前面。
+  const closedOverlay = useRef<"board" | "file" | undefined>(undefined);
+  useEffect(() => {
+    if (readerFile) closedOverlay.current = "file";
+    else if (boardOpen) closedOverlay.current = "board";
+  }, [boardOpen, readerFile]);
+  const wasOverlayOpen = useRef(false);
+  useEffect(() => {
+    if (wasOverlayOpen.current && !overlayOpen && document.activeElement === document.body) {
+      (closedOverlay.current === "file" ? fileButtonRef : boardButtonRef).current?.focus();
+    }
+    wasOverlayOpen.current = overlayOpen;
+  }, [overlayOpen]);
 
   const save = history.save;
   const deleted = useRef(new Set<string>());
@@ -417,6 +448,7 @@ function Workspace({
           <span className="topbar-title">{title}</span>
           <Button
             type="text"
+            ref={fileButtonRef}
             icon={<FileTextOutlined />}
             aria-label="打开文件"
             onClick={() => fileInputRef.current?.click()}
@@ -425,6 +457,7 @@ function Workspace({
           </Button>
           <Button
             type="text"
+            ref={boardButtonRef}
             icon={<HighlightOutlined />}
             aria-label="画板"
             aria-pressed={boardOpen}
@@ -566,10 +599,18 @@ function Workspace({
 }
 
 const TOUCH = isTouchDevice();
+/**
+ * 启动时读一次，不随系统设置实时变：antd 的 motion 一变，整棵组件树会重新挂载，
+ * 对话和画板里正在做的事就丢了。我们自己的动画由样式里的媒体查询实时处理。
+ */
+const REDUCE_MOTION =
+  typeof window.matchMedia === "function" &&
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export default function App() {
   const [preferences, setPreferences] = useState(getPreferences);
   const dark = useDarkMode(preferences.theme);
+  const typeScale = useDynamicType();
   useViewportFit();
 
   useEffect(() => {
@@ -606,8 +647,11 @@ export default function App() {
           borderRadiusSM: 8,
           // 手指点的地方不能比 44pt 小太多。
           ...(TOUCH
-            ? { controlHeight: 44, controlHeightSM: 36, controlHeightLG: 52, fontSize: 15 }
+            ? { controlHeight: 44, controlHeightSM: 36, controlHeightLG: 52 }
             : {}),
+          // 跟随 iOS 的文字大小；系统里开了"减弱动态效果"就关掉 antd 的过渡动画。
+          fontSize: Math.round((TOUCH ? 15 : 14) * typeScale),
+          motion: !REDUCE_MOTION,
         },
       }}
     >

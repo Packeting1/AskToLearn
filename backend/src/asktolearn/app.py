@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from asktolearn.api import (
     admin,
+    board,
     capabilities,
     chat,
     health,
@@ -44,6 +45,7 @@ def create_app(
 
     app = FastAPI(title="AskToLearn", lifespan=lifespan)
     app.state.http_client = client
+    app.state.glance_limiter = board.MinInterval(board.GLANCE_MIN_INTERVAL)
     # 配置页保存设置时整体替换，请求处理中的旧对象不受影响。
     app.state.services = build_services(settings, client, stt=stt, tts=tts)
 
@@ -61,6 +63,7 @@ def create_app(
     app.include_router(learning.router)
     app.include_router(notebook.router)
     app.include_router(plan.router)
+    app.include_router(board.router)
     app.include_router(admin.page)
     app.include_router(admin.router)
     app.mount("/admin/assets", StaticFiles(directory=admin.STATIC_DIR), name="admin-assets")

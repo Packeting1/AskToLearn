@@ -25,6 +25,8 @@ class Capabilities(BaseModel):
     visual: bool
     board_view: bool
     ask_student: bool
+    # 画板旁观（POST /board/glance）也要模型能看图。
+    board_glance: bool
 
 
 @router.get("/capabilities")
@@ -39,4 +41,5 @@ async def capabilities(services: Annotated[Services, Depends(get_services)]) -> 
         visual=True,
         board_view=services.settings.llm_vision,
         ask_student=True,
+        board_glance=services.settings.llm_vision,
     )

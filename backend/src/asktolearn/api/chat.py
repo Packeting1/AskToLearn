@@ -8,6 +8,7 @@ from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import ValidationError
+from pydantic_ai import ModelSettings
 from pydantic_ai.agent import AbstractAgent
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 from pydantic_ai.ui.vercel_ai.request_types import FileUIPart, RequestData, UIMessage
@@ -56,11 +57,17 @@ class _ChatAdapter(VercelAIAdapter[TutorDeps, TutorOutput]):
         return adapter
 
 
-def _check_content_length(request: Request, settings: Settings) -> None:
+def check_content_length(request: Request, settings: Settings) -> None:
     declared = request.headers.get("content-length")
     limit = settings.max_chat_request_bytes
     if declared is not None and declared.isdigit() and int(declared) > limit:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "请求太大，请减少图片数量或新开对话")
+
+
+def require_inline_image(url: str) -> None:
+    # 只接受内嵌的图片数据：URL 会让模型服务商或本服务去访问任意地址。
+    if not url.startswith("data:image/"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "只支持以内嵌数据发送的图片")
 
 
 def _check_request(body: bytes, settings: Settings) -> RequestData:
@@ -75,9 +82,7 @@ def _check_request(body: bytes, settings: Settings) -> RequestData:
                 continue
             if not settings.llm_vision:
                 raise HTTPException(status.HTTP_400_BAD_REQUEST, "当前配置的模型不支持图片提问")
-            # 只接受内嵌的图片数据：URL 会让模型服务商或本服务去访问任意地址。
-            if not part.url.startswith("data:image/"):
-                raise HTTPException(status.HTTP_400_BAD_REQUEST, "只支持以内嵌数据发送的图片")
+            require_inline_image(part.url)
     return run_input
 
 
@@ -99,7 +104,14 @@ def _thinking(body: bytes, settings: Settings) -> ThinkingLevel | None:
     return value
 
 
-def _session_id(chat_id: str) -> str:
+def quick_model_settings(settings: Settings, session_id: str) -> ModelSettings | None:
+    """摘要、旁观这类要抢在响应头之前或定时发出的调用：思考用最低档，其他方言不带这个字段。"""
+    return build_model_settings(
+        settings, session_id, SUMMARY_THINKING if settings.llm_provider == "deepseek" else None
+    )
+
+
+def session_id_for(chat_id: str) -> str:
     # 同一个对话得到同一个值；对话 id 由客户端提供，不原样转给第三方网关。
     return str(uuid.uuid5(uuid.NAMESPACE_URL, chat_id))
 
@@ -107,17 +119,14 @@ def _session_id(chat_id: str) -> str:
 @router.post("/chat")
 async def chat(request: Request, services: Annotated[Services, Depends(get_services)]) -> Response:
     settings = services.settings
-    _check_content_length(request, settings)
+    check_content_length(request, settings)
     body = await request.body()
     run_input = _check_request(body, settings)
     thinking = _thinking(body, settings)
-    session_id = _session_id(run_input.id)
+    session_id = session_id_for(run_input.id)
     model_settings = build_model_settings(settings, session_id, thinking)
     # 摘要不需要深想：用户选的强度（可能是最高档）会让这次多等几十秒，而它发生在响应头之前。
-    # 只有 deepseek 方言才能设思考强度，其他方言不带这个字段。
-    summary_settings = build_model_settings(
-        settings, session_id, SUMMARY_THINKING if settings.llm_provider == "deepseek" else None
-    )
+    summary_settings = quick_model_settings(settings, session_id)
 
     async def prepare_history(messages: list[UIMessage]) -> list[UIMessage]:
         # 先记作答再压缩：压缩会把较早的轮次折进摘要，之后就看不到它们的作答了。

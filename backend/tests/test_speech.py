@@ -77,6 +77,7 @@ def test_capabilities_reflect_configuration() -> None:
         "visual": True,
         "board_view": True,
         "ask_student": True,
+        "board_glance": True,
     }
 
     full = TestClient(create_app(_settings(llm_vision=False), stt=FakeSTT(), tts=FakeTTS()))
@@ -90,6 +91,7 @@ def test_capabilities_reflect_configuration() -> None:
         "visual": True,
         "board_view": False,
         "ask_student": True,
+        "board_glance": False,
     }
 
 

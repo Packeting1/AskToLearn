@@ -21,6 +21,7 @@ from asktolearn.agents.tutor import build_tutor_agent
 from asktolearn.config import Settings
 from asktolearn.services.memory import MemoryStore
 from asktolearn.services.speech import SpeechToText, TextToSpeech, build_stt, build_tts
+from asktolearn.services.summaries import SummaryStore
 
 SECRET_FIELDS = ("llm_api_key", "stt_api_key", "tts_api_key", "web_search_api_key")
 
@@ -63,6 +64,8 @@ class Services:
     tts: TextToSpeech | None
     # 记忆没开启时为 None：既不注入提示词，也没有 remember 工具。
     memory: MemoryStore | None = None
+    # 压缩没开启时为 None。
+    summaries: SummaryStore | None = None
 
 
 def build_services(
@@ -82,12 +85,16 @@ def build_services(
         tutor_agent = build_tutor_agent(settings, memory)
     except Exception as error:  # 缺少密钥等问题在不同厂商的 provider 里是不同的异常类型
         raise ConfigError(f"模型配置无效：{error}") from error
+    summaries = None
+    if settings.compaction_enabled and settings.compaction_path is not None:
+        summaries = SummaryStore(settings.compaction_path)
     return Services(
         settings=settings,
         tutor_agent=tutor_agent,
         stt=stt or build_stt(settings, client),
         tts=tts or build_tts(settings, client),
         memory=memory,
+        summaries=summaries,
     )
 
 

@@ -2,13 +2,16 @@
 
 前端每轮都把整段对话（含图片）一起发到 `/chat`，后端不保存历史，所以只能在这里压缩：
 把要丢弃的前半段交给模型总结成一段摘要，替换成一条消息，最近几轮原样保留。
+摘要按对话 id 存起来（`SummaryStore`），下一轮只把"旧摘要 + 新增的几轮"交给模型滚动更新。
 压缩失败（模型报错、超时）一律退化成"不压缩"，`/chat` 不能因此失败。
+
+送去总结的只有正文：图片换成"（图片）"，思考过程和工具调用的输入输出都不发——
+工具结果常是整页网页，太大，而结论已经写在助手的正文里。
 """
 
 import asyncio
 import hashlib
 import logging
-from collections import OrderedDict
 from collections.abc import Sequence
 
 from pydantic_ai import Agent, ModelSettings
@@ -21,6 +24,7 @@ from pydantic_ai.ui.vercel_ai.request_types import (
 )
 
 from asktolearn.config import Settings
+from asktolearn.services.summaries import StoredSummary, SummaryStore
 
 logger = logging.getLogger(__name__)
 
@@ -40,11 +44,6 @@ _WIDE_CHAR_MIN = 0x2E7F
 
 # 摘要请求本身也不能太长：超出时只保留最近的对话，前情提要里最新的内容最有用。
 _MAX_TRANSCRIPT_CHARS = 48_000
-# 摘要要走一次模型，很慢时干脆不压，别让用户等两次生成。
-_SUMMARY_TIMEOUT = 60.0
-
-# 摘要缓存的容量。进程内、按 LRU 淘汰；重启或多进程部署时各自一份。
-_MAX_CACHED_SUMMARIES = 128
 
 SUMMARY_INSTRUCTIONS = """\
 你在帮忙压缩一段学习对话：把它变成给后续轮次用的"前情提要"。
@@ -65,9 +64,20 @@ SUMMARY_PROMPT = """\
 <对话结束>
 """
 
-_ROLE_LABELS = {"user": "学生", "assistant": "老师", "system": "系统"}
+ROLLING_PROMPT = """\
+学生正在备考研究生入学考试。下面是这段对话此前的前情提要，以及提要之后新增的对话，
+请把两者合并成一份新的前情提要，按系统要求压缩。
 
-_summaries: "OrderedDict[tuple[str, str], str]" = OrderedDict()
+<已有提要>
+{summary}
+</已有提要>
+
+<新增对话>
+{transcript}
+</新增对话>
+"""
+
+_ROLE_LABELS = {"user": "学生", "assistant": "老师", "system": "系统"}
 
 
 def estimate_tokens(messages: Sequence[UIMessage]) -> int:
@@ -100,6 +110,7 @@ async def compact_if_needed(
     chat_id: str,
     model: Model | str | None,
     model_settings: ModelSettings | None = None,
+    store: SummaryStore | None = None,
     keep_last: int = DEFAULT_KEEP_LAST,
 ) -> list[UIMessage]:
     """`/chat` 用的入口：没开压缩或没超阈值时原样返回，不产生任何模型请求。"""
@@ -108,9 +119,11 @@ async def compact_if_needed(
     return await compact(
         messages,
         model=model,
+        max_wait=settings.compaction_timeout,
         keep_last=keep_last,
         model_settings=model_settings,
         chat_id=chat_id,
+        store=store,
     )
 
 
@@ -118,34 +131,38 @@ async def compact(
     messages: Sequence[UIMessage],
     *,
     model: Model | str | None,
+    max_wait: float,
     keep_last: int = DEFAULT_KEEP_LAST,
     model_settings: ModelSettings | None = None,
     chat_id: str | None = None,
+    store: SummaryStore | None = None,
 ) -> list[UIMessage]:
     """把较早的轮次换成一段中文摘要，返回 `[摘要] + 最近 keep_last 条`。
 
-    `chat_id` 参与摘要缓存的键，用来区分不同对话里一模一样的开头；
-    不传就不缓存。任何异常都会退化成原样返回，绝不让调用方失败。
+    `chat_id` 和 `store` 都给了才会续用、保存摘要。`max_wait` 只限制模型那一次调用：
+    摘要发生在响应头之前，等得太久会撞上反代的读超时。
+    任何异常都会退化成原样返回，绝不让调用方失败。
     """
     original = list(messages)
     cut = _cut_index(original, keep_last)
     if model is None or cut <= 0:
         return original
     prefix = original[:cut]
-    key = None if chat_id is None else (chat_id, _fingerprint(prefix))
     try:
-        summary = await _summarize(prefix, model=model, model_settings=model_settings, key=key)
+        summary = await _summarize(
+            prefix,
+            model=model,
+            max_wait=max_wait,
+            model_settings=model_settings,
+            chat_id=chat_id,
+            store=store,
+        )
     except Exception as error:  # 模型报错、超时、返回格式不对都只是放弃压缩
         logger.warning("压缩历史失败，改为原样发送 %d 条消息：%s", len(original), error)
         return original
     if not summary:
         return original
-    return [_summary_message(summary, key), *original[cut:]]
-
-
-def clear_summary_cache() -> None:
-    """清空摘要缓存。测试用；运行中没有必要调用。"""
-    _summaries.clear()
+    return [_summary_message(summary, _fingerprint(prefix)), *original[cut:]]
 
 
 def _text_tokens(text: str) -> int:
@@ -167,18 +184,18 @@ def _cut_index(messages: Sequence[UIMessage], keep_last: int) -> int:
 
 
 def _fingerprint(messages: Sequence[UIMessage]) -> str:
-    """同一批内容得到同一个值；摘要缓存用它判断是不是同一段被压缩的历史。"""
+    """同一批内容得到同一个值；存下来的摘要用它判断覆盖的是不是同一段历史。"""
     digest = hashlib.sha256()
     for message in messages:
         digest.update(message.role.encode())
         digest.update(b"\x1d")
         for part in message.parts:
-            if isinstance(part, TextUIPart | ReasoningUIPart):
-                digest.update(part.text.encode())
+            # 思考过程不参与：前端存历史时会去掉它，重开会话后指纹不能因此变掉。
+            if isinstance(part, TextUIPart):
+                digest.update(part.text.encode() + b"\x1e")
             elif isinstance(part, FileUIPart):
                 # 图片换了，摘要就该重做，所以连 data URI 一起算。
-                digest.update(part.url.encode())
-            digest.update(b"\x1e")
+                digest.update(part.url.encode() + b"\x1e")
     return digest.hexdigest()[:16]
 
 
@@ -205,16 +222,15 @@ def _transcript(messages: Sequence[UIMessage]) -> str:
     return transcript
 
 
-def _summary_message(summary: str, key: tuple[str, str] | None) -> UIMessage:
+def _summary_message(summary: str, fingerprint: str) -> UIMessage:
     """摘要消息用 user 角色。
 
     system 会被 `manage_system_prompt='server'` 整条剥掉；assistant 则等于把提要伪装成
     模型自己说过的话，还可能和保留段开头的 user 消息形成奇怪的顺序。用 user 时它相当于
     学生自己交代的前情，和前一条提问合并成同一个请求，角色交替也保持合法。
     """
-    suffix = key[1] if key is not None else hashlib.sha256(summary.encode()).hexdigest()[:16]
     return UIMessage(
-        id=f"compaction-{suffix}",
+        id=f"compaction-{fingerprint}",
         role="user",
         parts=[TextUIPart(text=f"{SUMMARY_PREFIX}\n{summary}")],
     )
@@ -224,31 +240,36 @@ async def _summarize(
     prefix: Sequence[UIMessage],
     *,
     model: Model | str,
+    max_wait: float,
     model_settings: ModelSettings | None,
-    key: tuple[str, str] | None,
+    chat_id: str | None,
+    store: SummaryStore | None,
 ) -> str:
-    if key is not None and (cached := _cache_get(key)) is not None:
-        return cached
+    """返回覆盖 `prefix` 的摘要：存着的摘要对得上就只总结新增的部分，对不上就从头来。"""
+    fingerprint = _fingerprint(prefix)
+    saved = None
+    if store is not None and chat_id is not None:
+        saved = await asyncio.to_thread(store.get, chat_id)
+    # 指纹对不上说明前缀被改过或会话被截断，存着的摘要讲的已经不是这段内容了。
+    if saved is not None and (
+        saved.covered > len(prefix) or _fingerprint(prefix[: saved.covered]) != saved.fingerprint
+    ):
+        saved = None
+    if saved is not None and saved.covered == len(prefix):
+        return saved.text
+
+    if saved is None:
+        prompt = SUMMARY_PROMPT.format(transcript=_transcript(prefix))
+    else:
+        prompt = ROLLING_PROMPT.format(
+            summary=saved.text, transcript=_transcript(prefix[saved.covered :])
+        )
     agent: Agent[None, str] = Agent(model, instructions=SUMMARY_INSTRUCTIONS)
-    prompt = SUMMARY_PROMPT.format(transcript=_transcript(prefix))
-    async with asyncio.timeout(_SUMMARY_TIMEOUT):
+    async with asyncio.timeout(max_wait):
         result = await agent.run(prompt, model_settings=model_settings)
     summary = result.output.strip()
-    if key is not None and summary:
-        _cache_put(key, summary)
+    if summary and store is not None and chat_id is not None:
+        await asyncio.to_thread(
+            store.put, chat_id, StoredSummary(len(prefix), fingerprint, summary)
+        )
     return summary
-
-
-def _cache_get(key: tuple[str, str]) -> str | None:
-    summary = _summaries.get(key)
-    if summary is None:
-        return None
-    _summaries.move_to_end(key)
-    return summary
-
-
-def _cache_put(key: tuple[str, str], summary: str) -> None:
-    _summaries[key] = summary
-    _summaries.move_to_end(key)
-    while len(_summaries) > _MAX_CACHED_SUMMARIES:
-        _summaries.popitem(last=False)

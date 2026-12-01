@@ -2,6 +2,7 @@
 
 和 `/chat` 用同一个访问令牌：记忆里有学生的学习情况，别的程序不该能读。
 记忆没开启时返回 501，和 `/stt`、`/tts` 未配置时的行为一致。
+路由都是同步函数：FastAPI 会放进线程池跑，SQLite 等锁时不会卡住事件循环。
 """
 
 from typing import Annotated
@@ -32,12 +33,12 @@ def _get_memory(services: Annotated[Services, Depends(get_services)]) -> MemoryS
 
 
 @router.get("")
-async def list_notes(memory: Annotated[MemoryStore, Depends(_get_memory)]) -> MemoryView:
+def list_notes(memory: Annotated[MemoryStore, Depends(_get_memory)]) -> MemoryView:
     return MemoryView(notes=memory.list_notes())
 
 
 @router.post("")
-async def add_note(body: NotePayload, memory: Annotated[MemoryStore, Depends(_get_memory)]) -> Note:
+def add_note(body: NotePayload, memory: Annotated[MemoryStore, Depends(_get_memory)]) -> Note:
     try:
         return memory.add_note(body.text)
     except ValueError as error:  # 去掉空白后是空的，或者太长
@@ -45,11 +46,11 @@ async def add_note(body: NotePayload, memory: Annotated[MemoryStore, Depends(_ge
 
 
 @router.delete("", status_code=status.HTTP_204_NO_CONTENT)
-async def clear_notes(memory: Annotated[MemoryStore, Depends(_get_memory)]) -> None:
+def clear_notes(memory: Annotated[MemoryStore, Depends(_get_memory)]) -> None:
     memory.clear()
 
 
 @router.delete("/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_note(note_id: int, memory: Annotated[MemoryStore, Depends(_get_memory)]) -> None:
+def delete_note(note_id: int, memory: Annotated[MemoryStore, Depends(_get_memory)]) -> None:
     if not memory.delete_note(note_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "没有这条记忆")

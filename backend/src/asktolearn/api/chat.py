@@ -21,6 +21,9 @@ from asktolearn.services.compaction import compact_if_needed
 # 必须和前端安装的 `ai` 包主版本一致。
 AI_SDK_VERSION = 7
 
+# deepseek 方言能设的最低档；它没有"关闭"（见 AGENTS.md），所以不用 off。
+SUMMARY_THINKING: ThinkingLevel = "low"
+
 router = APIRouter(dependencies=[Depends(require_access_token)])
 
 CompactMessages = Callable[[list[UIMessage]], Awaitable[list[UIMessage]]]
@@ -107,7 +110,13 @@ async def chat(request: Request, services: Annotated[Services, Depends(get_servi
     body = await request.body()
     run_input = _check_request(body, settings)
     thinking = _thinking(body, settings)
-    model_settings = build_model_settings(settings, _session_id(run_input.id), thinking)
+    session_id = _session_id(run_input.id)
+    model_settings = build_model_settings(settings, session_id, thinking)
+    # 摘要不需要深想：用户选的强度（可能是最高档）会让这次多等几十秒，而它发生在响应头之前。
+    # 只有 deepseek 方言才能设思考强度，其他方言不带这个字段。
+    summary_settings = build_model_settings(
+        settings, session_id, SUMMARY_THINKING if settings.llm_provider == "deepseek" else None
+    )
 
     async def compact_history(messages: list[UIMessage]) -> list[UIMessage]:
         return await compact_if_needed(
@@ -115,7 +124,8 @@ async def chat(request: Request, services: Annotated[Services, Depends(get_servi
             settings,
             chat_id=run_input.id,
             model=services.tutor_agent.model,
-            model_settings=model_settings,
+            model_settings=summary_settings,
+            store=services.summaries,
         )
 
     response = await _CompactingAdapter.dispatch_request(

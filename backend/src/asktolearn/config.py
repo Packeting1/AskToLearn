@@ -76,6 +76,11 @@ class Settings(BaseSettings):
     compaction_ratio: float = Field(default=0.6, gt=0, le=1)
     # 模型的上下文窗口。按实际模型填：估小了会在压缩前就超长报错，估大了压得太晚、太频繁。
     llm_context_tokens: int = Field(default=128_000, gt=0)
+    # 摘要那一次模型调用最多等多少秒，超时就不压缩、照常回答。摘要发生在响应头之前，
+    # 要小于反代的读超时（nginx 默认 60 秒）。
+    compaction_timeout: float = Field(default=20.0, gt=0)
+    # 每个对话的滚动摘要存在这个 SQLite 文件里，相对启动目录；容器里要放进挂载的卷。
+    compaction_path: Path | None = Path("data/compaction.db")
 
     # 语音识别（STT）：OpenAI 兼容的 `{base_url}/audio/transcriptions`，
     # 如 mlx-audio 运行 Qwen3-ASR。base_url 和 model 都设置才启用。
@@ -117,7 +122,7 @@ class Settings(BaseSettings):
     access_token: SecretStr | None = None
     cors_origins: list[str] = _TAURI_ORIGINS
 
-    @field_validator("config_file", "memory_path", mode="before")
+    @field_validator("config_file", "memory_path", "compaction_path", mode="before")
     @classmethod
     def _empty_path_means_off(cls, value: object) -> object:
         # 环境变量写成空值时，Path("") 会变成当前目录；留空表示不存，而不是存到当前目录。
@@ -166,6 +171,12 @@ class Settings(BaseSettings):
         # 静默不存会让人以为记忆坏了。
         if self.memory_enabled and self.memory_path is None:
             raise ValueError("开启了记忆（memory_enabled）就必须设置 memory_path。")
+        return self
+
+    @model_validator(mode="after")
+    def _compaction_needs_a_file(self) -> "Settings":
+        if self.compaction_enabled and self.compaction_path is None:
+            raise ValueError("开启了压缩（compaction_enabled）就必须设置 compaction_path。")
         return self
 
 

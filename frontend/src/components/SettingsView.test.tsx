@@ -214,10 +214,27 @@ describe("设置项写进偏好", () => {
     expect(document.querySelector(".settings-slider .ant-slider")).not.toBeNull();
   });
 
+  it("旁观的安静时间和最小间隔在详情页里改", () => {
+    setWidth(1180);
+    mount();
+    const detail = () => document.querySelector(".settings-detail-title")?.textContent;
+
+    act(() => row("旁观安静时间")?.click());
+    expect(detail()).toBe("旁观安静时间");
+    expect(text()).toContain("15 秒");
+    expect(document.querySelector(".settings-slider .ant-slider")).not.toBeNull();
+
+    act(() => row("旁观最小间隔")?.click());
+    expect(detail()).toBe("旁观最小间隔");
+    expect(text()).toContain("60 秒");
+  });
+
   it("后端不支持的开关不出现", () => {
     mount({ capabilities: { ...NO_CAPABILITIES, learning: false } });
     expect(row("思考强度")).toBeUndefined();
     expect(row("画板旁观")).toBeUndefined();
+    expect(row("旁观安静时间")).toBeUndefined();
+    expect(row("旁观最小间隔")).toBeUndefined();
     expect(row("AI 的记忆")).toBeUndefined();
   });
 });

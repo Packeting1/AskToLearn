@@ -72,7 +72,7 @@ function AnswerCard({ record, onAsk }: { record: AnswerRecord; onAsk: (text: str
               );
             })}
           </ul>
-          <div className="answer-actions">
+          <div className="answer-card-actions">
             <Button size="small" onClick={() => onAsk(answerPrompt(record, "redo"))}>
               再做一遍
             </Button>

@@ -1907,6 +1907,18 @@ h4.learning-subhead {
   background: var(--fill);
 }
 
+.concept-more.ant-btn {
+  height: auto;
+  padding: var(--space-2) 0;
+  font-size: var(--text-footnote);
+}
+
+@media (pointer: coarse) {
+  .concept-more.ant-btn {
+    min-height: var(--row-min);
+  }
+}
+
 .learning-profile-link-hint {
   flex: 1;
   font-size: var(--text-footnote);
@@ -1996,6 +2008,26 @@ h4.learning-subhead {
   padding-inline-start: 10px;
   border-inline-start: 3px solid var(--accent);
   overflow-wrap: anywhere;
+}
+
+/* 收起时只露出前几行，底部渐隐提示还有内容；不动画高度。 */
+.bookmark-text.is-collapsed {
+  max-height: 9.5em;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, #000 70%, transparent);
+}
+
+.bookmark-toggle.ant-btn {
+  align-self: flex-start;
+  height: auto;
+  padding: 0;
+  font-size: var(--text-footnote);
+}
+
+@media (pointer: coarse) {
+  .bookmark-toggle.ant-btn {
+    min-height: var(--row-min);
+  }
 }
 
 .bookmark-meta {
@@ -2251,6 +2283,17 @@ h4.learning-subhead {
 
 .plan-add {
   flex-wrap: wrap;
+}
+
+/* 16px 的勾选框在触屏上点不准：把可点的 label 撑到 44pt。 */
+@media (pointer: coarse) {
+  .plan-row .ant-checkbox-wrapper {
+    align-items: center;
+    justify-content: center;
+    min-width: var(--row-min);
+    min-height: var(--row-min);
+    margin-inline-start: -12px;
+  }
 }
 
 .plan-month-hint {

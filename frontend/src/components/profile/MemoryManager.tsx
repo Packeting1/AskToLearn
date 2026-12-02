@@ -16,6 +16,9 @@ import { SettingsSection } from "../settings/Rows";
 /** 和后端 `MAX_NOTE_CHARS` 一致。 */
 const NOTE_MAX = 500;
 
+/** 记忆条目多了就先露出这么多条，免得资料页一路堆到底。 */
+const PREVIEW = 6;
+
 type Filter = NoteKind | "all";
 
 const FILTERS: { value: Filter; label: string }[] = [
@@ -35,7 +38,10 @@ export function MemoryManager({ notes, change }: MemoryManagerProps) {
   const [draft, setDraft] = useState("");
   const [kind, setKind] = useState<NoteKind>("other");
 
-  const shown = filter === "all" ? notes : notes.filter((note) => note.kind === filter);
+  const [all, setAll] = useState(false);
+
+  const matching = filter === "all" ? notes : notes.filter((note) => note.kind === filter);
+  const shown = all ? matching : matching.slice(0, PREVIEW);
 
   function add() {
     const text = draft.trim();
@@ -81,7 +87,7 @@ export function MemoryManager({ notes, change }: MemoryManagerProps) {
       ) : (
         <div className="settings-group">
           {shown.map((note) => (
-            <div key={note.id} className="settings-fact">
+            <div key={note.id} className="settings-fact memory-fact">
               <InlineEdit
                 value={note.text}
                 placeholder=""
@@ -105,6 +111,11 @@ export function MemoryManager({ notes, change }: MemoryManagerProps) {
             </div>
           ))}
         </div>
+      )}
+      {matching.length > PREVIEW && (
+        <Button type="link" className="memory-more" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? "收起" : `查看全部 ${matching.length} 条`}
+        </Button>
       )}
 
       <div className="note-add">

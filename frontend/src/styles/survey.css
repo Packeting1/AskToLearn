@@ -364,6 +364,22 @@
     flex: 1;
   }
 
+  /* 操作按钮排在最上面一行（左「重新作答」右「以后再说」），标题和说明独占整行，不再挤成三行。 */
+  .survey-head {
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+  }
+
+  .survey-head-actions {
+    justify-content: space-between;
+    order: -1;
+    width: 100%;
+  }
+
+  .survey-head-text {
+    flex-basis: 100%;
+  }
+
   .survey-head-actions .ant-btn {
     min-height: var(--row-min);
   }

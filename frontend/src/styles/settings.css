@@ -408,7 +408,8 @@ button.settings-row:active {
 /* 个人资料页是一个"页面"，标题用大标题（大字号、更紧的字距），不是一行小字。 */
 .profile-hero-title {
   margin: 0;
-  font-size: var(--text-title1);
+  /* 窄窗口里 28pt 的长院校名会占三行，随宽度降到 title2。 */
+  font-size: clamp(var(--text-title2), 6vw, var(--text-title1));
   font-weight: 700;
   line-height: 1.2;
   letter-spacing: -0.4px;
@@ -442,6 +443,33 @@ button.settings-row:active {
 
 .settings-fact .learner-label {
   width: 7em;
+}
+
+.memory-more.ant-btn {
+  height: auto;
+  padding: var(--space-2) var(--space-1);
+  font-size: var(--text-footnote);
+}
+
+@media (pointer: coarse) {
+  .memory-more.ant-btn {
+    min-height: var(--row-min);
+  }
+}
+
+/* 窄窗口里笔记文字独占一行，分类和删除钮落到下一行靠右，长句才不会被挤成一条窄柱。 */
+@media (max-width: 480px) {
+  .memory-fact {
+    flex-wrap: wrap;
+  }
+
+  .memory-fact > :first-child {
+    flex: 1 1 100%;
+  }
+
+  .memory-fact .note-kind {
+    margin-inline-start: auto;
+  }
 }
 
 .memory-filter {
@@ -657,6 +685,27 @@ button.settings-row:active {
   .settings-detail-title {
     display: none;
   }
+
+  .profile-avatar-large {
+    width: 52px;
+    height: 52px;
+    font-size: 22px;
+  }
+
+  .profile-hero {
+    gap: var(--space-3);
+  }
+}
+
+/* 低于 16px 的输入框在 iOS 上聚焦时会把整页放大，而且不会自己缩回去。 */
+@media (pointer: coarse) {
+  .sheet .ant-input,
+  .sheet .ant-select-selection-search-input,
+  .learning-drawer .ant-input,
+  .learning-drawer .ant-select-selection-search-input,
+  .survey-panel .ant-input {
+    font-size: 16px;
+  }
 }
 
 @media (pointer: coarse) {
@@ -818,10 +867,63 @@ button.settings-row:active {
   white-space: nowrap;
 }
 
-.answer-actions {
+.answer-card-actions {
   display: flex;
-  gap: 8px;
-  margin-top: 12px;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+@media (pointer: coarse) {
+  .answer-card-actions .ant-btn {
+    min-height: var(--row-min);
+  }
+}
+
+/* 试卷历史行：标题可以换行（不用省略号吞掉卷名），状态和分数靠右，整行 chevron 收口。 */
+.exam-history-row.profile-exam-row {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: flex-start;
+  border-bottom: 0;
+}
+
+.profile-exam-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.profile-exam-title {
+  font-size: var(--text-body);
+  overflow-wrap: anywhere;
+}
+
+.profile-exam-meta {
+  font-size: var(--text-footnote);
+  color: var(--muted);
+}
+
+.profile-exam-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-end;
+}
+
+.profile-exam-side .ant-tag {
+  margin: 0;
+}
+
+.profile-exam-score {
+  font-size: var(--text-footnote);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
 }
 
 .answer-more {

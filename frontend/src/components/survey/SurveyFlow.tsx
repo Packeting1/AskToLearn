@@ -333,7 +333,7 @@ export function SurveyFlow({ onClose, onAskAI }: SurveyFlowProps) {
           </div>
           <div className="survey-head-actions">
             {view && view.status !== "none" && (
-              <Button size="small" onClick={restart}>
+              <Button size="small" type="text" onClick={restart}>
                 重新作答
               </Button>
             )}

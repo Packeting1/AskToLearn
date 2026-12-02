@@ -2,13 +2,15 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 
 from asktolearn.api.auth import require_access_token
 from asktolearn.api.deps import get_services
 from asktolearn.runtime import Services
 from asktolearn.services.notebook import (
+    DEFAULT_LIMIT,
+    MAX_LIMIT,
     MAX_NOTE_CHARS,
     MAX_TEXT_CHARS,
     MAX_TITLE_CHARS,
@@ -46,6 +48,9 @@ class NotePatch(BaseModel):
 
 class ItemList(BaseModel):
     items: list[Item]
+    # 下面两个是分页后才有的字段：老客户端只读 `items`，照旧能用。
+    total: int
+    has_more: bool
 
 
 def _get_notebook(services: Annotated[Services, Depends(get_services)]) -> NotebookStore:
@@ -77,8 +82,18 @@ def _item(bookmark: Bookmark) -> Item:
 
 
 @router.get("")
-def list_items(notebook: Notebook, q: str = "") -> ItemList:
-    return ItemList(items=[_item(b) for b in notebook.search(q)])
+def list_items(
+    notebook: Notebook,
+    q: str = "",
+    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ItemList:
+    items, total = notebook.search(q, limit=limit, offset=offset)
+    return ItemList(
+        items=[_item(b) for b in items],
+        total=total,
+        has_more=offset + len(items) < total,
+    )
 
 
 @router.post("")

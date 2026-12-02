@@ -4,6 +4,7 @@ import { type Root, createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BankStatsView } from "./BankStatsView";
+import { bankCache } from "../lib/bankCache";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -21,12 +22,16 @@ function stats(by: string, overrides: Record<string, unknown> = {}) {
   };
 }
 
+let requests: string[] = [];
+
 function serve(
   byYearGroups: unknown[] = [{ key: "2020", questions: 48, score: 100, choice: 45, text: 3 }],
   sample?: { papers: number; questions: number },
 ) {
+  requests = [];
   vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
     const url = String(input);
+    requests.push(url);
     if (url.includes("/bank/questions")) {
       return Promise.resolve(new Response(JSON.stringify({ questions: [], total: 0 })));
     }
@@ -45,6 +50,8 @@ let host: HTMLElement;
 let root: Root;
 
 beforeEach(() => {
+  // 统计走进程内缓存：每个用例从干净的一份开始，否则会读到上一个桩的数据。
+  bankCache.clear();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -89,5 +96,25 @@ describe("BankStatsView", () => {
     vi.stubGlobal("fetch", () => Promise.resolve(new Response("{}", { status: 404 })));
     await render();
     expect(host.textContent).toContain("规律读不出来");
+  });
+
+  it("切回已经看过的科目时命中缓存，不重新算一遍", async () => {
+    serve();
+    await render();
+    const counts = () =>
+      requests.filter((url) => url.includes("/bank/stats?subject=politics&by=year")).length;
+    expect(counts()).toBe(1);
+
+    const label = document.querySelector<HTMLElement>('.ant-segmented-item-label[title="408"]');
+    act(() => label?.parentElement?.querySelector<HTMLInputElement>("input")?.click());
+    await act(async () => {});
+    expect(requests.some((url) => url.includes("/bank/stats?subject=cs408&by=year"))).toBe(true);
+
+    const back = document.querySelector<HTMLElement>('.ant-segmented-item-label[title="政治"]');
+    act(() => back?.parentElement?.querySelector<HTMLInputElement>("input")?.click());
+    await act(async () => {});
+
+    expect(counts()).toBe(1);
+    expect(host.textContent).toContain("2020，1 套卷、48 题");
   });
 });

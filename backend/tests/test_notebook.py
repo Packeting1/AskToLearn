@@ -38,8 +38,8 @@ def test_search_matches_text_note_and_title_newest_first(tmp_path: Path) -> None
     store.add("极限存在的条件")
     store.add("无关")
 
-    assert [b.text for b in store.search("极限")] == ["极限存在的条件", "乙", "甲"]
-    assert [b.text for b in store.search()] == ["无关", "极限存在的条件", "乙", "甲"]
+    assert [b.text for b in store.search("极限")[0]] == ["极限存在的条件", "乙", "甲"]
+    assert [b.text for b in store.search()[0]] == ["无关", "极限存在的条件", "乙", "甲"]
 
 
 def test_search_treats_wildcards_literally(tmp_path: Path) -> None:
@@ -47,16 +47,50 @@ def test_search_treats_wildcards_literally(tmp_path: Path) -> None:
     store.add("增长 50% 以上")
     store.add("别的内容")
 
-    assert [b.text for b in store.search("%")] == ["增长 50% 以上"]
-    assert store.search("_") == []
+    assert [b.text for b in store.search("%")[0]] == ["增长 50% 以上"]
+    assert store.search("_")[0] == []
 
 
-def test_the_list_is_capped_at_200(tmp_path: Path) -> None:
+def test_pages_go_newest_first_without_overlap(tmp_path: Path) -> None:
     store = _store(tmp_path)
-    for number in range(notebook.LIST_LIMIT + 5):
+    for number in range(7):
         store.add(f"第 {number} 条")
 
-    assert len(store.search()) == notebook.LIST_LIMIT
+    first, first_total = store.search(limit=3, offset=0)
+    second, second_total = store.search(limit=3, offset=3)
+    last, last_total = store.search(limit=3, offset=6)
+    beyond, beyond_total = store.search(limit=3, offset=9)
+
+    assert (first_total, second_total, last_total, beyond_total) == (7, 7, 7, 7)
+    assert [[b.text for b in page] for page in (first, second, last)] == [
+        ["第 6 条", "第 5 条", "第 4 条"],
+        ["第 3 条", "第 2 条", "第 1 条"],
+        ["第 0 条"],
+    ]
+    assert beyond == []
+
+
+def test_the_page_is_at_most_max_limit(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    for number in range(notebook.MAX_LIMIT + 5):
+        store.add(f"第 {number} 条")
+
+    page, total = store.search(limit=notebook.MAX_LIMIT + 50)
+
+    assert len(page) == notebook.MAX_LIMIT
+    assert total == notebook.MAX_LIMIT + 5
+
+
+def test_the_total_ignores_paging_but_not_the_query(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    for number in range(5):
+        store.add(f"极限 {number}")
+    store.add("洛必达")
+
+    page, total = store.search("极限", limit=2, offset=0)
+
+    assert len(page) == 2
+    assert total == 5
 
 
 def test_a_full_notebook_refuses_new_items_but_still_returns_known_ones(
@@ -83,7 +117,7 @@ def test_set_note_and_delete(tmp_path: Path) -> None:
     assert store.delete(item.id) is False
     store.add("乙")
     store.clear()
-    assert store.search() == []
+    assert store.search()[0] == []
 
 
 # ---- 接口 ----
@@ -129,8 +163,16 @@ def test_add_list_patch_delete_round_trip(tmp_path: Path) -> None:
     assert again.status_code == 200
     assert again.json() == item
 
-    assert client.get("/notebook", params={"q": "极限"}).json() == {"items": [item]}
-    assert client.get("/notebook", params={"q": "没有"}).json() == {"items": []}
+    assert client.get("/notebook", params={"q": "极限"}).json() == {
+        "items": [item],
+        "total": 1,
+        "has_more": False,
+    }
+    assert client.get("/notebook", params={"q": "没有"}).json() == {
+        "items": [],
+        "total": 0,
+        "has_more": False,
+    }
 
     patched = client.patch(f"/notebook/{item['id']}", json={"note": ""})
     assert patched.json()["note"] == ""
@@ -151,7 +193,84 @@ def test_clearing_removes_everything(tmp_path: Path) -> None:
     client.post("/notebook", json={"text": "b"})
 
     assert client.delete("/notebook").status_code == 204
-    assert client.get("/notebook").json() == {"items": []}
+    assert client.get("/notebook").json() == {"items": [], "total": 0, "has_more": False}
+
+
+def test_the_list_is_paged_and_keeps_the_old_fields(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    for number in range(5):
+        client.post("/notebook", json={"text": f"摘录{number}"})
+
+    first = client.get("/notebook", params={"limit": 2}).json()
+    second = client.get("/notebook", params={"limit": 2, "offset": 2}).json()
+
+    # 老客户端只认 items，这一项照旧在。
+    assert [item["text"] for item in first["items"]] == ["摘录4", "摘录3"]
+    assert (first["total"], first["has_more"]) == (5, True)
+    assert [item["text"] for item in second["items"]] == ["摘录2", "摘录1"]
+    assert second["has_more"] is True
+
+
+def test_the_last_page_says_there_is_no_more(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    for number in range(3):
+        client.post("/notebook", json={"text": f"摘录{number}"})
+
+    response = client.get("/notebook", params={"limit": 2, "offset": 2}).json()
+
+    assert [item["text"] for item in response["items"]] == ["摘录0"]
+    assert (response["total"], response["has_more"]) == (3, False)
+    assert client.get("/notebook", params={"offset": 99}).json() == {
+        "items": [],
+        "total": 3,
+        "has_more": False,
+    }
+
+
+def test_the_total_counts_the_query_not_the_page(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    for number in range(4):
+        client.post("/notebook", json={"text": f"极限 {number}"})
+    client.post("/notebook", json={"text": "洛必达"})
+
+    found = client.get("/notebook", params={"q": "极限", "limit": 2}).json()
+
+    assert len(found["items"]) == 2
+    assert (found["total"], found["has_more"]) == (4, True)
+
+
+def test_the_total_follows_add_and_delete(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    created = client.post("/notebook", json={"text": "a"}).json()
+    client.post("/notebook", json={"text": "b"})
+
+    assert client.get("/notebook").json()["total"] == 2
+    assert client.delete(f"/notebook/{created['id']}").status_code == 204
+    after = client.get("/notebook").json()
+    assert [item["text"] for item in after["items"]] == ["b"]
+    assert (after["total"], after["has_more"]) == (1, False)
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"limit": 0},
+        {"limit": -1},
+        {"limit": notebook.MAX_LIMIT + 1},
+        {"offset": -1},
+        {"limit": "x"},
+        {"offset": "x"},
+    ],
+)
+def test_paging_parameters_are_422(tmp_path: Path, params: dict[str, int | str]) -> None:
+    assert _client(tmp_path).get("/notebook", params=params).status_code == 422
+
+
+def test_paging_defaults_and_limits_are_accepted(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+
+    assert client.get("/notebook", params={"limit": 1, "offset": 0}).status_code == 200
+    assert client.get("/notebook", params={"limit": notebook.MAX_LIMIT}).status_code == 200
 
 
 @pytest.mark.parametrize(

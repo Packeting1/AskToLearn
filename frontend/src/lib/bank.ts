@@ -1,4 +1,5 @@
 import { type FetchLike, backendFetch, getConfig } from "./backend";
+import { cachedRead } from "./bankCache";
 import { call, getJson } from "./http";
 
 export type Subject = "politics" | "math2" | "english2" | "cs408";
@@ -167,13 +168,24 @@ function queryString(params: Record<string, string | number | undefined>): strin
   return text ? `?${text}` : "";
 }
 
-export async function fetchPapers(subject?: Subject, signal?: AbortSignal, request?: FetchLike): Promise<BankPaper[]> {
-  const body = await getJson<{ papers: BankPaper[] }>(`/bank/papers${queryString({ subject })}`, signal, request);
-  return body.papers;
+/**
+ * 下面几个只读接口会走 `bankCache`：题库导入后是静态的，同一科目短时间内重复拉没有意义。
+ * 传了自定义 `request` 就不进缓存（测试、特殊客户端用），行为和以前一样。
+ */
+export function fetchPapers(subject?: Subject, signal?: AbortSignal, request?: FetchLike): Promise<BankPaper[]> {
+  const path = `/bank/papers${queryString({ subject })}`;
+  if (request) return getJson<{ papers: BankPaper[] }>(path, signal, request).then((body) => body.papers);
+  return cachedRead(
+    `papers:${subject ?? "*"}`,
+    () => getJson<{ papers: BankPaper[] }>(path).then((body) => body.papers),
+    signal,
+  );
 }
 
 export function fetchPaper(id: string, signal?: AbortSignal, request?: FetchLike): Promise<PaperDetail> {
-  return getJson(`/bank/papers/${encodeURIComponent(id)}`, signal, request);
+  const path = `/bank/papers/${encodeURIComponent(id)}`;
+  if (request) return getJson(path, signal, request);
+  return cachedRead(`paper:${id}`, () => getJson<PaperDetail>(path), signal);
 }
 
 export function fetchQuestions(
@@ -189,7 +201,9 @@ export function fetchQuestion(
   signal?: AbortSignal,
   request?: FetchLike,
 ): Promise<{ question: BankQuestion; section: BankSection }> {
-  return getJson(`/bank/questions/${encodeURIComponent(id)}`, signal, request);
+  const path = `/bank/questions/${encodeURIComponent(id)}`;
+  if (request) return getJson(path, signal, request);
+  return cachedRead(`question:${id}`, () => getJson<{ question: BankQuestion; section: BankSection }>(path), signal);
 }
 
 export interface AttemptInput {

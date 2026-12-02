@@ -4,6 +4,7 @@ import { type Root, createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ToolCall } from "../lib/messages";
+import { bankCache } from "../lib/bankCache";
 import { BankCard } from "./BankCard";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -67,6 +68,7 @@ let now = 0;
 
 beforeEach(() => {
   now = 1000;
+  bankCache.clear();
   vi.spyOn(performance, "now").mockImplementation(() => now);
   host = document.createElement("div");
   document.body.append(host);

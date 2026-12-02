@@ -22,6 +22,8 @@ function item(id: number, over: Partial<Bookmark> = {}): Bookmark {
 
 let items: Bookmark[];
 let calls: { method: string; url: string; body?: unknown }[];
+/** 置为 true 后下一次 GET 失败一次，再自动恢复，用来测失败重试。 */
+let failNextPage = false;
 
 function stubBackend() {
   vi.stubGlobal(
@@ -32,8 +34,27 @@ function stubBackend() {
       const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
       calls.push({ method, url: url.pathname + url.search, body });
       if (method === "GET") {
+        if (failNextPage) {
+          failNextPage = false;
+          return new Response("{}", { status: 503 });
+        }
         const q = url.searchParams.get("q");
-        return Response.json({ items: q ? items.filter((i) => i.text.includes(q)) : items });
+        const limit = Number(url.searchParams.get("limit") ?? 50);
+        const offset = Number(url.searchParams.get("offset") ?? 0);
+        // 和后端一样：新的在前。
+        const found = (q ? items.filter((i) => i.text.includes(q)) : items)
+          .slice()
+          .sort((a, b) => b.id - a.id);
+        const page = found.slice(offset, offset + limit);
+        return Response.json({
+          items: page,
+          total: found.length,
+          has_more: offset + page.length < found.length,
+        });
+      }
+      const removed = url.pathname.match(/^\/notebook\/(\d+)$/);
+      if (method === "DELETE" && removed) {
+        items = items.filter((entry) => entry.id !== Number(removed[1]));
       }
       return new Response(null, { status: 204 });
     }),
@@ -75,6 +96,10 @@ const confirm = () =>
     buttons[buttons.length - 1]?.click();
   });
 const bodyText = () => document.body.textContent ?? "";
+/** 等到某个条件成立：整个套件并行跑时，渲染和取数会慢一些。 */
+async function until(check: () => boolean, tries = 100) {
+  for (let left = tries; left > 0 && !check(); left -= 1) await flush();
+}
 const typeInto = (input: HTMLInputElement, value: string) =>
   act(() => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
@@ -83,6 +108,7 @@ const typeInto = (input: HTMLInputElement, value: string) =>
 
 beforeEach(() => {
   calls = [];
+  failNextPage = false;
   items = [
     item(1),
     item(2, { note: "要背", source: { conversation_id: "gone", message_id: null, title: "旧对话" } }),
@@ -118,7 +144,7 @@ describe("NotebookPanel", () => {
     expect(calls.some((c) => c.url.includes("q="))).toBe(false);
     await flush(400);
 
-    expect(calls[calls.length - 1]?.url).toBe("/notebook?q=%E6%91%98%E5%BD%952");
+    expect(calls[calls.length - 1]?.url).toBe("/notebook?q=%E6%91%98%E5%BD%952&limit=50");
     expect(document.querySelectorAll(".bookmark")).toHaveLength(1);
   });
 
@@ -154,8 +180,9 @@ describe("NotebookPanel", () => {
     await mount();
     act(() => button("问问AI")?.click());
     act(() => button("考我这个")?.click());
-    expect(handlers.onAsk).toHaveBeenCalledWith("摘录1");
-    expect(handlers.onQuiz).toHaveBeenCalledWith("摘录1");
+    // 新的在前，第一个按钮对应最新那条。
+    expect(handlers.onAsk).toHaveBeenCalledWith("摘录2");
+    expect(handlers.onQuiz).toHaveBeenCalledWith("摘录2");
   });
 
   it("本机有的来源可以点回去，没有的置灰且不能点", async () => {
@@ -177,5 +204,95 @@ describe("NotebookPanel", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 501 })));
     await mount();
     expect(bodyText()).toContain("无法读取笔记本");
+  });
+});
+
+describe("NotebookPanel 的分页", () => {
+  /** 55 条：第一页 50 条，翻一次就到底；条数少一些，渲染快。 */
+  const many = () => Array.from({ length: 55 }, (_, index) => item(index + 1));
+  const bookmarks = () => document.querySelectorAll(".bookmark").length;
+  const firstPage = () => until(() => bookmarks() === 50);
+
+  it("打开时只取第一页，并写清总数", { timeout: 20000 }, async () => {
+    items = many();
+    await mount();
+    await firstPage();
+
+    expect(calls[0].url).toBe("/notebook?limit=50");
+    expect(bookmarks()).toBe(50);
+    expect(bodyText()).toContain("共 55 条，已显示 50 条");
+  });
+
+  it("「加载更多」取下一页接在后面", { timeout: 20000 }, async () => {
+    items = many();
+    await mount();
+    await firstPage();
+
+    act(() => button("加载更多")?.click());
+    await until(() => bookmarks() === 55);
+
+    expect(calls.some((c) => c.url === "/notebook?limit=50&offset=50")).toBe(true);
+    expect(bookmarks()).toBe(55);
+    // 取完了就不再显示按钮。
+    expect(button("加载更多")).toBeUndefined();
+    expect(bodyText()).toContain("共 55 条");
+    expect(bodyText()).not.toContain("已显示");
+  });
+
+  it("换搜索词从头取，不是接着往下翻", { timeout: 20000 }, async () => {
+    items = many();
+    await mount();
+    await firstPage();
+    act(() => button("加载更多")?.click());
+    await until(() => bookmarks() === 55);
+
+    typeInto(byLabel("搜索笔记本") as HTMLInputElement, "摘录5");
+    await flush(400);
+    await until(() => bookmarks() === 7);
+
+    // 匹配的是 5、50–55，共 7 条；从第一页开始，不带 offset。
+    expect(
+      calls.some((c) => c.url === "/notebook?q=%E6%91%98%E5%BD%955&limit=50"),
+    ).toBe(true);
+    expect(calls.some((c) => c.url.includes("q=%E6%91%98%E5%BD%955") && c.url.includes("offset="))).toBe(
+      false,
+    );
+    expect(bookmarks()).toBe(7);
+    expect(bodyText()).toContain("共 7 条");
+  });
+
+  it("加载更多失败时不清空列表，再点一次能重试", { timeout: 20000 }, async () => {
+    items = many();
+    await mount();
+    await firstPage();
+    failNextPage = true;
+
+    act(() => button("加载更多")?.click());
+    await until(() => bodyText().includes("加载更多失败"));
+
+    expect(bodyText()).toContain("加载更多失败");
+    expect(bookmarks()).toBe(50);
+
+    act(() => button("加载更多")?.click());
+    await until(() => bookmarks() === 55);
+
+    expect(bookmarks()).toBe(55);
+    expect(bodyText()).not.toContain("加载更多失败");
+  });
+
+  it("新增或删除后回到第一页，列表和总数一致", { timeout: 20000 }, async () => {
+    items = many();
+    await mount();
+    await firstPage();
+    act(() => button("加载更多")?.click());
+    await until(() => bookmarks() === 55);
+
+    act(() => byLabel("删除收藏：摘录30")?.click());
+    await until(() => document.querySelector(".ant-popconfirm") !== null);
+    confirm();
+    await until(() => bodyText().includes("共 54 条"));
+
+    expect(bookmarks()).toBe(50);
+    expect(bodyText()).toContain("共 54 条，已显示 50 条");
   });
 });

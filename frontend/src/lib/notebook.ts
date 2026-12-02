@@ -19,6 +19,16 @@ export interface Bookmark {
 /** 和后端备注的长度上限一致，超了后端会拒绝。 */
 export const NOTE_MAX = 500;
 
+/** 一次取多少条：后端默认也是 50，上限 100。 */
+export const PAGE_SIZE = 50;
+
+export interface BookmarkPage {
+  items: Bookmark[];
+  /** `q` 过滤后的总数，不受分页影响。 */
+  total: number;
+  has_more: boolean;
+}
+
 const FILE_PREFIX = "file:";
 const backendRequest = backendFetch(getConfig);
 
@@ -31,16 +41,29 @@ export function isFileSource(source: BookmarkSource): boolean {
   return source.conversation_id.startsWith(FILE_PREFIX);
 }
 
-export async function fetchNotebook(
+/** 分页取一页，新的在前。老后端没有 `total` / `has_more`，这里按一页内推算。 */
+export async function fetchNotebookPage(
   query = "",
+  offset = 0,
   signal?: AbortSignal,
   request: FetchLike = backendRequest,
-): Promise<Bookmark[]> {
-  const path = query ? `/notebook?q=${encodeURIComponent(query)}` : "/notebook";
-  const body = (await (await call(request, path, "GET", undefined, signal)).json()) as {
+): Promise<BookmarkPage> {
+  const params = new URLSearchParams();
+  if (query) params.set("q", query);
+  params.set("limit", String(PAGE_SIZE));
+  if (offset > 0) params.set("offset", String(offset));
+  const body = (await (await call(request, `/notebook?${params.toString()}`, "GET", undefined, signal)).json()) as {
     items: Bookmark[];
+    total?: number;
+    has_more?: boolean;
   };
-  return body.items;
+  const total = body.total ?? offset + body.items.length;
+  const loaded = offset + body.items.length;
+  return {
+    items: body.items,
+    total,
+    has_more: body.has_more ?? loaded < total,
+  };
 }
 
 /** 没有会话可回（如真题、画板）时不给来源，只存摘录本身。 */

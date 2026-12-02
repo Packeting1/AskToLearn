@@ -31,6 +31,8 @@ class Capabilities(BaseModel):
     bank: bool
     # 配置了嵌入服务：真题可以按意思搜（没配时只有关键词）。
     embedding: bool
+    # 回答结束后按上下文猜几个追问（POST /suggest）。
+    suggest: bool
 
 
 @router.get("/capabilities")
@@ -48,4 +50,5 @@ async def capabilities(services: Annotated[Services, Depends(get_services)]) -> 
         board_glance=services.settings.llm_vision,
         bank=services.bank is not None and services.bank.ready(),
         embedding=services.embedder is not None,
+        suggest=True,
     )

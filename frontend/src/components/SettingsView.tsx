@@ -1,6 +1,7 @@
 ﻿import {
   BgColorsOutlined,
   BookOutlined,
+  BulbOutlined,
   DeleteOutlined,
   EyeOutlined,
   FontSizeOutlined,
@@ -322,6 +323,18 @@ export function SettingsView({
           value: labelOf(SHORTCUTS, preferences.sendShortcut),
           onClick: () => openPage("shortcut"),
         },
+        ...(capabilities.suggest
+          ? [
+              {
+                key: "suggest",
+                icon: <BulbOutlined />,
+                tone: "blue",
+                label: "推荐追问",
+                checked: preferences.suggest,
+                onCheckedChange: (checked) => patch({ suggest: checked }),
+              } satisfies Row,
+            ]
+          : []),
         {
           key: "auto-read",
           icon: <SoundOutlined />,

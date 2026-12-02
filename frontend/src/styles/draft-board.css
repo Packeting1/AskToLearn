@@ -1,15 +1,25 @@
-/* 真题练习 / 试卷页的草稿纸，布局和考场草稿一致（见 bank-exam.css 的 .exam-board）。 */
+/* 真题练习 / 试卷页的草稿纸：默认半屏浮在底部，题目还露在上面；可展开成全屏。 */
 .draft-board {
   position: fixed;
-  top: var(--vv-top-safe);
+  right: 0;
+  bottom: 0;
   left: 0;
   z-index: 1150;
   display: flex;
   flex-direction: column;
-  width: 100vw;
+  height: min(58vh, 620px);
+  padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);
+  background: var(--panel);
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  box-shadow: var(--shadow-sheet);
+}
+
+.draft-board.is-full {
+  top: var(--vv-top-safe);
   height: var(--vv-height-safe);
-  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
-  background: var(--bg);
+  padding-top: var(--safe-top);
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .draft-board-top {
@@ -19,8 +29,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 10px 16px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 0.5px solid var(--border);
 }
 
 .draft-board-top strong {
@@ -30,7 +39,7 @@
 
 .draft-board-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: var(--space-2);
 }
 
@@ -51,6 +60,11 @@
   font-size: 13px;
   color: var(--text-secondary);
   background: var(--panel);
+}
+
+/* 半屏时省掉说明，把高度留给白纸。 */
+.draft-board:not(.is-full) .draft-board-note {
+  display: none;
 }
 
 @media (pointer: coarse) {

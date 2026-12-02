@@ -53,6 +53,7 @@ describe("preferences", () => {
       glanceQuietSeconds: 30,
       glanceMinGapSeconds: 120,
       surveyDismissed: true,
+      suggest: false,
     });
     expect(loadPreferences(storage)).toEqual(saved);
     expect(saved).toMatchObject({

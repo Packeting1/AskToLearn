@@ -97,6 +97,7 @@ def test_save_takes_effect_immediately_and_persists_across_restarts() -> None:
         "board_glance": True,
         "bank": False,
         "embedding": False,
+        "suggest": True,
     }
 
     response = client.put(
@@ -130,6 +131,7 @@ def test_save_takes_effect_immediately_and_persists_across_restarts() -> None:
         "board_glance": False,
         "bank": False,
         "embedding": False,
+        "suggest": True,
     }
 
     saved = json.loads(_config_file().read_text(encoding="utf-8"))
@@ -151,6 +153,7 @@ def test_save_takes_effect_immediately_and_persists_across_restarts() -> None:
         "board_glance": False,
         "bank": False,
         "embedding": False,
+        "suggest": True,
     }
     assert (
         restarted.get("/admin/api/config").json()["values"]["tts_ref_audio"]

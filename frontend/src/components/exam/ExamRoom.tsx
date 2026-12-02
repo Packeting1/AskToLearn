@@ -16,6 +16,7 @@ import {
   gradeExam,
   hasAnswer,
   saveExamAnswer,
+  saveExamBoard,
   saveExamObservation,
   submitExam,
   unansweredCount,
@@ -230,6 +231,8 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
     if (snapshot && questionId) {
       behavior.current.board(questionId, snapshot.strokes, snapshot.ms);
       setBoardImage(snapshot.image);
+      // 先存一版，万一没交卷就关掉页面，草稿也不会全丢；交卷时还会再交最后一版。
+      void saveExamBoard(exam.id, snapshot.image).catch(() => undefined);
     }
     setBoardOpen(false);
   }

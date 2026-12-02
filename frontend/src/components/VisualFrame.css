@@ -27,6 +27,72 @@
   white-space: nowrap;
 }
 
+/* 缩放 / 平移的工具条在 iframe 外面：缩放模式下手指被透明层接管，这几个按钮照样能点。 */
+.visual-tools {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  padding: 2px 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.visual-tool.ant-btn {
+  color: var(--muted);
+}
+
+/* 当前在缩放模式：按钮按下态（蓝色淡底），再点一下回到交互。 */
+.visual-tool.is-on.ant-btn {
+  color: var(--accent);
+  background: var(--fill);
+}
+
+.visual-zoom {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.visual-zoom-value {
+  min-width: 34px;
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  text-align: center;
+}
+
+.visual-stage {
+  position: relative;
+  overflow: hidden;
+}
+
+/* 只改这一层的 transform：iframe 的宽高、srcdoc 都不动，沙箱里的内容不重排、不重新加载。 */
+.visual-content {
+  transform-origin: 50% 50%;
+}
+
+/* 缩放模式的透明手势层：接管指针，同一时间 iframe 自己 pointer-events: none。 */
+.visual-gesture {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  cursor: grab;
+  /* 这一条只在手势层上：双指捏合不会连带缩放页面，单指拖动也不会把消息列表拖走。 */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.visual-gesture:active {
+  cursor: grabbing;
+}
+
+.visual-modal .visual-tools {
+  padding: 4px 8px;
+}
+
 .visual-frame {
   display: block;
   width: 100%;
@@ -47,4 +113,12 @@
   padding: 24px 12px;
   color: var(--muted);
   text-align: center;
+}
+
+/* 触屏上按钮抬到 44pt：四个按钮 + 百分数在 270 宽（手机上最窄的卡片）里还排得下。 */
+@media (pointer: coarse) {
+  .visual-tools .ant-btn {
+    min-width: 44px;
+    height: 44px;
+  }
 }

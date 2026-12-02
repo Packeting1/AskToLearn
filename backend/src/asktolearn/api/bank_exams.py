@@ -33,6 +33,7 @@ from asktolearn.bank.exam_store import (
 )
 from asktolearn.bank.export import build_exam_docx
 from asktolearn.bank.models import (
+    SUBJECTS,
     Attempt,
     BankSubject,
     PublicQuestion,
@@ -43,6 +44,13 @@ from asktolearn.bank.models import (
 )
 from asktolearn.bank.store import BankStore
 from asktolearn.runtime import Services
+from asktolearn.services import fsrs
+from asktolearn.services.learning import (
+    MAX_CONCEPT_CHARS,
+    LearningStore,
+    QuizSnapshot,
+    TextMistake,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -372,7 +380,9 @@ def save_answer(exam_id: str, body: SaveAnswerPayload, bank: Bank, store: Store)
 
 
 @router.post("/{exam_id}/submit")
-def submit_exam(exam_id: str, store: Store) -> SubmitOut:
+def submit_exam(
+    exam_id: str, store: Store, services: Annotated[Services, Depends(get_services)]
+) -> SubmitOut:
     exam = _exam_or_404(store, exam_id)
     if exam.status != "in_progress":
         raise HTTPException(status.HTTP_409_CONFLICT, "这场考试已经交过卷了")
@@ -384,13 +394,15 @@ def submit_exam(exam_id: str, store: Store) -> SubmitOut:
     for question in questions:
         answer = answers.get(question.id)
         if is_choice(question.kind):
-            correct = _judge(question, answer, keys.get(question.id))
+            key = keys.get(question.id)
+            correct = _judge(question, answer, key)
             if correct is None:
                 unscored.append(_pending(question))
                 store.save_result(exam_id, question.id, correct=None, score=None, grade=None)
                 continue
             score = question.score if correct else 0.0
             store.save_result(exam_id, question.id, correct=correct, score=score, grade=None)
+            _record_choice_mastery(services.learning, exam, question, answer, key, correct)
             continue
         # 主观题：空着就是 0 分，写了就等批改。
         if answer is None or not _has_answer(answer):
@@ -454,7 +466,7 @@ async def grade_exam(
         ) from error
     except grading.GradeUnavailable as error:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from error
-    correct, _ = grading.outcome(graded.score, graded.max_score)
+    correct, rating = grading.outcome(graded.score, graded.max_score)
     record: dict[str, Any] = {
         "score": graded.score,
         "max_score": graded.max_score,
@@ -468,6 +480,7 @@ async def grade_exam(
         "rubric": rubric.model_dump(),
     }
     _save_exam_attempt(bank, exam_id, question, answer, graded, record, correct)
+    _record_text_mastery(services.learning, test, question, full, answer, graded, correct, rating)
     store.save_result(exam_id, question.id, correct=correct, score=graded.score, grade=record)
     remaining = _pending_list(questions, store.answers(exam_id))
     score = _total(store.answers(exam_id))
@@ -687,6 +700,86 @@ def _given(question: ExamQuestion, answer: ExamAnswer | None) -> list[int]:
         return []
     raw = answer.choice if isinstance(answer.choice, list) else [answer.choice]
     return [index for index in raw if 0 <= index < len(question.options)]
+
+
+def _concept(exam: ExamRow, question: ExamQuestion) -> str:
+    """掌握度的知识点名：题目的考点，没有就用科目显示名（和练习路径一致）。"""
+    return (question.topic or SUBJECTS.get(exam.subject, exam.subject))[:MAX_CONCEPT_CHARS]
+
+
+def _exam_tool_call_id(exam_id: str, question: ExamQuestion) -> str:
+    return f"exam:{exam_id}:{question.id}"
+
+
+def _record_choice_mastery(
+    learning: LearningStore | None,
+    exam: ExamRow,
+    question: ExamQuestion,
+    answer: ExamAnswer | None,
+    key: QuestionKey | None,
+    correct: bool | None,
+) -> None:
+    """选择题交卷时也记掌握度；没作答的题等于跳过，不记。成绩页仍只读 exam_answers。"""
+    if learning is None or answer is None or answer.choice is None or correct is None:
+        return
+    given = _given(question, answer)
+    correct_choices = answer_choices(key.answer) if key is not None else ()
+    snapshot = None
+    # 错题本里的快照是单选格式，多选题存进去会显示成单选的错题，所以只记掌握度。
+    if not correct and len(given) == 1 and len(correct_choices) == 1 and key is not None:
+        snapshot = QuizSnapshot(
+            question=question.stem,
+            options=list(question.options),
+            answer=correct_choices[0],
+            choice=given[0],
+            explanation=key.explanation or key.solution or "",
+        )
+    try:
+        learning.record_quiz(
+            _exam_tool_call_id(exam.id, question),
+            _concept(exam, question),
+            correct,
+            answer.elapsed_ms,
+            snapshot=snapshot,
+        )
+    except (sqlite3.Error, OSError, ValueError):
+        logger.warning("考试作答没能记进学习存储", exc_info=True)
+
+
+def _record_text_mastery(
+    learning: LearningStore | None,
+    exam: ExamRow,
+    question: ExamQuestion,
+    full: Question,
+    answer: ExamAnswer,
+    graded: grading.Graded,
+    correct: bool,
+    rating: fsrs.Rating,
+) -> None:
+    """主观题批改完按得分率记掌握度（评级由 grading.outcome 定），低分进错题本。"""
+    if learning is None:
+        return
+    mistake = (
+        None
+        if correct
+        else TextMistake(
+            question=full.stem,
+            answer=grading.reference_answer(full),
+            choice=(answer.text or "").strip() or "（只交了图片）",
+            explanation=graded.summary,
+        )
+    )
+    try:
+        learning.record_quiz(
+            _exam_tool_call_id(exam.id, question),
+            _concept(exam, question),
+            correct,
+            answer.elapsed_ms,
+            rating=rating,
+            text_mistake=mistake,
+        )
+    except (sqlite3.Error, OSError, ValueError):
+        logger.warning("考试批改没能记进学习存储", exc_info=True)
 
 
 def _has_answer(answer: ExamAnswer) -> bool:

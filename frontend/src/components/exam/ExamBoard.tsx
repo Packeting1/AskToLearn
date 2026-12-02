@@ -56,6 +56,7 @@ export function ExamBoard({ number, onClose }: ExamBoardProps) {
   const strokes = useRef<Stroke[]>([]);
   const drawing = useRef<Stroke | null>(null);
   const drawingPointer = useRef<number | null>(null);
+  const pressedAt = useRef(0);
   const started = useRef(0);
   const [count, setCount] = useState(0);
   const [closing, setClosing] = useState(false);
@@ -105,6 +106,7 @@ export function ExamBoard({ number, onClose }: ExamBoardProps) {
     // 之后晚到的 pointerup 也不能结束新的一笔（靠 pointerId 认）。
     finishStroke();
     drawingPointer.current = event.pointerId;
+    pressedAt.current = event.timeStamp;
     event.currentTarget.setPointerCapture(event.pointerId);
     drawing.current = { points: [pointAt(event)] };
     const context = canvas.current?.getContext("2d");
@@ -140,7 +142,8 @@ export function ExamBoard({ number, onClose }: ExamBoardProps) {
   }
 
   function onUp(event: ReactPointerEvent<HTMLCanvasElement>) {
-    if (event.pointerId !== drawingPointer.current) return;
+    // 同 id 被复用时，晚到的旧抬笔时间戳比新落笔早，不能结束新笔。
+    if (event.pointerId !== drawingPointer.current || event.timeStamp < pressedAt.current) return;
     finishStroke();
   }
 

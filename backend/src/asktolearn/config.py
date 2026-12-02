@@ -126,6 +126,15 @@ class Settings(BaseSettings):
     # 最近一次导入报告，`GET /bank/report` 和配置页的题库区读它。
     bank_report: Path | None = Path("data/bank-report.json")
 
+    # 语义检索：OpenAI 兼容的 `{base_url}/embeddings`，如 text-embedding-3-small。
+    # base_url 和 model 都设置才启用；只配一半不报错，按未配置处理（不阻塞启动和保存）。
+    # 题目文本会发到这个服务。
+    embedding_base_url: str | None = None
+    embedding_model: str | None = None
+    embedding_api_key: SecretStr | None = None
+    # 0 表示不发 dimensions，用服务端的默认维度。
+    embedding_dimensions: int = Field(default=0, ge=0)
+
     # 非本机访问后端时必须设置，客户端通过 `Authorization: Bearer <token>` 提供。
     access_token: SecretStr | None = None
     cors_origins: list[str] = _TAURI_ORIGINS

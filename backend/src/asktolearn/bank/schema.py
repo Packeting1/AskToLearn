@@ -135,6 +135,17 @@ CREATE TABLE IF NOT EXISTS exam_answers (
     PRIMARY KEY (exam_id, question_id)
 );
 
+-- 语义检索的题目向量：每道题一行，`vector` 是 float32 小端（array('f') 的字节）。
+-- `text_hash` 是「嵌入文本 + 模型」的指纹，题面或模型变了就重嵌；`model` 变了也重嵌。
+CREATE TABLE IF NOT EXISTS question_embeddings (
+    question_id TEXT PRIMARY KEY,
+    model TEXT NOT NULL,
+    text_hash TEXT NOT NULL,
+    dim INTEGER NOT NULL,
+    vector BLOB NOT NULL,
+    created_at TEXT NOT NULL
+);
+
 -- 人工校对的修订记录：改了什么、原来是什么。`field` 是 stem / answer / explanation /
 -- verify / retired，老值和新值都存成文本，够挂在校对页上回看。
 CREATE TABLE IF NOT EXISTS question_revisions (

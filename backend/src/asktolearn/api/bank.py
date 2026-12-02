@@ -29,7 +29,6 @@ from asktolearn.api.bank_common import (
     rubric_for,
     section_out,
 )
-from asktolearn.api.chat import quick_model_settings, session_id_for
 from asktolearn.api.deps import get_services
 from asktolearn.bank import embeddings, grading
 from asktolearn.bank.embeddings import Embedder, EmbeddingUnavailable
@@ -49,6 +48,7 @@ from asktolearn.runtime import Services
 from asktolearn.services import fsrs
 from asktolearn.services.bank_exercises import concept_of, record_attempt
 from asktolearn.services.learning import LearningStore, TextMistake
+from asktolearn.services.llm import quick_model_settings, session_id_for
 
 logger = logging.getLogger(__name__)
 

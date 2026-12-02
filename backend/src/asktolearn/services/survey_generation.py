@@ -4,15 +4,15 @@
 id 任何一处不合格也整体放弃——半份问卷比静态大纲更难用。
 """
 
-import asyncio
 import logging
 from typing import Literal
 
 from pydantic import BaseModel, Field
-from pydantic_ai import Agent, ModelSettings
+from pydantic_ai import ModelSettings
 from pydantic_ai.models import Model
 
 from asktolearn.services import survey_catalog
+from asktolearn.services.llm import run_once
 from asktolearn.services.survey import (
     MAX_EXTRA_QUESTIONS,
     MAX_SCALE_QUESTIONS,
@@ -94,13 +94,15 @@ async def generate_section(
 ) -> Section | None:
     """让模型按大纲出一节题目；模型报错、超时、输出不合格都返回 None。"""
     try:
-        # 建 Agent 也可能失败（模型标识不认识、缺密钥），同样要回退。
-        agent: Agent[None, _Generated] = Agent(
-            model, output_type=_Generated, instructions=GENERATION_INSTRUCTIONS
+        generated = await run_once(
+            model,  # 建 Agent 也可能失败（模型标识不认识、缺密钥），同样要回退。
+            instructions=GENERATION_INSTRUCTIONS,
+            prompt=_prompt(subject),
+            output_type=_Generated,
+            model_settings=model_settings,
+            max_wait=GENERATION_TIMEOUT,
         )
-        async with asyncio.timeout(GENERATION_TIMEOUT):
-            result = await agent.run(_prompt(subject), model_settings=model_settings)
-        return _section(subject, result.output)
+        return _section(subject, generated)
     except Exception as error:
         logger.warning("「%s」的问卷没生成出来，改用静态大纲：%s", subject, error)
         return None

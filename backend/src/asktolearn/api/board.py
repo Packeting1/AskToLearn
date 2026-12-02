@@ -1,6 +1,5 @@
 """画板旁观：学生在画板上做题时，偶尔让模型扫一眼，有明显错误才提醒一句。"""
 
-import asyncio
 import logging
 import time
 from collections.abc import Callable
@@ -8,17 +7,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
-from pydantic_ai import Agent, BinaryContent
+from pydantic_ai import BinaryContent
 
 from asktolearn.api.auth import require_access_token
-from asktolearn.api.chat import (
-    check_content_length,
-    quick_model_settings,
-    require_inline_image,
-    session_id_for,
-)
+from asktolearn.api.chat import check_content_length, require_inline_image
 from asktolearn.api.deps import get_services
 from asktolearn.runtime import Services
+from asktolearn.services.llm import quick_model_settings, run_once, session_id_for
 
 logger = logging.getLogger(__name__)
 
@@ -88,15 +83,17 @@ async def glance(
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "旁观太频繁了，稍后再试")
 
     prompt = [f"学生正在做的题：{body.question}" if body.question else "（没有给出题目）", image]
-    agent: Agent[None, str] = Agent(services.tutor_agent.model, instructions=GLANCE_INSTRUCTIONS)
     try:
-        async with asyncio.timeout(GLANCE_TIMEOUT):
-            result = await agent.run(
-                prompt,
+        note = (
+            await run_once(
+                services.tutor_agent.model,
+                instructions=GLANCE_INSTRUCTIONS,
+                prompt=prompt,
                 model_settings=quick_model_settings(settings, session_id_for("board-glance")),
+                max_wait=GLANCE_TIMEOUT,
             )
+        ).strip()
     except Exception as error:  # 旁观只是锦上添花：超时、模型出错都当作没看出问题
         logger.warning("画板旁观失败：%s", error)
         return Glance(note=None)
-    note = result.output.strip()
     return Glance(note=None if not note or note.upper().startswith(NO_NOTE) else note)

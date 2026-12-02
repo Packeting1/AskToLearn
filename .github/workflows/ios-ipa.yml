@@ -14,7 +14,8 @@ concurrency:
 
 jobs:
   ipa:
-    runs-on: macos-latest
+    # 固定 macOS 26（iOS 26 SDK）：macos-latest 会随时间换主版本，而 iOS 27 SDK 要求场景生命周期，换了会直接启动即崩
+    runs-on: macos-26
     timeout-minutes: 60
     defaults:
       run:

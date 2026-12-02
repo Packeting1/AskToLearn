@@ -77,7 +77,6 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
   const behavior = useRef(new ExamBehaviorRecorder());
   const boardQuestion = useRef<string>(undefined);
   const file = useRef<HTMLInputElement>(null);
-  const main = useRef<HTMLElement>(null);
   const locked = submitting || grading !== undefined;
 
   const page: ExamPage | undefined = pages[index];

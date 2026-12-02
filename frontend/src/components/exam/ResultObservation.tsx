@@ -1,10 +1,11 @@
 import { ReloadOutlined } from "@ant-design/icons";
-import { Alert, Button, Spin } from "antd";
+import { Alert, Button } from "antd";
 
 import type { ExamObservation, ExamTiming, TimeItem } from "../../lib/bankExam";
 import { formatSpent } from "../../lib/bankExam";
 import type { QuestionBehavior } from "../../lib/examBehavior";
 import { behaviorLine, paragraphs, slowestFirst } from "../../lib/examResult";
+import { Loading } from "../Loading";
 import { FoldedList, Meter } from "./ResultParts";
 
 interface ResultObservationProps {
@@ -105,7 +106,7 @@ function timeRatio(item: TimeItem, longest: number): number {
 function Pending() {
   return (
     <span className="exam-result-pending-inline" role="status">
-      <Spin size="small" />
+      <Loading size={14} />
       正在分析…
     </span>
   );

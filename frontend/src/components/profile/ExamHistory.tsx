@@ -1,16 +1,19 @@
 import { RightOutlined } from "@ant-design/icons";
-import { Empty, Spin, Tag } from "antd";
+import { Empty, Tag } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { type Exam, examStatusLabel, fetchExams } from "../../lib/bankExam";
 import { subjectLabel } from "../../lib/bank";
 import { ExamSession } from "../exam/ExamSession";
+import { LoadingBlock } from "../Loading";
 import { Sheet } from "../settings/Sheet";
 import "../../styles/bank-exam.css";
 
 interface ExamHistoryProps {
   onClose: () => void;
   onBack: () => void;
+  /** 成绩页失分题上的「问 AI」。 */
+  onAsk?: (text: string) => void;
 }
 
 const STATUS_COLOR: Record<string, string> = {
@@ -26,7 +29,7 @@ function dateOf(exam: Exam): string {
 }
 
 /** 试卷历史：未交卷的继续考，已交卷的看成绩；点开就是考场或成绩页。 */
-export function ExamHistory({ onClose, onBack }: ExamHistoryProps) {
+export function ExamHistory({ onClose, onBack, onAsk }: ExamHistoryProps) {
   const [exams, setExams] = useState<Exam[]>();
   const [failed, setFailed] = useState(false);
   const [openId, setOpenId] = useState<string>();
@@ -59,7 +62,7 @@ export function ExamHistory({ onClose, onBack }: ExamHistoryProps) {
         {failed ? (
           <p className="settings-footnote">这个后端还没有模拟考试接口，或者题库还没导入。</p>
         ) : exams === undefined ? (
-          <Spin className="answer-loading" />
+          <LoadingBlock className="answer-loading" />
         ) : exams.length === 0 ? (
           <Empty description="还没有模拟考试记录" />
         ) : (
@@ -94,6 +97,7 @@ export function ExamHistory({ onClose, onBack }: ExamHistoryProps) {
       {openId && (
         <ExamSession
           examId={openId}
+          onAsk={onAsk}
           onClose={() => {
             setOpenId(undefined);
             void load();

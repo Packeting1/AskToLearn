@@ -6,7 +6,7 @@ import {
   SettingOutlined,
   UnorderedListOutlined,
 } from "@ant-design/icons";
-import { Alert, App as AntApp, Button, Spin } from "antd";
+import { Alert, App as AntApp, Button } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { LearningSummary } from "../hooks/useLearningSummary";
@@ -20,6 +20,7 @@ import {
   profileCard,
 } from "../lib/learning";
 import { type SurveyStatus, statusLabel } from "../lib/survey";
+import { LoadingBlock } from "./Loading";
 import { Facts } from "./profile/Facts";
 import { LearningAnalysis } from "./profile/LearningAnalysis";
 import { MemoryManager } from "./profile/MemoryManager";
@@ -198,7 +199,7 @@ export function ProfilePage({
           ) : data ? (
             <Facts profile={data.learning.profile} noteCount={data.notes.length} change={change} />
           ) : (
-            <Spin className="profile-loading" />
+            <LoadingBlock className="profile-loading" />
           ))}
 
         {capabilities.learning && <LearningAnalysis surveyUpdatedAt={survey?.updatedAt ?? null} />}

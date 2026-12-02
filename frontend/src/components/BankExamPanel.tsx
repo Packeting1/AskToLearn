@@ -27,8 +27,13 @@ function examDate(exam: Exam): string {
   return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString("zh-CN");
 }
 
+interface BankExamPanelProps {
+  /** 成绩页失分题上的「问 AI」：把预填的提问交给上层新开会话。 */
+  onAsk?: (text: string) => void;
+}
+
 /** 模拟考页签：新建整卷 / 仿真卷，以及历史与继续考。 */
-export function BankExamPanel() {
+export function BankExamPanel({ onAsk }: BankExamPanelProps) {
   const [subject, setSubject] = useState<Subject>("politics");
   const [kind, setKind] = useState<ExamKind>("real");
   const [papers, setPapers] = useState<BankPaper[]>();
@@ -201,6 +206,7 @@ export function BankExamPanel() {
       {openId && (
         <ExamSession
           examId={openId}
+          onAsk={onAsk}
           onClose={() => {
             setOpenId(undefined);
             void fetchExamList().then(applyExams);

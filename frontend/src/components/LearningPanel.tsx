@@ -1,5 +1,5 @@
 import { RightOutlined } from "@ant-design/icons";
-import { Alert, App as AntApp, Button, Drawer, Empty, Progress, Spin, Tabs } from "antd";
+import { Alert, App as AntApp, Button, Drawer, Empty, Progress, Tabs } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -16,6 +16,7 @@ import { useDrawerTabScroll } from "../hooks/useDrawerTabScroll";
 import { type MistakeList, fetchMistakes } from "../lib/mistakes";
 import { type PlanView as PlanData, fetchPlan, todayOpenCount } from "../lib/plan";
 import { DeleteButton } from "./LearningControls";
+import { LoadingBlock } from "./Loading";
 import { MistakeReview } from "./MistakeReview";
 import { PlanView } from "./PlanView";
 
@@ -228,7 +229,7 @@ export function LearningPanel({
         failed ? (
           <Alert type="error" showIcon title="无法读取学习数据，请确认后端已启动并开启了记忆功能。" />
         ) : (
-          <Spin className="learning-loading" />
+          <LoadingBlock className="learning-loading" />
         )
       ) : (
         <>

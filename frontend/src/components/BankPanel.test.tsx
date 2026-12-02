@@ -146,6 +146,46 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("BankPanel 的全屏显示", () => {
+  async function renderMode(bankMode: "side" | "full", onBankMode = vi.fn()) {
+    await act(async () => {
+      root.render(
+        <AntApp>
+          <BankPanel open onClose={() => {}} onAsk={() => {}} bankMode={bankMode} onBankMode={onBankMode} />
+        </AntApp>,
+      );
+    });
+    await flush();
+    await act(async () => {});
+    await act(async () => {});
+    return onBankMode;
+  }
+  const toggle = () => document.querySelector<HTMLButtonElement>(".bank-mode-toggle");
+
+  it("宽窗口有切换按钮，点一下把偏好换成另一种", async () => {
+    const onBankMode = await renderMode("side");
+    expect(document.querySelector(".bank-drawer.is-full")).toBeNull();
+    expect(toggle()?.getAttribute("aria-label")).toBe("全屏显示");
+    act(() => toggle()?.click());
+    expect(onBankMode).toHaveBeenCalledWith("full");
+  });
+
+  it("全屏时按钮变成「退出全屏」，点一下回到侧边", async () => {
+    const onBankMode = await renderMode("full");
+    expect(document.querySelector(".bank-drawer.is-full")).not.toBeNull();
+    expect(toggle()?.getAttribute("aria-label")).toBe("退出全屏");
+    act(() => toggle()?.click());
+    expect(onBankMode).toHaveBeenCalledWith("side");
+  });
+
+  it("窄窗口本来就铺满，不显示切换按钮", async () => {
+    vi.stubGlobal("innerWidth", 600);
+    await renderMode("side");
+    expect(toggle()).toBeNull();
+    expect(document.querySelector(".bank-drawer.is-full")).not.toBeNull();
+  });
+});
+
 describe("BankPanel 的考点筛选", () => {
   it("打开时按当前科目取考点词表，而不是统计里的全部标签", async () => {
     await render();

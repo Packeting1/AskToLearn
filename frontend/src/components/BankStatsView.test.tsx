@@ -117,4 +117,54 @@ describe("BankStatsView", () => {
     expect(counts()).toBe(1);
     expect(host.textContent).toContain("2020，1 套卷、48 题");
   });
+
+  describe("年份范围", () => {
+    const years = [2018, 2019, 2020, 2021, 2022, 2023, 2024];
+
+    function serveYears() {
+      requests = [];
+      vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+        const url = String(input);
+        requests.push(url);
+        if (url.includes("/bank/questions")) {
+          return Promise.resolve(new Response(JSON.stringify({ questions: [], total: 0 })));
+        }
+        const body = stats("year", {
+          groups: years.map((year) => ({ key: String(year), questions: 10, score: 50, choice: 8, text: 2 })),
+          coverage: [{ subject: "politics", years }],
+        });
+        return Promise.resolve(new Response(JSON.stringify(body)));
+      });
+    }
+
+    const chip = (label: string) =>
+      [...document.querySelectorAll<HTMLButtonElement>(".stats-range .chip")].find(
+        (item) => item.textContent === label,
+      );
+
+    it("点「近 3 年」只取最近三年的统计", async () => {
+      serveYears();
+      await render();
+      expect(chip("全部年份")?.getAttribute("aria-pressed")).toBe("true");
+
+      act(() => chip("近 3 年")?.click());
+      await act(async () => {});
+
+      expect(chip("近 3 年")?.getAttribute("aria-pressed")).toBe("true");
+      expect(requests.some((url) => url.includes("since=2022") && url.includes("until=2024"))).toBe(true);
+    });
+
+    it("切科目后范围意图保留，仍是「近 3 年」", async () => {
+      serveYears();
+      await render();
+      act(() => chip("近 3 年")?.click());
+      await act(async () => {});
+
+      const label = document.querySelector<HTMLElement>('.ant-segmented-item-label[title="408"]');
+      act(() => label?.parentElement?.querySelector<HTMLInputElement>("input")?.click());
+      await act(async () => {});
+
+      expect(chip("近 3 年")?.getAttribute("aria-pressed")).toBe("true");
+    });
+  });
 });

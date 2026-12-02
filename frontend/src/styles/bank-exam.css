@@ -167,14 +167,27 @@
   align-items: center;
 }
 
+/* 底部安全区只由最后一条（上一题 / 下一题）承担，题号条不再重复留。 */
+.exam-room {
+  padding-bottom: 0;
+}
+
 .exam-foot {
   display: flex;
   gap: 12px;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 16px;
+  padding: 8px calc(16px + var(--safe-right)) calc(8px + var(--safe-bottom)) calc(16px + var(--safe-left));
   background: var(--panel);
-  border-top: 1px solid var(--border);
+  border-top: 0.5px solid var(--border);
+}
+
+.exam-room .number-strip {
+  border-top-width: 0.5px;
+}
+
+.exam-main[data-swiping] {
+  will-change: transform;
 }
 
 .exam-foot-count {
@@ -402,6 +415,32 @@
   padding: var(--space-2) 10px;
   background: var(--quote);
   border-radius: var(--radius-sm);
+}
+
+/* 采分点逐条出现：只动 transform / opacity，每条晚 50ms，最多错开 8 条。 */
+.grade-step {
+  animation: grade-step-in var(--dur-base) var(--ease-out) backwards;
+}
+
+.grade-step:nth-child(2) { animation-delay: 50ms; }
+.grade-step:nth-child(3) { animation-delay: 100ms; }
+.grade-step:nth-child(4) { animation-delay: 150ms; }
+.grade-step:nth-child(5) { animation-delay: 200ms; }
+.grade-step:nth-child(6) { animation-delay: 250ms; }
+.grade-step:nth-child(7) { animation-delay: 300ms; }
+.grade-step:nth-child(n + 8) { animation-delay: 350ms; }
+
+@keyframes grade-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .grade-step {
+    animation: none;
+  }
 }
 
 .grade-step.is-miss {
@@ -638,13 +677,12 @@
 @media (max-width: 768px) {
   .exam-body {
     grid-template-columns: minmax(0, 1fr);
+    padding: var(--space-2) var(--space-3);
   }
 
-  /* 窄窗口把题号条横过来贴在题目下面，44pt 的按钮仍然能点。 */
-  .exam-numbers {
-    flex-direction: row;
-    flex-wrap: wrap;
-    max-height: 132px;
+  /* 窄窗口的题号换成贴底的横滑条（NumberStrip），竖栏不再渲染。 */
+  .exam-room .number-strip {
+    padding-bottom: var(--space-2);
   }
 }
 

@@ -1,8 +1,10 @@
 import { CameraOutlined, EditOutlined, LeftOutlined, RightOutlined, SaveOutlined } from "@ant-design/icons";
-import { Alert, Button, Input, Modal, Progress, Spin, Tag } from "antd";
+import { Alert, Button, Input, Modal, Progress, Tag } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useExamCountdown } from "../../hooks/useExamCountdown";
+import { useSwipe } from "../../hooks/useSwipe";
+import { useWindowWidth } from "../../hooks/useWindowWidth";
 import {
   type Exam,
   type ExamAnswer,
@@ -26,6 +28,8 @@ import { ExamBehaviorRecorder } from "../../lib/examBehavior";
 import { kindLabel, isChoice, isGrouped, isMultiple, questionTitle, type Subject } from "../../lib/bank";
 import { prepareImage } from "../../lib/images";
 import { BankMarkdown, ChoiceOptions, MaterialBlock, QuestionImages } from "../BankParts";
+import { Loading, LoadingInline } from "../Loading";
+import { NumberStrip } from "../NumberStrip";
 import { ExamBoard } from "./ExamBoard";
 
 /** 作答防抖：打字停下来 800 毫秒再存，切题和交卷前强制 flush。 */
@@ -61,6 +65,10 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
   const [preparing, setPreparing] = useState(false);
   const [boardOpen, setBoardOpen] = useState(false);
   const [boardImage, setBoardImage] = useState<string>();
+  const [enter, setEnter] = useState<"next" | "prev">();
+  /** 与样式里 .exam-numbers 改成横排的断点一致：窄窗口换成一行横滑的题号条。 */
+  const narrow = useWindowWidth() <= 768;
+  const main = useRef<HTMLElement>(null);
   const { left, sync } = useExamCountdown(exam.remaining_seconds);
   const pending = useRef(new Map<string, Omit<SaveAnswerInput, "question_id">>());
   const timer = useRef<number>(undefined);
@@ -73,6 +81,14 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
   const locked = submitting || grading !== undefined;
 
   const page: ExamPage | undefined = pages[index];
+
+  // 作答区和答案图片区自己要拖选、滚动，不当翻页。
+  useSwipe(main, {
+    enabled: !locked && !boardOpen && !confirmOpen,
+    ignore: (target) => target instanceof Element && target.closest(".bank-text") !== null,
+    onSwipe: (direction) => go(direction === "left" ? index + 1 : index - 1),
+    canSwipe: (direction) => (direction === "left" ? index < pages.length - 1 : index > 0),
+  });
 
   /** 一道题上实际停留的时间：离开、flush、交卷时各记一次。 */
   function elapsed(questionId: string): number {
@@ -171,6 +187,7 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
     if (to < 0 || to >= pages.length || to === index) return;
     elapsed(pages[index].question.id);
     void flush();
+    setEnter(to > index ? "next" : "prev");
     setIndex(to);
   }
 
@@ -335,7 +352,7 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
   const warning = left <= TIME_WARNING_SECONDS;
 
   return (
-    <section className="exam-overlay" role="dialog" aria-modal="true" aria-label="模拟考试">
+    <section className="exam-overlay exam-room" role="dialog" aria-modal="true" aria-label="模拟考试">
       <header className="exam-top">
         <div className="exam-top-main">
           <strong className="exam-title">{exam.title}</strong>
@@ -369,7 +386,11 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
       </header>
 
       <div className="exam-body">
-        <main ref={main} className="exam-main">
+        <main
+          key={question.id}
+          ref={main}
+          className={`exam-main${enter ? ` page-turn-${enter}` : ""}`}
+        >
           <div className="exam-question-head">
             <h3>{questionTitle(question)}</h3>
             <div className="bank-head-tags">
@@ -445,7 +466,7 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
                   {answer?.image_path ? "换一张答案图片" : "上传答案图片"}
                 </Button>
                 {answer?.image_path && <Tag color="success">已上传答案图片</Tag>}
-                {preparing && <Spin size="small" />}
+                {preparing && <LoadingInline>处理图片</LoadingInline>}
                 <input
                   ref={file}
                   className="bank-grade-file"
@@ -465,31 +486,55 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
           {error && <Alert type="warning" showIcon title={error} />}
         </main>
 
-        <nav className="exam-numbers" aria-label="题号">
-          {pages.map((item, at) => {
-            const classes = [
-              "exam-number",
-              at === index ? "is-current" : "",
+        {!narrow && (
+          <nav className="exam-numbers" aria-label="题号">
+            {pages.map((item, at) => {
+              const classes = [
+                "exam-number",
+                at === index ? "is-current" : "",
+                hasAnswer(answers[item.question.id]) ? "is-answered" : "",
+                marked.has(item.question.id) ? "is-marked" : "",
+              ]
+                .filter(Boolean)
+                .join(" ");
+              return (
+                <button
+                  key={item.question.id}
+                  type="button"
+                  className={classes}
+                  aria-label={`第 ${item.question.number} 题${marked.has(item.question.id) ? "（已标记）" : ""}`}
+                  aria-current={at === index ? "true" : undefined}
+                  onClick={() => go(at)}
+                >
+                  {item.question.number}
+                </button>
+              );
+            })}
+          </nav>
+        )}
+      </div>
+
+      {narrow && (
+        <NumberStrip
+          label="题号"
+          sheetTitle="全部题号"
+          progress={`${answered} / ${pages.length}`}
+          chipClass="exam-number"
+          items={pages.map((item, at) => ({
+            key: item.question.id,
+            label: item.question.number,
+            aria: `第 ${item.question.number} 题${marked.has(item.question.id) ? "（已标记）" : ""}`,
+            current: at === index,
+            state: [
               hasAnswer(answers[item.question.id]) ? "is-answered" : "",
               marked.has(item.question.id) ? "is-marked" : "",
             ]
               .filter(Boolean)
-              .join(" ");
-            return (
-              <button
-                key={item.question.id}
-                type="button"
-                className={classes}
-                aria-label={`第 ${item.question.number} 题${marked.has(item.question.id) ? "（已标记）" : ""}`}
-                aria-current={at === index ? "true" : undefined}
-                onClick={() => go(at)}
-              >
-                {item.question.number}
-              </button>
-            );
-          })}
-        </nav>
-      </div>
+              .join(" "),
+          }))}
+          onSelect={go}
+        />
+      )}
 
       <footer className="exam-foot">
         <Button icon={<LeftOutlined />} disabled={index === 0 || locked} onClick={() => go(index - 1)}>
@@ -526,7 +571,7 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
 
       {grading && (
         <div className="exam-grading" role="status" aria-live="polite">
-          <Spin />
+          <Loading size={32} />
           <p>
             正在批改主观题：第 {Math.min(grading.done + 1, grading.total)} / {grading.total} 题
           </p>

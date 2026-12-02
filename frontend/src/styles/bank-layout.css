@@ -203,6 +203,24 @@
   }
 }
 
+/* 页签切换：新页签淡入并从下方 8px 升起；reduced-motion 下只淡入。 */
+.bank-body .ant-tabs-content-active {
+  animation: bank-tab-in var(--dur-base) var(--ease-out);
+}
+
+@keyframes bank-tab-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bank-body .ant-tabs-content-active {
+    animation-name: bank-switch-fade;
+  }
+}
+
 @keyframes bank-switch-fade {
   from {
     opacity: 0;

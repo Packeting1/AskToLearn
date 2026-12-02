@@ -243,6 +243,38 @@
   background: var(--ant-color-error-bg);
 }
 
+/* 揭晓：对的选项弹一下，错的选项轻轻晃一下，颜色走上面的 transition。 */
+.bank-option.is-correct {
+  animation: bank-reveal-pop var(--dur-base) var(--ease-out);
+}
+
+.bank-option.is-wrong {
+  animation: bank-reveal-shake var(--dur-base) var(--ease-out);
+}
+
+@keyframes bank-reveal-pop {
+  40% {
+    transform: scale(1.015);
+  }
+}
+
+@keyframes bank-reveal-shake {
+  25% {
+    transform: translateX(-4px);
+  }
+
+  60% {
+    transform: translateX(3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bank-option.is-correct,
+  .bank-option.is-wrong {
+    animation: none;
+  }
+}
+
 .bank-option.is-correct .anticon {
   color: var(--ant-color-success);
 }

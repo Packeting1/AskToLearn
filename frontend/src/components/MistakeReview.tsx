@@ -62,7 +62,7 @@ function MistakeCard({
     setRegrading(true);
     setError(undefined);
     try {
-      const questionId = await findQuestionId(mistake.question);
+      const questionId = mistake.question_id ?? (await findQuestionId(mistake.question));
       if (questionId) onRegrade(questionId, textOf(mistake.choice));
       else setError("题库里找不到这道题，可能题库换过了。");
     } catch (failure) {

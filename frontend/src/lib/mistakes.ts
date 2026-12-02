@@ -12,6 +12,8 @@ export interface Mistake {
   explanation: string;
   at: string;
   resolved_at: string | null;
+  /** 题库里的题目 id（批改/真题错题才有），有它就不用按题干搜索找回题目。 */
+  question_id?: string | null;
 }
 
 export interface MistakeList {

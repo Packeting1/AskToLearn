@@ -98,6 +98,26 @@ def search_text(questions: Sequence[Question], total: int) -> str:
     return clip_block("\n\n".join([header, *body]), SEARCH_MAX_CHARS)
 
 
+def semantic_search_text(hits: Sequence[tuple[Question, float]], total: int) -> str:
+    """语义检索的结果：可能按意思命中，所以标出相关度，让模型自己核对题号。"""
+    if not hits:
+        return (
+            "题库里没有找到接近的真题。换个说法再搜一次，"
+            "或者改用 ask_question 自编一道（题干末尾标「自编」）。"
+        )
+    header = (
+        f"共 {total} 道接近的真题，按相关度列出 {len(hits)} 道。"
+        "相关度是相对的排序分（1.00 最高），不是命中率；题号要对上再讲"
+        "（答案都是参考答案，不是官方发布）："
+    )
+    body = [
+        f"相关度 {score:.2f}\n"
+        + clip_block(question_text(q, stem=260, note=150), QUESTION_MAX_CHARS)
+        for q, score in hits
+    ]
+    return clip_block("\n\n".join([header, *body]), SEARCH_MAX_CHARS)
+
+
 def clip_block(text: str, limit: int) -> str:
     """保留换行的截断，用在已经分好行的块上。"""
     return text if len(text) <= limit else text[: limit - 1] + "…"

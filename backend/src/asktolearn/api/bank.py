@@ -95,6 +95,8 @@ class QuestionOut(BaseModel):
     images: list[str]
     tags: list[str]
     topic: str
+    # 408 的章；其它科是 null。
+    chapter: str | None
     verify: str
     retired: bool
 
@@ -113,6 +115,22 @@ class PaperList(BaseModel):
 class QuestionList(BaseModel):
     questions: list[QuestionOut]
     total: int
+
+
+class TopicOut(BaseModel):
+    topic: str
+    questions: int
+
+
+class ChapterOut(BaseModel):
+    """词表里的一章；`chapter` 是空串表示这一科没有章节（平铺）。"""
+
+    chapter: str
+    topics: list[TopicOut]
+
+
+class TopicList(BaseModel):
+    chapters: list[ChapterOut]
 
 
 class ReviewList(BaseModel):
@@ -303,6 +321,7 @@ def _question_out(question: PublicQuestion) -> QuestionOut:
         images=list(question.images),
         tags=list(question.tags),
         topic=question.topic,
+        chapter=question.chapter,
         verify=question.verify,
         retired=question.retired,
     )
@@ -323,6 +342,7 @@ def _review_out(question: Question) -> ReviewQuestion:
         images=list(question.images),
         tags=list(question.tags),
         topic=question.topic,
+        chapter=question.chapter,
         verify=question.verify,
         retired=question.retired,
         answer=question.answer,
@@ -368,6 +388,7 @@ def list_questions(
     year: Annotated[int | None, Query(ge=2000, le=2100)] = None,
     kind: str | None = None,
     topic: str | None = None,
+    chapter: str | None = None,
     q: str | None = None,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -377,11 +398,29 @@ def list_questions(
         year=year,
         kind=kind,
         topic=topic,
+        chapter=chapter,
         query=q,
         limit=limit,
         offset=offset,
     )
     return QuestionList(questions=[_question_out(question) for question in questions], total=total)
+
+
+@router.get("/topics")
+def list_topics(bank: Bank, subject: BankSubject) -> TopicList:
+    """考点受控词表（章节 → 考点），由导入时从题目统计出来；没有该科就是空数组。"""
+    return TopicList(
+        chapters=[
+            ChapterOut(
+                chapter=chapter.chapter,
+                topics=[
+                    TopicOut(topic=topic.topic, questions=topic.questions)
+                    for topic in chapter.topics
+                ],
+            )
+            for chapter in bank.topics(subject)
+        ]
+    )
 
 
 @router.get("/questions/{question_id}")

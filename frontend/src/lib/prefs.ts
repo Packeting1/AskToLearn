@@ -13,6 +13,14 @@ export function effectiveBoardMode(preferred: BoardMode, wide: boolean): BoardMo
   return !wide || preferred === "full" ? "full" : "side";
 }
 
+/** 真题窗口摆法：右侧抽屉，或铺满窗口。 */
+export type BankMode = "side" | "full";
+
+/** 窄窗口里抽屉本来就铺满，直接按全屏摆；这时不改写偏好。 */
+export function effectiveBankMode(preferred: BankMode, wide: boolean): BankMode {
+  return !wide || preferred === "full" ? "full" : "side";
+}
+
 export const THINKING_OPTIONS: { value: ThinkingLevel; label: string }[] = [
   { value: "default", label: "默认" },
   { value: "off", label: "关闭" },
@@ -58,6 +66,8 @@ export interface Preferences {
   watchBoard: boolean;
   /** 画板上次是侧边还是全屏。 */
   boardMode: BoardMode;
+  /** 真题窗口上次是侧边还是全屏。 */
+  bankMode: BankMode;
   /** 画板旁观：最后一笔之后安静多少秒才自动看。 */
   glanceQuietSeconds: number;
   /** 画板旁观：两次自动看之间至少隔多少秒，省 token。 */
@@ -88,6 +98,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   attachBoard: false,
   watchBoard: false,
   boardMode: "side",
+  bankMode: "side",
   glanceQuietSeconds: GLANCE_QUIET_DEFAULT,
   glanceMinGapSeconds: GLANCE_GAP_DEFAULT,
   surveyDismissed: false,
@@ -142,6 +153,7 @@ export function loadPreferences(storage: ReadableStorage): Preferences {
       attachBoard: value.attachBoard === true,
       watchBoard: value.watchBoard === true,
       boardMode: value.boardMode === "full" ? "full" : "side",
+      bankMode: value.bankMode === "full" ? "full" : "side",
       glanceQuietSeconds: clampSeconds(
         value.glanceQuietSeconds,
         GLANCE_QUIET_MIN,
@@ -174,6 +186,7 @@ export function savePreferences(storage: WritableStorage, preferences: Preferenc
     attachBoard: preferences.attachBoard === true,
     watchBoard: preferences.watchBoard === true,
     boardMode: preferences.boardMode === "full" ? "full" : "side",
+    bankMode: preferences.bankMode === "full" ? "full" : "side",
     glanceQuietSeconds: clampSeconds(
       preferences.glanceQuietSeconds,
       GLANCE_QUIET_MIN,

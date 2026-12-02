@@ -887,6 +887,8 @@ function Workspace({
           onTargetUsed={clearBankTarget}
           vision={capabilities.vision}
           embedding={capabilities.embedding}
+          bankMode={preferences.bankMode}
+          onBankMode={(next) => onPreferences(updatePreferences({ ...getPreferences(), bankMode: next }))}
         />
       )}
 

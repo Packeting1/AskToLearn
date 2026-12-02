@@ -1,5 +1,5 @@
 import { CameraOutlined, ReloadOutlined } from "@ant-design/icons";
-import { Alert, Button, Spin, Tag } from "antd";
+import { Alert, Button, Tag } from "antd";
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
 
 import { type BankQuestion, newAttemptId } from "../../lib/bank";
@@ -9,6 +9,7 @@ import {
   gradeDiscussionPrompt,
 } from "../../lib/bankGrade";
 import { prepareImage } from "../../lib/images";
+import { LoadingInline } from "../Loading";
 import { GradeReport } from "./GradeReport";
 
 interface BankGradeProps {
@@ -127,7 +128,7 @@ export function BankGrade({ question, text, viewedAnswer, onAsk, onRetry, vision
           </Button>
         )}
         {viewedAnswer && <Tag>已看参考答案，不计入掌握度</Tag>}
-        {preparing && <Spin size="small" />}
+        {preparing && <LoadingInline>处理图片</LoadingInline>}
         <input
           ref={file}
           className="bank-grade-file"
@@ -138,7 +139,7 @@ export function BankGrade({ question, text, viewedAnswer, onAsk, onRetry, vision
         />
       </div>
       {image && (
-        <div className="bank-grade-image">
+        <div className="bank-grade-image" data-no-swipe>
           <img src={image.url} alt="我的答案图片" />
           <Button size="small" onClick={() => setImage(undefined)} disabled={busy}>
             去掉图片

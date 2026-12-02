@@ -1,0 +1,47 @@
+/* 规律页：年份范围胶囊、换科目 / 换范围时盖在旧内容上的转圈、热力图横滚。 */
+
+.bank-stats {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.stats-range .chip-group {
+  flex-wrap: nowrap;
+  padding-bottom: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.stats-range .chip-group::-webkit-scrollbar {
+  display: none;
+}
+
+.bank-stats-body {
+  position: relative;
+  min-height: 160px;
+}
+
+.bank-stats-body[aria-busy="true"] > :not(.loading-cover) {
+  pointer-events: none;
+}
+
+/* 年份多的时候热力图横向滚，不压扁格子；左边的考点名钉住。 */
+.bank-heat-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.bank-heat-scroll .bank-heat-topic {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--ant-color-bg-elevated, var(--panel));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bank-bar-fill {
+    animation: none;
+    transition: none;
+  }
+}

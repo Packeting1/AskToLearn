@@ -30,6 +30,7 @@
       <a class="nav-link" href="#speech" data-nav="speech">语音</a>
       <a class="nav-link" href="#bank" data-nav="bank">题库</a>
       <a class="nav-link" href="#embedding" data-nav="embedding">语义检索</a>
+      <a class="nav-link" href="#learning" data-nav="learning">记忆与学习</a>
       <a class="nav-link" href="#service" data-nav="service">服务与环境</a>
     </nav>
 
@@ -285,10 +286,16 @@
 
           <section class="card" id="card-bank-report">
             <h3>导入报告</h3>
+            <p class="hint" id="bank-report-info">报告文件：读取中…</p>
             <div class="row">
-              <button type="button" id="bank-refresh">刷新</button>
+              <button type="button" id="bank-refresh" disabled>刷新导入报告</button>
               <span id="bank-status" class="hint" role="status"></span>
             </div>
+            <p class="hint">
+              报告由导入命令写出，这里只重新读取。<strong>不要</strong>在网页里上传题库：
+              几百 MB 的源文件和图片交给命令行（见 AGENTS.md「题库导入」）更稳，也不会因为
+              一个请求超时留下半个库。
+            </p>
             <div id="bank-summary"></div>
             <details id="bank-warnings" hidden>
               <summary>导入告警（前 10 条）</summary>
@@ -383,15 +390,80 @@
             <p class="hint">
               填好并保存后点「建索引」（部署在容器里也能用），或在题库命令行里跑
               <code>uv run --no-sync python -m asktolearn.bank.cli embed</code>。
-              改了题面或换了模型，再跑一次就会只补变过的题（命令加 <code>--force</code> 全部重嵌）。
+              改了题面或换了模型，再跑一次就会只补变过的题；「强制重建索引」不看指纹，
+              把每一道题都重嵌一遍（耗时更长，也会按题数再花一次嵌入服务的额度）。
             </p>
-            <p class="hint" data-embedding-status>嵌入状态：读取中…</p>
+
+            <h4>索引覆盖率</h4>
+            <dl class="summary" id="embedding-summary">
+              <dt>模型</dt>
+              <dd data-embedding-model>读取中…</dd>
+              <dt>维度</dt>
+              <dd data-embedding-dimensions>读取中…</dd>
+              <dt>覆盖率</dt>
+              <dd data-embedding-coverage>读取中…</dd>
+              <dt>最后建索引</dt>
+              <dd data-embedding-last>读取中…</dd>
+            </dl>
+            <progress id="embedding-progress" max="100" value="0" aria-label="题目索引覆盖率">0%</progress>
+            <p class="hint" data-embedding-status role="status">嵌入状态：读取中…</p>
             <div class="row">
               <button type="button" data-index="embedding">建索引</button>
+              <button type="button" data-index="embedding" data-force="1">强制重建索引</button>
               <button type="button" data-test="embedding">测试嵌入服务</button>
             </div>
             <div class="result" data-result="embedding" hidden></div>
             <div class="result" data-result="embedding-index" hidden></div>
+          </section>
+        </section>
+
+        <section class="section" id="section-learning" data-section="learning" tabindex="-1" hidden aria-labelledby="section-learning-title">
+          <div class="section-head">
+            <h2 id="section-learning-title">记忆与学习</h2>
+            <p class="hint">
+              一个开关管一整套学习功能：长期记忆、知识点掌握度（间隔复习）、错题本、笔记本、
+              学习计划、调查问卷和学习分析。关闭时这些接口返回 501，前端也不显示对应入口。
+            </p>
+          </div>
+
+          <section class="card" id="card-learning">
+            <h3>长期记忆与学习记录</h3>
+            <label class="field inline">
+              <input type="checkbox" data-field="memory_enabled">
+              <span>
+                开启长期记忆与学习记录（<code>/capabilities.learning</code> 为真，前端显示
+                「我的学习」「笔记本」「计划」和起手按钮）
+              </span>
+            </label>
+            <label class="field">
+              <span>笔记条数上限</span>
+              <input type="number" min="1" max="1000" step="1" data-field="memory_max_notes">
+              <small>
+                1–1000，默认 50。存满后淘汰最旧的笔记；注入提示词时另有上限（最近 20 条 / 1000 字）。
+              </small>
+            </label>
+            <p class="hint">
+              保存后立即重建服务，前端下次取 <code>/capabilities</code>（切换窗口或重新打开应用）就会
+              按新开关显示或隐藏学习入口，不用重启后端。
+            </p>
+          </section>
+
+          <section class="card">
+            <h3>记忆库路径（只读）</h3>
+            <p class="hint">
+              记忆、掌握度、错题本、笔记本、计划、问卷和学习分析都写在这一个 SQLite 文件里。
+            </p>
+            <dl class="summary" id="memory-path-summary">
+              <dt>路径</dt>
+              <dd id="memory-path">读取中…</dd>
+              <dt>状态</dt>
+              <dd id="memory-path-state">读取中…</dd>
+            </dl>
+            <p class="hint">
+              路径只能用环境变量 <code>ASKTOLEARN_MEMORY_PATH</code> 改（默认 <code>data/memory.db</code>），
+              页面上故意不给改：误把它指到镜像层里的路径，容器重建一次笔记就全没了。
+              部署在 Docker 里时请把库放进挂载的卷（如 <code>/data/memory.db</code>）。
+            </p>
           </section>
         </section>
 
@@ -411,7 +483,8 @@
               <li><code>ASKTOLEARN_ACCESS_TOKEN</code>：访问令牌。监听地址不是回环地址时后端会强制要求设置。</li>
               <li>
                 <code>ASKTOLEARN_MEMORY_PATH</code>：长期记忆、学习记录、问卷与计划的 SQLite
-                （默认 <code>data/memory.db</code>）。
+                （默认 <code>data/memory.db</code>）。开关和条数上限在「记忆与学习」里改，路径只能在
+                这里改。
               </li>
               <li><code>ASKTOLEARN_COMPACTION_PATH</code>：长对话压缩的摘要库（默认 <code>data/compaction.db</code>）。</li>
               <li>

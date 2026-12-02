@@ -308,16 +308,65 @@ def test_indexing_writes_vectors_and_only_does_it_once(
     assert first.status_code == 200
     # 作废的那道题不嵌。
     assert first.json() == {"embedded": 3, "skipped": 0, "failed": 0, "remaining": 0}
-    assert client.get("/bank/embeddings/status").json() == {
-        "configured": True,
-        "model": "fake-embed-1",
-        "questions": 3,
-        "embedded": 3,
-    }
+    status = client.get("/bank/embeddings/status").json()
+    assert status["configured"] is True
+    assert status["model"] == "fake-embed-1"
+    assert (status["questions"], status["embedded"]) == (3, 3)
 
     again = client.post("/bank/embeddings/index", json={}).json()
     assert again == {"embedded": 0, "skipped": 3, "failed": 0, "remaining": 0}
     assert len(embedder.calls) == 1
+
+
+def test_status_reports_coverage_dimensions_and_the_last_index_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(tmp_path)
+    embedder = FakeEmbedder()
+    embedder.dimensions = 1024
+    client = _client(tmp_path, embedder, monkeypatch)
+
+    before = client.get("/bank/embeddings/status").json()
+    assert before == {
+        "configured": True,
+        "model": "fake-embed-1",
+        "questions": 3,
+        "embedded": 0,
+        "dimensions": 1024,
+        "last_indexed_at": None,
+        "coverage": 0.0,
+    }
+
+    client.post("/bank/embeddings/index", json={"limit": 2})
+    partly = client.get("/bank/embeddings/status").json()
+    assert partly["embedded"] == 2
+    # 2 / 3，保留四位小数。
+    assert partly["coverage"] == 0.6667
+    assert isinstance(partly["last_indexed_at"], str) and partly["last_indexed_at"]
+
+    client.post("/bank/embeddings/index", json={"limit": 2})
+    done = client.get("/bank/embeddings/status").json()
+    assert (done["embedded"], done["coverage"]) == (3, 1.0)
+
+    # 换模型后，旧向量不算覆盖率，也没有「这个模型」的建索引时间。
+    embedder.model = "fake-embed-2"
+    switched = client.get("/bank/embeddings/status").json()
+    assert switched["model"] == "fake-embed-2"
+    assert (switched["embedded"], switched["coverage"]) == (0, 0.0)
+    assert switched["last_indexed_at"] is None
+
+
+def test_status_with_an_empty_bank_has_no_coverage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 导入了试卷但一道题都没有：覆盖率按 0 算，不能除零。
+    store = BankStore(tmp_path / "bank.db", tmp_path / "bank-assets")
+    store.save_paper(_paper("math2", 2016, []))
+    client = _client(tmp_path, FakeEmbedder(), monkeypatch)
+
+    status = client.get("/bank/embeddings/status").json()
+    assert (status["questions"], status["embedded"], status["coverage"]) == (0, 0, 0.0)
+    assert status["last_indexed_at"] is None
 
 
 def test_a_new_model_or_force_reembeds_everything(

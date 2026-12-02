@@ -25,7 +25,6 @@ import {
   pagesOf,
   questionTitle,
   searchBank,
-  subjectLabel,
   submitAttempt,
 } from "../lib/bank";
 import { type ChapterTopics, fetchTopics, topicGroups } from "../lib/bankStats";

@@ -242,7 +242,8 @@ Perplexity 的问题：
 - [x] **画板指针状态机拆分**（结构改进）：`boardGesture.ts` 纯 reducer + 31 条用例，`BoardPanel` 手势 ref 从 11 个降到 4 个；已合并（`93fe002` / `5df6ba5`）。
 - [x] **后端学习层拆分与一次性模型调用收拢**：`services/llm.py`（`quick_model_settings` / `session_id_for` / `run_once`）与 `services/learning.py` 门面 + concepts / mistakes / answers / profile_store 拆分，已合并，657 项后端测试通过。
 - [x] **App 浮层状态机**：`hooks/useOverlays.ts` 收拢 sheet / 问卷 / 子会话 / 阅读器 / 画板 / 抽屉的互斥、Esc 次序和焦点恢复，`App.tsx` 只派发动作；新增 21 条测试，已合并（`b7563d5`）。
-- [~] **笔记本分页与题库客户端缓存**：子代理在 `stream/p5-notebook-bank` 上做 `GET /notebook` 分页和只读题库接口的 TTL / in-flight 缓存，待合并。
+- [x] **笔记本分页与题库客户端缓存**：`GET /notebook?limit=&offset=` 返回 `items/total/has_more`，前端首屏 50 条、可加载更多、搜索/增删后回到第一页；题库试卷/考点/题目详情/统计/热力图加 5 分钟 TTL + 同 key in-flight 去重，作答/搜索/考试不缓存。已合并（`2781c22`），后端 670 / 前端 749 项测试通过。
+- [~] **iOS 设计语言与动效重做**：子代理在 `stream/p5-ios-design` 上读 emilkowalski/skills 的全部 skill，统一 iOS tokens、分组列表、导航层级、触控反馈和克制的 spring/ease-out 动效，并写 `docs/DESIGN.md`；待合并。
 
 ## 九、工作约定
 

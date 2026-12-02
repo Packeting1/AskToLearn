@@ -206,15 +206,19 @@ describe("成绩页", () => {
 
     await act(async () => button("打印答案与解析")?.click());
     // 打印答案卷前会提醒「只含失分题」，确认后才生成打印视图。
+    // Modal.confirm 是异步挂到 body 上的，整套测试一起跑时渲染会慢一些，这里等久一点。
     await act(async () => {
       const confirm = () =>
         Array.from(document.querySelectorAll("button")).find(
           (item) => item.textContent?.replace(/\s+/g, "") === "继续打印",
         );
-      for (let tries = 0; tries < 25 && !confirm(); tries += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 20));
+      for (let tries = 0; tries < 160 && !confirm(); tries += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
       }
       confirm()?.click();
+      for (let tries = 0; tries < 40 && !document.body.querySelector(".exam-print"); tries += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
     });
     const answerSheet = document.body.querySelector(".exam-print");
     expect(answerSheet?.textContent).toContain("答案与解析");

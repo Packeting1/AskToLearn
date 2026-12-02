@@ -404,7 +404,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
   - `client_context`：每次 `/chat` 请求体带 `client_context: {local_time, board?, file?}`（`lib/chat.ts` 的 `createTransport(getContext)` 在 `prepareSendMessagesRequest` 里手动带齐 id / messages / trigger / messageId / body）；`local_time` 是带时区偏移的本地 ISO，`board` 只在主会话画板有笔迹时带（笔数、更新时间），`file` 是阅读器里打开的文件名，PDF 另带 `page`（`PdfPages` 的第二个 IntersectionObserver 按露出高度选最大的一页，页码变了才经 `onPage` 交给 `App`）。子会话不带 `board`。
   - `view_board`：`onToolCall` 调 `App` 传下来的 `onViewBoard`，把画板（和「画板」按钮同一个 `boardImage`，宽 840）导出成 PNG，回填 `{kind: 'binary', media_type: 'image/png', data}`；画板空、没有 `onViewBoard` 或导出失败回填 `{empty: true}`。存历史时（`forStorage`）把这张图换成"（画板图片已省略）"，不然 IndexedDB 里每次看画板都留一整张 base64。
 - 性能：回答气泡（`.bubble-answer`）带 `content-visibility: auto` 和 `contain-intrinsic-size: auto 240px`，看不见的回答不排版。2026-12-01 在浏览器里造了 31 轮长回答验证：滚动高度没有漂移，贴底和上翻不强拉，选区操作条位置正确。注意它和前面 markstream 根节点上的 `content-visibility` 覆盖是两回事，别互相影响。
-- `ChatView` 里贴底滚动用 `stickRef`：用户往上翻看时不强制滚到底。改动消息列表时保留这个行为。
+- `ChatView` 里贴底滚动用 `stickRef`：用户往上翻看时不强制滚到底。改动消息列表时保留这个行为。离开底部（`lib/scrollLatest.ts` 的 `distanceFromBottom` / `shouldShowLatest`，阈值 120px 再加输入区高度，和贴底判断同一个数）时，消息区右下角浮出「回到最新」（`ArrowDownOutlined` + 文字，`position: absolute` 在 `.chat` 里、`bottom: calc(var(--input-h) + 8px)`，z-index 4 在输入区 5 之下，不遮输入框和画板停靠区；触屏 44pt，键盘 Enter / Space 可点，`aria-label` 带条数）。离开时记下最后一条消息的 id 和文字长度：之后有新消息就写「N 条新消息」，同一条回答还在流式增长就给一个小圆点 +「回到最新」，不做已读未读。点击、发送新消息、切换 / 重开会话都恢复贴底（点完到滚到底之前用 `LATEST_SNAP_MS` 忽略滚动事件，否则平滑滚动途中按钮会闪回来）；`prefers-reduced-motion` 时滚动用 `behavior: "auto"`，否则 `smooth`。滚动监听用 `requestAnimationFrame` 合并成一帧一次，欢迎页 / 内容不够长时不出现。
 
 ## 会话学科分类（阶段五）
 

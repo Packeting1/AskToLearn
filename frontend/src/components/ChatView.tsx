@@ -1,3 +1,4 @@
+import { ArrowDownOutlined } from "@ant-design/icons";
 import { useChat } from "@ai-sdk/react";
 import { Alert } from "antd";
 import type { FileUIPart, UIMessage } from "ai";
@@ -21,13 +22,23 @@ import {
 } from "../lib/messages";
 import { MINDMAP_PROMPT, OVERVIEW_PROMPT } from "../lib/overview";
 import type { DetailLevel, SendShortcut, ThinkingLevel } from "../lib/prefs";
+import {
+  LATEST_SNAP_MS,
+  distanceFromBottom,
+  latestAriaLabel,
+  latestLabel,
+  newMessagesSince,
+  prefersReducedMotion,
+  scrollBehavior,
+  shouldShowLatest,
+  textGrew,
+} from "../lib/scrollLatest";
 import { AskStudentCard } from "./AskStudentCard";
 import { Composer } from "./Composer";
 import { MessageList } from "./MessageList";
 import { type OrganizeAction, OrganizeMenu } from "./OrganizeMenu";
 import { SelectionToolbar } from "./SelectionToolbar";
 
-const STICK_THRESHOLD_PX = 120;
 const SAVE_DELAY_MS = 500;
 /** 朗读选中文字时用的假消息 id，和真的消息 id 不会撞。 */
 const SELECTION_ID = "selection";
@@ -182,10 +193,79 @@ export function ChatView({
   const endRef = useRef<HTMLDivElement>(null);
   // 要跳到某条消息时不能一上来就贴底，否则会把它滚走。
   const stickRef = useRef(scrollToMessageId === undefined);
+  // 「回到最新」：离开底部才浮出来；离开时记下最后一条消息，用来数新消息 / 发现还有内容在长。
+  const [latest, setLatest] = useState(false);
+  const [fresh, setFresh] = useState({ count: 0, grew: false });
+  const latestShownRef = useRef(false);
+  const anchorRef = useRef<{ id: string; chars: number } | null>(null);
+  /** 滚动事件用 rAF 合并成一帧一次，长对话滚动时不会每个事件都重渲染。 */
+  const scrollFrame = useRef(0);
+  /** 点完按钮到真正滚到底之前，别把这次滚动当成"用户又往上翻了"。 */
+  const snappingRef = useRef(false);
+  const snapTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const { pending, dismiss } = useSelectionQuote(scrollRef);
 
   const busy = status === "submitted" || status === "streaming";
   useEffect(() => onBusyChange?.(busy), [busy, onBusyChange]);
+
+  /** 按当前滚动位置更新贴底状态和「回到最新」的显隐；在 rAF 里跑，滚动时不每帧重渲染。 */
+  function syncScrollPosition() {
+    const element = scrollRef.current;
+    if (!element) return;
+    const reserved = inputRef.current?.offsetHeight ?? 0;
+    const away = shouldShowLatest(distanceFromBottom(element), reserved);
+    // 刚点了按钮、平滑滚动还没到底：仍然算贴底，别把按钮又浮出来。
+    if (away && snappingRef.current) {
+      stickRef.current = true;
+      return;
+    }
+    snappingRef.current = false;
+    stickRef.current = !away;
+    if (away === latestShownRef.current) return;
+    latestShownRef.current = away;
+    if (away) {
+      const last = visible[visible.length - 1];
+      anchorRef.current = last ? { id: last.id, chars: textOf(last).length } : null;
+    } else {
+      anchorRef.current = null;
+      setFresh({ count: 0, grew: false });
+    }
+    setLatest(away);
+  }
+
+  function onScroll() {
+    if (scrollFrame.current) return;
+    scrollFrame.current = requestAnimationFrame(() => {
+      scrollFrame.current = 0;
+      syncScrollPosition();
+    });
+  }
+
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(scrollFrame.current);
+      clearTimeout(snapTimer.current);
+    },
+    [],
+  );
+
+  /** 回到最新：恢复贴底、收起按钮；系统开了减弱动态效果时不平滑滚。 */
+  function scrollToLatest() {
+    const element = scrollRef.current;
+    snappingRef.current = true;
+    clearTimeout(snapTimer.current);
+    snapTimer.current = setTimeout(() => {
+      snappingRef.current = false;
+    }, LATEST_SNAP_MS);
+    stickRef.current = true;
+    latestShownRef.current = false;
+    anchorRef.current = null;
+    setLatest(false);
+    setFresh({ count: 0, grew: false });
+    const behavior = scrollBehavior(prefersReducedMotion());
+    if (endRef.current) endRef.current.scrollIntoView({ block: "end", behavior });
+    else if (element) element.scrollTop = element.scrollHeight;
+  }
 
   // 手动点「画板」附过的指纹也记下来，所以自动附带不会把同一块画板再发一遍。
   const sentBoard = useRef("");
@@ -326,6 +406,14 @@ export function ChatView({
 
   function send(text: string, images: FileUIPart[] = [], { speak: force = false } = {}) {
     clearError();
+    // 发新消息就是回到最新：贴底、收起按钮，接下来的流式回答继续跟着滚。
+    snappingRef.current = false;
+    clearTimeout(snapTimer.current);
+    stickRef.current = true;
+    latestShownRef.current = false;
+    anchorRef.current = null;
+    setLatest(false);
+    setFresh({ count: 0, grew: false });
     forceRead.current = force;
     setSpeechError(undefined);
     interruptSpeech();
@@ -394,6 +482,22 @@ export function ChatView({
 
   const hasAnswer = visible.some((message) => message.role === "assistant");
 
+  // 离开底部期间来了新消息、或者同一条回答还在长：按钮上给一句提示。
+  // 不做已读未读，回到最新就清掉；流式每个字都变，所以只在结论变了才写 state。
+  useEffect(() => {
+    if (!latest) return;
+    const anchor = anchorRef.current;
+    if (!anchor) return;
+    const count = newMessagesSince(
+      visible.map((message) => message.id),
+      anchor.id,
+    );
+    const last = visible[visible.length - 1];
+    const grew =
+      last !== undefined && last.id === anchor.id && textGrew(textOf(last).length, anchor.chars);
+    setFresh((prev) => (prev.count === count && prev.grew === grew ? prev : { count, grew }));
+  }, [latest, visible]);
+
   return (
     <div className="chat">
       <OrganizeMenu
@@ -405,13 +509,7 @@ export function ChatView({
       <div
         className="chat-scroll"
         ref={scrollRef}
-        onScroll={() => {
-          const element = scrollRef.current;
-          if (!element) return;
-          // 底部留给输入区的那块空白不算"离开底部"。
-          const below = element.scrollHeight - element.scrollTop - element.clientHeight;
-          stickRef.current = below < STICK_THRESHOLD_PX + (inputRef.current?.offsetHeight ?? 0);
-        }}
+        onScroll={onScroll}
       >
         <div className="chat-column">
           <MessageList
@@ -454,6 +552,19 @@ export function ChatView({
           )}
         </div>
       </div>
+
+      {latest && visible.length > 0 && (
+        <button
+          type="button"
+          className="scroll-latest"
+          aria-label={latestAriaLabel(fresh.count, fresh.grew)}
+          onClick={scrollToLatest}
+        >
+          <ArrowDownOutlined aria-hidden />
+          {fresh.count === 0 && fresh.grew && <span className="scroll-latest-dot" aria-hidden />}
+          <span>{latestLabel(fresh.count)}</span>
+        </button>
+      )}
 
       <div className="chat-input" ref={inputRef}>
         {pending && (

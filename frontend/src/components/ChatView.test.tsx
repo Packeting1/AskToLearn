@@ -63,6 +63,25 @@ const text = (value: string): Chunk[] => [
   { type: "text-end", id: "t" },
 ];
 
+/** 一段可以手动往里塞事件的流：用来模拟"回答还在生成时用户往上翻"。 */
+function liveStream() {
+  const encoder = new TextEncoder();
+  let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const body = new ReadableStream<Uint8Array>({
+    start: (c) => {
+      controller = c;
+    },
+  });
+  function send(chunk: Chunk | "[DONE]") {
+    const line = chunk === "[DONE]" ? "data: [DONE]\n\n" : `data: ${JSON.stringify(chunk)}\n\n`;
+    controller?.enqueue(encoder.encode(line));
+  }
+  return {
+    response: new Response(body, { headers: { "content-type": "text/event-stream" } }),
+    send,
+  };
+}
+
 let host: HTMLElement;
 let root: Root;
 let replies: Response[];
@@ -120,6 +139,13 @@ async function settle(count: number) {
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(count));
     // 等流读完、状态回到 ready。
     await vi.waitFor(() => expect(host.querySelector(".ant-bubble-loading")).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  });
+}
+
+/** 等一帧（happy-dom 的 rAF 是定时器实现的）和流解析。 */
+async function tick() {
+  await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
   });
 }
@@ -451,5 +477,160 @@ describe("画板里问 AI 的预填", () => {
     render({ prefill: { id: 8, text: "AI 觉得：第二步错了", files: [] } });
     expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toContain("第二步错了");
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("ChatView 的回到最新按钮", () => {
+  const answered: UIMessage[] = [
+    { id: "u0", role: "user", parts: [{ type: "text", text: "讲讲极限" }] },
+    { id: "a0", role: "assistant", parts: [{ type: "text", text: "极限是……" }] },
+  ];
+  let scrollIntoView: ReturnType<typeof vi.fn>;
+  let scrolling: HTMLElement;
+  let top = 0;
+
+  beforeEach(() => {
+    top = 0;
+    scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView as unknown as typeof Element.prototype.scrollIntoView;
+  });
+  afterEach(() => {
+    Element.prototype.scrollIntoView = () => {};
+  });
+
+  // happy-dom 量不出真实的排版尺寸，这里直接给出滚动区的尺寸。
+  function stubScroll({ height = 2000, view = 800 } = {}) {
+    scrolling = host.querySelector(".chat-scroll") as HTMLElement;
+    Object.defineProperty(scrolling, "scrollHeight", { configurable: true, get: () => height });
+    Object.defineProperty(scrolling, "clientHeight", { configurable: true, get: () => view });
+    Object.defineProperty(scrolling, "scrollTop", {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => {
+        top = value;
+      },
+    });
+  }
+
+  async function scrollTo(position: number) {
+    top = position;
+    act(() => scrolling.dispatchEvent(new Event("scroll")));
+    // 等 rAF 那一帧跑完。
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 40)));
+  }
+
+  const latestButton = () => host.querySelector<HTMLButtonElement>(".scroll-latest");
+
+  it("往上翻后浮出按钮，点击后滚到底并收起", async () => {
+    render({ initialMessages: answered });
+    stubScroll();
+    expect(latestButton()).toBeNull();
+
+    await scrollTo(0);
+    const button = latestButton();
+    expect(button).not.toBeNull();
+    expect(button?.getAttribute("aria-label")).toBe("回到最新");
+
+    scrollIntoView.mockClear();
+    act(() => button?.click());
+    expect(latestButton()).toBeNull();
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "end", behavior: "smooth" });
+  });
+
+  it("内容没溢出、或者还贴着底时不出现", async () => {
+    render({ initialMessages: answered });
+    stubScroll({ height: 800, view: 800 });
+    await scrollTo(0);
+    expect(latestButton()).toBeNull();
+
+    stubScroll();
+    await scrollTo(2000);
+    expect(latestButton()).toBeNull();
+  });
+
+  it("回答还在生成时往上翻：不再强制贴底，按钮提示有新内容；点完继续贴底", async () => {
+    const live = liveStream();
+    replies.push(live.response);
+    render({ initialMessages: answered });
+    stubScroll();
+
+    await ask("再问一个");
+    await tick();
+    live.send({ type: "text-start", id: "t" });
+    live.send({ type: "text-delta", id: "t", delta: "第一段" });
+    await tick();
+
+    scrollIntoView.mockClear();
+    await scrollTo(0);
+    const button = latestButton();
+    expect(button).not.toBeNull();
+
+    live.send({ type: "text-delta", id: "t", delta: "，还在写" });
+    await tick();
+    // 还在流式输出，用户在看看旧内容：不强制滚到底，按钮上的小圆点表示有新内容。
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(host.querySelector(".scroll-latest-dot")).not.toBeNull();
+    expect(latestButton()?.textContent).toContain("回到最新");
+    expect(latestButton()?.getAttribute("aria-label")).toBe("回到最新，有新内容");
+
+    act(() => latestButton()?.click());
+    expect(latestButton()).toBeNull();
+
+    scrollIntoView.mockClear();
+    live.send({ type: "text-delta", id: "t", delta: "，又一句" });
+    await tick();
+    expect(scrollIntoView).toHaveBeenCalled();
+
+    // 收尾，别留下一个没关的流。
+    live.send({ type: "text-end", id: "t" });
+    live.send({ type: "finish-step" });
+    live.send({ type: "finish" });
+    live.send("[DONE]");
+    await tick();
+  });
+
+  it("发送新消息就把按钮收起来、恢复贴底", async () => {
+    render({ initialMessages: answered });
+    stubScroll();
+    await scrollTo(0);
+    expect(latestButton()).not.toBeNull();
+
+    await ask("新问题");
+    expect(latestButton()).toBeNull();
+    await settle(1);
+    expect(latestButton()).toBeNull();
+  });
+
+  it("换会话重新挂载后从贴底开始", async () => {
+    render({ initialMessages: answered });
+    stubScroll();
+    await scrollTo(0);
+    expect(latestButton()).not.toBeNull();
+
+    act(() => root.unmount());
+    top = 0;
+    root = createRoot(host);
+    render({ sessionId: "c2", initialMessages: answered });
+    expect(latestButton()).toBeNull();
+  });
+
+  it("减弱动态效果时用 auto 滚到底", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("prefers-reduced-motion"),
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }));
+    render({ initialMessages: answered });
+    stubScroll();
+    await scrollTo(0);
+
+    scrollIntoView.mockClear();
+    act(() => latestButton()?.click());
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "end", behavior: "auto" });
   });
 });

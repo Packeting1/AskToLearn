@@ -240,8 +240,8 @@ Perplexity 的问题：
 - [x] **长对话压缩四项进配置页**：`compaction_enabled`（复选框）、`llm_context_tokens`、`compaction_ratio`、`compaction_timeout` 进 `Settings`、`runtime.VALUE_FIELDS`（含范围校验与默认值）、`admin.html`「长对话压缩」分组、`.env.example`；`ASKTOLEARN_COMPACTION_PATH` 仍只能用环境变量。
 - [x] **画板 iPad 四个问题**（用户实测）：① 触控笔短时离屏换笔画：旧 `pointerup` 晚到/复用 pointer id 会把新笔收掉；按 `pressAt` 时间戳丢弃晚到的 up/cancel/release，没收到 up 的上一笔先 commit。②「现在看看」与两个开关横向同行（全屏里「选项」展开同一行）。③ 顶部按钮改 `usePress` 按下即生效，键盘 Enter/Space 仍可用。④ 手写工具栏按输入辅助条处理：应用按布局视口铺满，缩小的那段只写进 `--safe-bottom` 让底部控件让开，不再压扁界面。已合并，提交 `5df6ba5`；真实 iPad 上还需确认工具栏高度和 `KEYBOARD_MIN_PX` 分界。
 - [x] **画板指针状态机拆分**（结构改进）：`boardGesture.ts` 纯 reducer + 31 条用例，`BoardPanel` 手势 ref 从 11 个降到 4 个；已合并（`93fe002` / `5df6ba5`）。
-- [x] **后端学习层拆分与一次性模型调用收拢**：`services/llm.py`（`quick_model_settings` / `session_id_for` / `run_once`）与 `services/learning.py` 门面 + concepts / mistakes / answers / profile_store 拆分，已合并，656 项后端测试通过。
-- [~] **App 浮层状态机**：子代理在 `stream/p5-app-overlays` 上把 sheet / 问卷 / 子会话 / 画板 / 阅读器的打开顺序、Esc 和焦点恢复收拢到一个可测 hook，待合并。
+- [x] **后端学习层拆分与一次性模型调用收拢**：`services/llm.py`（`quick_model_settings` / `session_id_for` / `run_once`）与 `services/learning.py` 门面 + concepts / mistakes / answers / profile_store 拆分，已合并，657 项后端测试通过。
+- [x] **App 浮层状态机**：`hooks/useOverlays.ts` 收拢 sheet / 问卷 / 子会话 / 阅读器 / 画板 / 抽屉的互斥、Esc 次序和焦点恢复，`App.tsx` 只派发动作；新增 21 条测试，已合并（`b7563d5`）。
 - [~] **笔记本分页与题库客户端缓存**：子代理在 `stream/p5-notebook-bank` 上做 `GET /notebook` 分页和只读题库接口的 TTL / in-flight 缓存，待合并。
 
 ## 九、工作约定

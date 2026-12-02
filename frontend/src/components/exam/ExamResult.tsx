@@ -246,6 +246,8 @@ export function ExamResult({ detail, notice, onExit, onRestart, onGradingDone }:
                 依据每题停留、开始作答的时间、改答过程、失分点和草稿画板，不评价性格。
               </p>
             </>
+          ) : observing ? (
+            <p className="bank-note">正在根据你的作答过程写观察…</p>
           ) : (
             <p className="bank-note">
               交卷后可以让 AI 根据你的作答过程写一段观察：哪几题犹豫、改过几次、草稿怎么用、失分集中在哪里。

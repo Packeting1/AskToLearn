@@ -140,7 +140,12 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
     function onVisible() {
       if (document.visibilityState === "hidden") {
         const questionId = pages[index]?.question.id;
-        if (questionId) behavior.current.focusAway(questionId, performance.now());
+        if (questionId) {
+          behavior.current.focusAway(questionId, performance.now());
+          const value = behavior.current.value(questionId, performance.now());
+          // 切走前尽量把这一段停留存下来；页面被系统冻结时请求可能发不出去，不挡任何操作。
+          if (value) void saveExamObservation(exam.id, questionId, value).catch(() => undefined);
+        }
         return;
       }
       const questionId = pages[index]?.question.id;

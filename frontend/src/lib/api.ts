@@ -21,6 +21,8 @@ export interface Capabilities {
   boardGlance: boolean;
   /** 后端导入了历年真题题库。 */
   bank: boolean;
+  /** 后端配置了嵌入服务，真题可以按意思搜（否则只有关键词）。 */
+  embedding: boolean;
 }
 
 export const NO_CAPABILITIES: Capabilities = {
@@ -35,6 +37,7 @@ export const NO_CAPABILITIES: Capabilities = {
   learning: false,
   boardGlance: false,
   bank: false,
+  embedding: false,
 };
 
 const backendRequest = backendFetch(getConfig);
@@ -75,6 +78,7 @@ export async function fetchCapabilities(
       learning: body.learning === true,
       boardGlance: body.board_glance === true,
       bank: body.bank === true,
+      embedding: body.embedding === true,
     };
   } catch {
     return NO_CAPABILITIES;

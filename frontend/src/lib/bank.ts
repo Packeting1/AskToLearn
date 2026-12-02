@@ -208,6 +208,34 @@ export async function submitAttempt(input: AttemptInput, request: FetchLike = ba
   return (await call(request, "/bank/attempts", "POST", { ...input, mode: "practice" })).json();
 }
 
+/** 一道题是怎么被搜到的：关键词、按意思，或两者都中了。 */
+export type Matched = "keyword" | "semantic" | "both";
+
+export interface SearchHit {
+  question: BankQuestion;
+  /** RRF 合并分，只用来排序。 */
+  score: number;
+  matched: Matched;
+}
+
+export interface SearchResult {
+  results: SearchHit[];
+  total: number;
+  /** 这一次有没有用上语义；没有嵌入服务时是 false。 */
+  semantic: boolean;
+}
+
+export const matchedLabel = (matched: Matched) =>
+  matched === "both" ? "关键词 + 语义" : matched === "semantic" ? "语义" : "关键词";
+
+export function searchBank(
+  query: { q: string; subject?: Subject; limit?: number },
+  signal?: AbortSignal,
+  request?: FetchLike,
+): Promise<SearchResult> {
+  return getJson(`/bank/search${queryString({ ...query })}`, signal, request);
+}
+
 /** 取一道题所在的整页：成组的大题要整份试卷里的小题，其余只要这一道和它的材料。 */
 export async function loadPage(question: BankQuestion, signal?: AbortSignal, request?: FetchLike): Promise<Page> {
   if (isGrouped(question.kind)) {

@@ -20,9 +20,11 @@ import {
   letters,
   loadPage,
   markBlanks,
+  matchedLabel,
   pagesOf,
   questionNote,
   questionTitle,
+  searchBank,
   submitAttempt,
   verifyLabel,
 } from "./bank";
@@ -194,6 +196,29 @@ describe("抽题与整页", () => {
       ],
     });
     expect(pages.map((page) => page.questions.map((item) => item.id))).toEqual([["p-1"], ["p-21"]]);
+  });
+});
+
+describe("语义检索", () => {
+  it("查询带科目和条数，来源标签说清是怎么命中的", async () => {
+    const { request, calls } = respond({ results: [], total: 0, semantic: true });
+
+    const result = await searchBank({ q: "求极限", subject: "math2", limit: 5 }, undefined, request);
+
+    expect(calls[0].url).toBe(`/bank/search?q=${encodeURIComponent("求极限")}&subject=math2&limit=5`);
+    expect(result.semantic).toBe(true);
+    expect(matchedLabel("both")).toBe("关键词 + 语义");
+    expect(matchedLabel("semantic")).toBe("语义");
+    expect(matchedLabel("keyword")).toBe("关键词");
+  });
+
+  it("没配嵌入时后端说 semantic 是 false", async () => {
+    const { request } = respond({ results: [{ question, score: 0.01, matched: "keyword" }], total: 1, semantic: false });
+
+    const result = await searchBank({ q: "极限" }, undefined, request);
+
+    expect(result.results[0].matched).toBe("keyword");
+    expect(result.semantic).toBe(false);
   });
 });
 

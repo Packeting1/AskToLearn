@@ -925,6 +925,7 @@ function Workspace({
           target={bankTarget}
           onTargetUsed={() => setBankTarget(undefined)}
           vision={capabilities.vision}
+          embedding={capabilities.embedding}
         />
       )}
 

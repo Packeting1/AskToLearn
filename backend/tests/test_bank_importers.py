@@ -412,6 +412,7 @@ def test_politics_keeps_the_three_kinds_and_flags_unverified_answers(tmp_path: P
     assert single.options == ("静中有动", "动中有静", "只有动", "只有静")
     assert (single.topic, single.verify) == ("运动与静止", "ok")
     assert single.tags == ("运动与静止", "马原", "政治")
+    assert single.chapter is None
     assert analysis.answer == {}
     assert analysis.verify == "missing_answer"
     assert papers[1].questions[0].verify == "single_source"
@@ -503,6 +504,10 @@ def test_cs408_merges_single_choice_and_comprehensive(tmp_path: Path) -> None:
     assert by_number[1].verify == "ok"
     assert by_number[1].topic == "链表"
     assert by_number[1].tags == ("链表", "线性表", "数据结构", "计算机408")
+    # 408 有章节：章来自源数据的 chapter，其它科目留空。
+    assert by_number[1].chapter == "线性表"
+    assert by_number[2].chapter == "中央处理器"
+    assert by_number[41].chapter is None
     assert by_number[1].images == ("cs408/2016/2016-01-1.png",)
     # 选项画在题图里时补四个占位，答案下标仍按字母换算。
     assert by_number[3].options == (

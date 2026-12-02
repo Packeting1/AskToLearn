@@ -650,6 +650,7 @@ def _question_out(question: PublicQuestion) -> QuestionOut:
         images=list(question.images),
         tags=list(question.tags),
         topic=question.topic,
+        chapter=question.chapter,
         verify=question.verify,
         retired=question.retired,
     )

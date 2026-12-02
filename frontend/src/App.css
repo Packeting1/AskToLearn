@@ -556,6 +556,10 @@ body {
   transition: background-color var(--dur-press) var(--ease-out);
 }
 
+.conversation-list .ant-conversations-item:active {
+  background: var(--fill);
+}
+
 .conversation-list .ant-conversations-item-active {
   color: var(--ant-color-primary);
   background: color-mix(in srgb, var(--ant-color-primary) 14%, transparent);
@@ -599,6 +603,11 @@ body {
 
 .topbar .ant-btn {
   color: var(--accent);
+}
+
+/* 触屏没有 hover，按下的底色要立刻出现。 */
+.topbar .ant-btn:not(:disabled):active {
+  background: var(--fill) !important;
 }
 
 /* 「整理」按钮由 ChatView 放进来，对顶栏的排版来说它就是直接的子元素。 */
@@ -779,7 +788,8 @@ body {
   justify-content: center;
   margin: 0;
   padding: 0 32px;
-  color: var(--muted);
+  /* 纸张深色下也是白的，--muted 在深色下是浅色字，落在白纸上看不见。 */
+  color: rgb(60 60 67 / 62%);
   font-size: 13px;
   text-align: center;
   pointer-events: none;
@@ -1273,6 +1283,9 @@ body {
 
 .bubble-answer {
   align-self: stretch;
+  /* 宽表格、长代码行的最小内容宽度会把气泡撑出屏幕；列内的滚动交给各自的块（表格、代码、公式）。 */
+  min-width: 0;
+  max-width: 100%;
   /* 长对话里看不见的回答不排版；auto 会记住渲染过的真实高度，滚动条不会反复跳。 */
   content-visibility: auto;
   contain-intrinsic-size: auto 240px;
@@ -2307,6 +2320,43 @@ h4.learning-subhead {
   grid-area: suffix;
 }
 
+.chat-input .ant-sender-actions-list .ant-btn,
+.chat-input .ant-sender-prefix .ant-btn {
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    background-color var(--dur-press) var(--ease-out);
+}
+
+.chat-input .ant-sender-actions-list .ant-btn:not(:disabled):active,
+.chat-input .ant-sender-prefix .ant-btn:not(:disabled):active {
+  transform: scale(0.94);
+}
+
+/* 起手按钮和选区操作条是异步出现的（学习摘要取回来才有），淡入 + 微微上浮，免得凭空弹出。
+   只在允许动效时才有位移；减弱动态效果下直接出现。 */
+@media (prefers-reduced-motion: no-preference) {
+  .starters {
+    animation: chat-rise-in var(--dur-base) var(--ease-out);
+  }
+
+  .selection-toolbar {
+    animation: chat-fade-in var(--dur-fast) var(--ease-out);
+  }
+}
+
+@keyframes chat-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes chat-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
 .chat-input .ant-sender-footer {
   padding: 0 16px 8px;
 }
@@ -2346,6 +2396,10 @@ h4.learning-subhead {
   height: 26px;
   padding: 0 8px;
   font-size: 12px;
+}
+
+.selection-toolbar .ant-btn:active {
+  background: var(--fill) !important;
 }
 
 /* 回答末尾的小气泡：每个子会话（BTW）一个，点开进入。 */
@@ -2538,6 +2592,8 @@ h4.learning-subhead {
   }
 
   .chat-input .ant-sender,
+  .chat-input .ant-sender-actions-list .ant-btn,
+  .chat-input .ant-sender-prefix .ant-btn,
   .quiz-option,
   .btw-chip,
   .scroll-latest,
@@ -2564,6 +2620,8 @@ h4.learning-subhead {
   .btw-chip:active,
   .scroll-latest:active,
   .starters .ant-btn:active,
+  .chat-input .ant-sender-actions-list .ant-btn:active,
+  .chat-input .ant-sender-prefix .ant-btn:active,
   .profile-card:active,
   .bank-option:not(:disabled):active,
   .bank-number:active,

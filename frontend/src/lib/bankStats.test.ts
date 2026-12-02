@@ -3,10 +3,14 @@ import { describe, expect, it } from "vitest";
 import {
   type BankStats,
   MIN_PAPERS,
+  TOPIC_LIMIT,
+  UNCHAPTERED_LABEL,
   fetchHeatmap,
   fetchStats,
+  fetchTopics,
   sampleLabel,
   sampleOf,
+  topicGroups,
 } from "./bankStats";
 
 function respond(body: unknown, status = 200) {
@@ -42,6 +46,64 @@ describe("fetchStats", () => {
   it("后端报错时抛出人话", async () => {
     const { request } = respond({ detail: "没有配置题库（ASKTOLEARN_BANK_PATH 为空）" }, 404);
     await expect(fetchStats("politics", "year", undefined, request)).rejects.toThrow("没有配置题库");
+  });
+});
+
+describe("考点受控词表", () => {
+  it("按科目取词表，路径定死", async () => {
+    const { request, calls } = respond({
+      chapters: [{ chapter: "线性表", topics: [{ topic: "链表", questions: 3 }] }],
+    });
+    const chapters = await fetchTopics("cs408", undefined, request);
+    expect(calls[0].url).toBe("/bank/topics?subject=cs408");
+    expect(chapters).toEqual([{ chapter: "线性表", topics: [{ topic: "链表", questions: 3 }] }]);
+  });
+
+  it("后端报错时抛出人话", async () => {
+    const { request } = respond({ detail: "没有配置题库（ASKTOLEARN_BANK_PATH 为空）" }, 404);
+    await expect(fetchTopics("cs408", undefined, request)).rejects.toThrow("没有配置题库");
+  });
+
+  it("408 按章分组，题目数量写在选项里", () => {
+    expect(
+      topicGroups([
+        { chapter: "", topics: [{ topic: "综合应用题", questions: 7 }] },
+        { chapter: "线性表", topics: [{ topic: "链表", questions: 12 }] },
+      ]),
+    ).toEqual([
+      { label: UNCHAPTERED_LABEL, options: [{ label: "综合应用题（7 题）", value: "综合应用题" }] },
+      { label: "线性表", options: [{ label: "链表（12 题）", value: "链表" }] },
+    ]);
+  });
+
+  it("没有章节的科目平铺，不带分组标签", () => {
+    expect(
+      topicGroups([
+        {
+          chapter: "",
+          topics: [
+            { topic: "阅读理解", questions: 20 },
+            { topic: "翻译", questions: 1 },
+          ],
+        },
+      ]),
+    ).toEqual([
+      { label: "阅读理解（20 题）", value: "阅读理解" },
+      { label: "翻译（1 题）", value: "翻译" },
+    ]);
+  });
+
+  it("每章最多列 TOPIC_LIMIT 个考点", () => {
+    const topics = Array.from({ length: TOPIC_LIMIT + 5 }, (_, index) => ({
+      topic: `考点${index}`,
+      questions: index + 1,
+    }));
+    expect(topicGroups([{ chapter: "", topics }])).toHaveLength(TOPIC_LIMIT);
+    expect(TOPIC_LIMIT).toBe(30);
+  });
+
+  it("题库没导入时是空数组，下拉也就是空的", () => {
+    expect(topicGroups([])).toEqual([]);
   });
 });
 

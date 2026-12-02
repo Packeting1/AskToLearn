@@ -3,6 +3,7 @@ import { type BankQuestion, type BankSection, type Subject, kindLabel, letters, 
 import { type FetchLike, backendFetch, getConfig } from "./backend";
 import type { QuestionBehavior } from "./examBehavior";
 import { call, getJson } from "./http";
+import { type SaveResult, saveFile } from "./saveFile";
 
 export type ExamKind = "real" | "simulated";
 export type ExamStatus = "in_progress" | "submitted" | "graded";
@@ -284,23 +285,17 @@ export async function deleteExam(id: string, request: FetchLike = backendRequest
   await call(request, `/bank/exams/${encodeURIComponent(id)}`, "DELETE");
 }
 
-/** 导出 Word：后端已经排好版，这里只要把响应存成文件。 */
+/** 导出 Word：后端已经排好版，这里只要把响应交给用户存下来。 */
 export async function downloadExamDocx(
   id: string,
   withAnswers: boolean,
   request: FetchLike = backendRequest,
-): Promise<void> {
+  save: typeof saveFile = saveFile,
+): Promise<SaveResult> {
   const response = await ensureOk(
     await request(`/bank/exams/${encodeURIComponent(id)}/export.docx?answers=${withAnswers ? 1 : 0}`),
   );
-  const url = URL.createObjectURL(await response.blob());
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = `exam-${id}.docx`;
-  document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return save(await response.blob(), `exam-${id}${withAnswers ? "-answers" : ""}.docx`);
 }
 
 export interface GradeProgress {

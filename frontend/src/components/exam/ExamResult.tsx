@@ -1,5 +1,5 @@
 import { DownloadOutlined, PrinterOutlined, ReloadOutlined } from "@ant-design/icons";
-import { Alert, Button, Empty, Modal, Popconfirm, Progress, Spin, Tag } from "antd";
+import { Alert, App as AntApp, Button, Empty, Modal, Popconfirm, Progress, Spin, Tag } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -21,6 +21,7 @@ import {
   mistakeAnswerLabel,
 } from "../../lib/bankExam";
 import { letters, subjectLabel, type Subject } from "../../lib/bank";
+import { describeSave } from "../../lib/saveFile";
 import { BankMarkdown, QuestionImages } from "../BankParts";
 import { ExamPrint } from "./ExamPrint";
 
@@ -35,9 +36,12 @@ interface ExamResultProps {
   onGradingDone?: () => void;
 }
 
+const PRINT_TOAST = "exam-print";
+
 /** 交卷之后：总分、分项、用时、与真题规律对照、错题与解析，以及打印和导出。 */
 export function ExamResult({ detail, notice, onExit, onRestart, onGradingDone }: ExamResultProps) {
   const exam = detail.exam;
+  const { message } = AntApp.useApp();
   const [result, setResult] = useState<ExamResultData>();
   const [error, setError] = useState<string>();
   const [grading, setGrading] = useState<{ done: number; total: number }>();
@@ -113,14 +117,32 @@ export function ExamResult({ detail, notice, onExit, onRestart, onGradingDone }:
 
   async function download(withAnswers: boolean) {
     setBusy(true);
-    setError(undefined);
     try {
-      await downloadExamDocx(exam.id, withAnswers);
+      const saved = await downloadExamDocx(exam.id, withAnswers);
+      if (saved.status === "saved") void message.success(describeSave(saved));
+      else void message.info("已取消保存");
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "导出失败");
+      void message.error(failure instanceof Error ? failure.message : "导出失败");
     } finally {
       setBusy(false);
     }
+  }
+
+  function startPrinting(mode: "paper" | "answers") {
+    void message.open({ key: PRINT_TOAST, type: "loading", content: "正在准备打印…", duration: 0 });
+    setPrinting(mode);
+  }
+
+  // iPad 上的 Tauri 弹不出系统打印，退到 Word：能在 Pages / Word 里打印，也比什么都不发生强。
+  function printUnsupported() {
+    const withAnswers = printing === "answers";
+    setPrinting(undefined);
+    void message.warning({
+      key: PRINT_TOAST,
+      content: "这台设备打不开系统打印，已改为导出 Word，可以在 Word 或 Pages 里打印。",
+      duration: 5,
+    });
+    void download(withAnswers);
   }
 
   // 打印的答案卷只能覆盖失分题（结果接口只给失分题），先提醒一句，免得学生以为漏了题。
@@ -384,7 +406,7 @@ export function ExamResult({ detail, notice, onExit, onRestart, onGradingDone }:
           <h4>导出与重考</h4>
           <p className="bank-note">{blueprintSummary(exam.blueprint, exam.subject)}</p>
           <div className="bank-tools">
-            <Button icon={<PrinterOutlined />} onClick={() => setPrinting("paper")}>
+            <Button icon={<PrinterOutlined />} onClick={() => startPrinting("paper")}>
               打印试卷
             </Button>
             <Button icon={<PrinterOutlined />} onClick={confirmPrintAnswers}>
@@ -420,7 +442,12 @@ export function ExamResult({ detail, notice, onExit, onRestart, onGradingDone }:
           detail={detail}
           result={result}
           withAnswers={printing === "answers"}
-          onDone={() => setPrinting(undefined)}
+          onStarted={() => message.destroy(PRINT_TOAST)}
+          onUnsupported={printUnsupported}
+          onDone={() => {
+            message.destroy(PRINT_TOAST);
+            setPrinting(undefined);
+          }}
         />
       )}
 
@@ -431,7 +458,7 @@ export function ExamResult({ detail, notice, onExit, onRestart, onGradingDone }:
         cancelText="取消"
         onOk={() => {
           setConfirmingAnswers(false);
-          setPrinting("answers");
+          startPrinting("answers");
         }}
         onCancel={() => setConfirmingAnswers(false)}
       >

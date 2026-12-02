@@ -1,7 +1,7 @@
-import { Button } from "antd";
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 
+import { useStableCallback } from "../../hooks/useStableCallback";
 import { type BankQuestion } from "../../lib/bank";
 import {
   type ExamDetail,
@@ -9,6 +9,7 @@ import {
   answerLabel,
   mistakeAnswerLabel,
 } from "../../lib/bankExam";
+import { requestPrint } from "../../lib/print";
 import { BankMarkdown, QuestionImages } from "../BankParts";
 
 interface ExamPrintProps {
@@ -17,6 +18,11 @@ interface ExamPrintProps {
   result?: ExamResult;
   /** 是否打印答案与解析（交卷后才有）。 */
   withAnswers: boolean;
+  /** 系统打印对话框已经弹出。 */
+  onStarted: () => void;
+  /** 这台设备弹不出系统打印（比如 iPad 上的 Tauri）。 */
+  onUnsupported: () => void;
+  /** 打印结束（保存或取消），可以拆掉打印视图。 */
   onDone: () => void;
 }
 
@@ -46,31 +52,31 @@ function PrintQuestion({ question }: { question: BankQuestion }) {
  * 打印视图：试卷 + 我的作答 + （交卷后）失分题的答案解析。
  * 接口不返回整卷答案，所以答案卷只覆盖成绩页给的失分题；整卷答案用导出 Word。
  */
-export function ExamPrint({ detail, result, withAnswers, onDone }: ExamPrintProps) {
+export function ExamPrint({ detail, result, withAnswers, onStarted, onUnsupported, onDone }: ExamPrintProps) {
   const answers = new Map(detail.answers.map((answer) => [answer.question_id, answer]));
+  // 回调引用稳定：父组件每次重渲染换新的箭头函数，也不能把还没触发的打印定时器清掉重来。
+  const started = useStableCallback(onStarted);
+  const unsupported = useStableCallback(onUnsupported);
+  const done = useStableCallback(onDone);
 
   useEffect(() => {
+    let cancelled = false;
     // 等公式和图片渲染出来再调打印对话框。
-    const timer = setTimeout(() => window.print(), 800);
-    window.addEventListener("afterprint", onDone);
+    const timer = setTimeout(() => {
+      void requestPrint().then((opened) => {
+        if (!cancelled) (opened ? started : unsupported)();
+      });
+    }, 800);
+    window.addEventListener("afterprint", done);
     return () => {
+      cancelled = true;
       clearTimeout(timer);
-      window.removeEventListener("afterprint", onDone);
+      window.removeEventListener("afterprint", done);
     };
-  }, [onDone]);
+  }, [started, unsupported, done]);
 
   return createPortal(
     <section className="exam-print" aria-label="打印视图">
-      <div className="exam-print-toolbar">
-        <span>打印预览：用系统的「打印 → 存储为 PDF」得到 PDF</span>
-        <Button size="small" onClick={() => window.print()}>
-          打印
-        </Button>
-        <Button size="small" onClick={onDone}>
-          关闭
-        </Button>
-      </div>
-
       <h1 className="exam-print-title">{detail.exam.title}</h1>
       <p className="exam-print-meta">
         满分 {detail.exam.total_score} 分 · {detail.exam.duration_min} 分钟 · 共 {detail.exam.questions} 题

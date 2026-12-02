@@ -16,6 +16,8 @@
     "@ai-sdk/react": "^4.0.190",
     "@ant-design/icons": "^6.3.4",
     "@ant-design/x": "^2.10.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-fs": "^2.8.0",
     "@tauri-apps/plugin-opener": "^2.7.3",
     "ai": "^7.0.185",
     "antd": "^6.7.2",

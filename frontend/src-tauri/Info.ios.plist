@@ -8,6 +8,10 @@
 	<string>拍照提问需要使用相机。</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>选择图片提问需要访问相册。</string>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

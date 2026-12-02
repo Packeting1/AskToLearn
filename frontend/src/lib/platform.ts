@@ -1,3 +1,8 @@
+/** 在 Tauri 的 webview 里运行（桌面端和 iPad 端），而不是普通浏览器。 */
+export function inTauri(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
 /** 主要输入方式是手指（或触控笔）：手机、平板。 */
 export function isTouchDevice(
   win: Pick<Window, "matchMedia"> | undefined = typeof window === "undefined" ? undefined : window,

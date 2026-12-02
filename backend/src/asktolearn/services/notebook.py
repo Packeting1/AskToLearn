@@ -12,7 +12,9 @@ from pathlib import Path
 from asktolearn.services.database import Database
 
 MAX_ITEMS = 500
-LIST_LIMIT = 200
+# 列表是分页取的：一次最多 100 条，默认 50 条。收藏上限 500 条，靠翻页都能看到。
+DEFAULT_LIMIT = 50
+MAX_LIMIT = 100
 MAX_TEXT_CHARS = 4000
 MAX_NOTE_CHARS = 500
 MAX_TITLE_CHARS = 100
@@ -85,17 +87,29 @@ class NotebookStore:
             cursor.lastrowid or 0, text, note, conversation_id, message_id, title, created_at
         ), True
 
-    def search(self, query: str = "") -> list[Bookmark]:
-        """新的在前，最多 `LIST_LIMIT` 条；`query` 在文字、批注、标题里做子串匹配。"""
+    def search(
+        self, query: str = "", *, limit: int = DEFAULT_LIMIT, offset: int = 0
+    ) -> tuple[list[Bookmark], int]:
+        """新的在前，返回这一页和过滤后的总数。
+
+        `total` 不受 `limit` / `offset` 影响，前端据此知道还要不要往下翻；
+        `query` 在文字、批注、标题里做子串匹配。"""
         pattern = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        where = (
+            " WHERE text LIKE ?1 ESCAPE '\\'"
+            " OR note LIKE ?1 ESCAPE '\\' OR title LIKE ?1 ESCAPE '\\'"
+        )
+        window = max(1, min(limit, MAX_LIMIT))
+        start = max(0, offset)
         with contextlib.closing(self._db.connect()) as connection:
+            (total,) = connection.execute(
+                f"SELECT COUNT(*) FROM bookmarks{where}", (pattern,)
+            ).fetchone()
             rows = connection.execute(
-                f"SELECT {_COLUMNS} FROM bookmarks WHERE text LIKE ?1 ESCAPE '\\'"
-                " OR note LIKE ?1 ESCAPE '\\' OR title LIKE ?1 ESCAPE '\\'"
-                " ORDER BY id DESC LIMIT ?2",
-                (pattern, LIST_LIMIT),
+                f"SELECT {_COLUMNS} FROM bookmarks{where} ORDER BY id DESC LIMIT ?2 OFFSET ?3",
+                (pattern, window, start),
             ).fetchall()
-        return [Bookmark(*row) for row in rows]
+        return [Bookmark(*row) for row in rows], total
 
     def set_note(self, bookmark_id: int, note: str) -> Bookmark | None:
         with contextlib.closing(self._db.connect()) as connection, connection:

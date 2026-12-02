@@ -5,6 +5,7 @@ import { type Root, createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BankExamPanel } from "./BankExamPanel";
+import { bankCache } from "../lib/bankCache";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -60,6 +61,7 @@ function json(body: unknown) {
 
 beforeEach(() => {
   calls = [];
+  bankCache.clear();
   vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
     const url = String(input);
     calls.push(url);

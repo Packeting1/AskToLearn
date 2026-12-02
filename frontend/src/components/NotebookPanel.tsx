@@ -7,7 +7,7 @@ import {
   NOTE_MAX,
   clearNotebook,
   deleteBookmark,
-  fetchNotebook,
+  fetchNotebookPage,
   isFileSource,
   saveBookmarkNote,
 } from "../lib/notebook";
@@ -57,6 +57,12 @@ function Source({
   );
 }
 
+/** 接下一页时按 id 去重：中途新增 / 删除会让同一条跨页重复出现。 */
+function appendPage(existing: Bookmark[], next: Bookmark[]): Bookmark[] {
+  const seen = new Set(existing.map((item) => item.id));
+  return [...existing, ...next.filter((item) => !seen.has(item.id))];
+}
+
 export function NotebookPanel({
   open,
   onClose,
@@ -69,24 +75,35 @@ export function NotebookPanel({
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<Bookmark[]>();
+  const [total, setTotal] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [moreBusy, setMoreBusy] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
   const [local, setLocal] = useState<Record<string, boolean>>({});
   const controller = useRef<AbortController>(undefined);
+  const moreController = useRef<AbortController>(undefined);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setQuery(input.trim()), SEARCH_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [input]);
 
+  /** 从头取第一页：换搜索词、打开面板、改过数据之后都走这里，列表和 total 一起换。 */
   const reload = useCallback(() => {
     controller.current?.abort();
+    moreController.current?.abort();
     const current = new AbortController();
     controller.current = current;
-    return fetchNotebook(query, current.signal).then(
-      (next) => {
+    return fetchNotebookPage(query, 0, current.signal).then(
+      (page) => {
         if (current.signal.aborted) return;
-        setItems(next);
+        setItems(page.items);
+        setTotal(page.total);
+        setHasMore(page.has_more);
         setFailed(false);
+        setMoreFailed(false);
+        setMoreBusy(false);
       },
       () => {
         if (!current.signal.aborted) setFailed(true);
@@ -94,10 +111,37 @@ export function NotebookPanel({
     );
   }, [query]);
 
+  /** 往下接一页。失败只提示、不动已经显示的列表，再点一次就重试。 */
+  const loadMore = useCallback(async () => {
+    if (!items || !hasMore) return;
+    moreController.current?.abort();
+    const current = new AbortController();
+    moreController.current = current;
+    setMoreBusy(true);
+    try {
+      const page = await fetchNotebookPage(query, items.length, current.signal);
+      if (current.signal.aborted) return;
+      setItems((existing) => appendPage(existing ?? [], page.items));
+      setTotal(page.total);
+      setHasMore(page.has_more);
+      setMoreFailed(false);
+    } catch {
+      if (!current.signal.aborted) setMoreFailed(true);
+    } finally {
+      if (moreController.current === current) {
+        moreController.current = undefined;
+        setMoreBusy(false);
+      }
+    }
+  }, [items, hasMore, query]);
+
   useEffect(() => {
     if (!open) return;
     void reload();
-    return () => controller.current?.abort();
+    return () => {
+      controller.current?.abort();
+      moreController.current?.abort();
+    };
   }, [open, reload]);
 
   useEffect(() => {
@@ -165,6 +209,11 @@ export function NotebookPanel({
         )
       ) : (
         <>
+          {total > 0 && (
+            <p className="bookmark-count">
+              共 {total} 条{items.length < total ? `，已显示 ${items.length} 条` : ""}
+            </p>
+          )}
           {failed && <Alert type="warning" showIcon title="刷新失败，显示的是上一次的数据。" />}
           {items.length === 0 ? (
             <Empty
@@ -214,6 +263,14 @@ export function NotebookPanel({
                 );
               })}
             </ul>
+          )}
+          {moreFailed && (
+            <Alert type="warning" showIcon title="加载更多失败，再点一次「加载更多」重试。" />
+          )}
+          {hasMore && (
+            <Button block className="bookmark-more" loading={moreBusy} onClick={() => void loadMore()}>
+              加载更多
+            </Button>
           )}
         </>
       )}

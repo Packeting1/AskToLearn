@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  PAGE_SIZE,
   addBookmark,
   clearNotebook,
   deleteBookmark,
-  fetchNotebook,
+  fetchNotebookPage,
   fileSource,
   isFileSource,
   quizPrompt,
@@ -23,15 +24,33 @@ function respond(body: BodyInit | null = null, init?: ResponseInit) {
 const SOURCE = { conversation_id: "c1", message_id: "m1", title: "极限" };
 
 describe("笔记本接口", () => {
-  it("读取列表，搜索词进查询串", async () => {
+  it("读取一页，搜索词和翻页参数进查询串", async () => {
     const item = { id: 1, text: "洛必达", note: "", source: SOURCE, created_at: "2026-12-01T00:00:00Z" };
-    const { request, calls } = respond(JSON.stringify({ items: [item] }));
+    const body = JSON.stringify({ items: [item], total: 120, has_more: true });
+    const { request, calls } = respond(body);
 
-    expect(await fetchNotebook("", undefined, request)).toEqual([item]);
-    await fetchNotebook("等价&", undefined, request);
+    expect(await fetchNotebookPage("", 0, undefined, request)).toEqual({
+      items: [item],
+      total: 120,
+      has_more: true,
+    });
+    await fetchNotebookPage("等价&", PAGE_SIZE * 2, undefined, request);
 
-    expect(calls[0].url).toBe("/notebook");
-    expect(calls[1].url).toBe("/notebook?q=%E7%AD%89%E4%BB%B7%26");
+    expect(calls[0].url).toBe(`/notebook?limit=${PAGE_SIZE}`);
+    expect(calls[1].url).toBe(
+      `/notebook?q=%E7%AD%89%E4%BB%B7%26&limit=${PAGE_SIZE}&offset=${PAGE_SIZE * 2}`,
+    );
+  });
+
+  it("旧后端没有 total 和 has_more 时按这一页推算", async () => {
+    const item = { id: 1, text: "洛必达", note: "", source: SOURCE, created_at: "2026-12-01T00:00:00Z" };
+    const { request } = respond(JSON.stringify({ items: [item] }));
+
+    expect(await fetchNotebookPage("", 0, undefined, request)).toEqual({
+      items: [item],
+      total: 1,
+      has_more: false,
+    });
   });
 
   it("新增、改备注、删除、清空走对应的方法和路径", async () => {

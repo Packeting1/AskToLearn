@@ -1351,6 +1351,16 @@ h4.learning-subhead {
   list-style: none;
 }
 
+.bookmark-count {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.bookmark-more {
+  margin-top: 12px;
+}
+
 .bookmark {
   display: flex;
   flex-direction: column;

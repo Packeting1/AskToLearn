@@ -1,6 +1,7 @@
-import { type FetchLike, backendFetch, getConfig } from "./backend";
+import type { FetchLike } from "./backend";
 import { type BankQuestion, type Subject, fetchQuestions } from "./bank";
-import { call } from "./http";
+import { cachedRead } from "./bankCache";
+import { getJson } from "./http";
 
 export interface StatGroup {
   key: string;
@@ -21,15 +22,19 @@ export interface BankStats {
   sample?: { papers: number; questions: number };
 }
 
-const backendRequest = backendFetch(getConfig);
-
-export async function fetchStats(
+/**
+ * 统计、词表和热力图也走 `bankCache`：同一科目的分布短时间内不会变，
+ * 切回「规律」页签不用重新算一遍。传了自定义 `request` 就不进缓存。
+ */
+export function fetchStats(
   subject: Subject,
   by: "year" | "kind" | "tag" | "answer",
   signal?: AbortSignal,
-  request: FetchLike = backendRequest,
+  request?: FetchLike,
 ): Promise<BankStats> {
-  return (await call(request, `/bank/stats?subject=${subject}&by=${by}`, "GET", undefined, signal)).json();
+  const path = `/bank/stats?subject=${subject}&by=${by}`;
+  if (request) return getJson<BankStats>(path, signal, request);
+  return cachedRead(`stats:${subject}:${by}`, () => getJson<BankStats>(path), signal);
 }
 
 /** 考点受控词表里的一项：考点名和它的题数。 */
@@ -44,19 +49,16 @@ export interface ChapterTopics {
   topics: TopicCount[];
 }
 
-export async function fetchTopics(
+export function fetchTopics(
   subject: Subject,
   signal?: AbortSignal,
-  request: FetchLike = backendRequest,
+  request?: FetchLike,
 ): Promise<ChapterTopics[]> {
-  const body = (await call(
-    request,
-    `/bank/topics?subject=${subject}`,
-    "GET",
-    undefined,
-    signal,
-  )).json() as Promise<{ chapters: ChapterTopics[] }>;
-  return (await body).chapters;
+  const path = `/bank/topics?subject=${subject}`;
+  const load = (inner?: AbortSignal) =>
+    getJson<{ chapters: ChapterTopics[] }>(path, inner, request).then((body) => body.chapters);
+  if (request) return load(signal);
+  return cachedRead(`topics:${subject}`, () => load(), signal);
 }
 
 export interface TopicOption {
@@ -126,8 +128,22 @@ export interface HeatRow {
 const HEAT_PAGE = 200;
 export const HEAT_ROWS = 20;
 
-/** 考点 × 年份：对高频考点各取一页题目按年份计数，接口没有按考点分年的统计。 */
-export async function fetchHeatmap(
+/**
+ * 考点 × 年份：对高频考点各取一页题目按年份计数，接口没有按考点分年的统计。
+ * 一次要发二十来个请求，所以整份结果按科目缓存（`heat:<科目>`）。
+ */
+export function fetchHeatmap(
+  subject: Subject,
+  topics: StatGroup[],
+  signal?: AbortSignal,
+  request?: FetchLike,
+): Promise<HeatRow[]> {
+  const load = (inner?: AbortSignal) => heatmap(subject, topics, inner, request);
+  if (request) return load(signal);
+  return cachedRead(`heat:${subject}`, () => load(), signal);
+}
+
+async function heatmap(
   subject: Subject,
   topics: StatGroup[],
   signal?: AbortSignal,

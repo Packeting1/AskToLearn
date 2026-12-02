@@ -5,6 +5,7 @@ import { type Root, createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BankPanel } from "./BankPanel";
+import { bankCache } from "../lib/bankCache";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -130,6 +131,8 @@ async function type(text: string) {
 
 beforeEach(() => {
   calls = [];
+  // 只读缓存是进程内的：每个用例从干净的一份开始。
+  bankCache.clear();
   serve();
   host = document.createElement("div");
   document.body.append(host);
@@ -216,5 +219,94 @@ describe("真题练习页的搜索", () => {
     await type("量子力学");
 
     expect(document.body.textContent).toContain("没有找到");
+  });
+});
+
+const tab = (label: string) =>
+  [...document.body.querySelectorAll<HTMLElement>(".ant-tabs-tab")].find(
+    (item) => item.textContent?.trim() === label,
+  );
+
+/** 重新给一次 open：关掉再打开就是用户切走再回来。 */
+async function open(next: boolean) {
+  await act(async () => {
+    root.render(
+      <AntApp>
+        <BankPanel open={next} onClose={() => {}} onAsk={() => {}} />
+      </AntApp>,
+    );
+  });
+  await flush();
+}
+
+const requests = (pattern: string | ((url: string) => boolean)) =>
+  calls.filter((url) => (typeof pattern === "string" ? url.includes(pattern) : pattern(url))).length;
+const allPapersRequests = () =>
+  requests((url) => {
+    const parsed = new URL(url);
+    return parsed.pathname === "/bank/papers" && !parsed.search;
+  });
+
+describe("真题面板的只读缓存", () => {
+  it("切回「试卷」页签不重复拉试卷列表", async () => {
+    await render();
+    act(() => tab("试卷")?.click());
+    await flush();
+    expect(allPapersRequests()).toBe(1);
+    expect(document.querySelectorAll(".bank-paper-years button")).toHaveLength(1);
+
+    act(() => tab("练习")?.click());
+    await flush();
+    act(() => tab("试卷")?.click());
+    await flush();
+
+    expect(allPapersRequests()).toBe(1);
+    expect(document.querySelectorAll(".bank-paper-years button")).toHaveLength(1);
+  });
+
+  it("关掉再打开时命中缓存，不再拉试卷和考点", async () => {
+    await render();
+    expect(requests("/bank/topics?subject=politics")).toBe(1);
+    expect(requests("/bank/papers?subject=politics")).toBe(1);
+
+    await open(false);
+    await open(true);
+
+    expect(requests("/bank/topics?subject=politics")).toBe(1);
+    expect(requests("/bank/papers?subject=politics")).toBe(1);
+  });
+
+  it("同一道题再点一次不再请求详情", async () => {
+    await render(true);
+    await type("求极限");
+    const hit = () =>
+      [...document.body.querySelectorAll("button")].find((item) =>
+        item.textContent?.includes("2016 数学二 第 1 题"),
+      );
+
+    await act(async () => hit()?.click());
+    await flush();
+    expect(requests("/bank/questions/math2-2016-1")).toBe(1);
+
+    await act(async () => hit()?.click());
+    await flush();
+
+    expect(requests("/bank/questions/math2-2016-1")).toBe(1);
+  });
+
+  it("刷新失败时保留已经显示的列表，只给一句提示", async () => {
+    await render();
+    act(() => tab("试卷")?.click());
+    await flush();
+    expect(document.querySelectorAll(".bank-paper-years button")).toHaveLength(1);
+
+    // 缓存过期 / 换后端之后再打开：请求会失败，但上一次的列表还在。
+    bankCache.clear();
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response("{}", { status: 500 })));
+    await open(false);
+    await open(true);
+
+    expect(document.querySelectorAll(".bank-paper-years button")).toHaveLength(1);
+    expect(document.body.textContent).toContain("题库读不出来");
   });
 });

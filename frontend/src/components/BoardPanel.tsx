@@ -4,6 +4,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 
 import { useBoardHistory } from "../hooks/useBoardHistory";
 import { useBoardWatcher } from "../hooks/useBoardWatcher";
+import { usePress } from "../hooks/usePress";
 import { boardGlance } from "../lib/api";
 import {
   type BoardRect,
@@ -128,6 +129,7 @@ export const BoardPanel = memo(function BoardPanel({
   const [viewTick, setViewTick] = useState(0);
   const [scrolling, setScrolling] = useState(false);
   const [askOpen, setAskOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [referenceOpen, setReferenceOpen] = useState(false);
   const [reference, setReference] = useState<BoardReferenceInfo>();
@@ -361,6 +363,8 @@ export const BoardPanel = memo(function BoardPanel({
       clientX: event.clientX,
       clientY: event.clientY,
       pressure: event.pressure,
+      // 时间戳用来认出「上一次按下的抬笔晚到」（iPad 上笔尖快速离屏再落下时会出现）。
+      timeStamp: event.timeStamp,
     });
   }
 
@@ -384,12 +388,13 @@ export const BoardPanel = memo(function BoardPanel({
       pointerId: event.pointerId,
       clientX: event.clientX,
       clientY: event.clientY,
+      timeStamp: event.timeStamp,
     });
   }
 
   /** 系统手势、掌压或 Pencil 工具栏打断了这一笔：丢掉半笔，不要当成正常抬笔存下来。 */
   function handleCancel(event: React.PointerEvent<HTMLCanvasElement>) {
-    dispatch({ type: "cancel", pointerId: event.pointerId });
+    dispatch({ type: "cancel", pointerId: event.pointerId, timeStamp: event.timeStamp });
   }
 
   const [note, setNote] = useState<string>();
@@ -482,6 +487,7 @@ export const BoardPanel = memo(function BoardPanel({
   }
 
   const bar = scrollBar(scrollY, bottom, viewHeight);
+  const press = usePress();
   const toolProps = { tool, onTool: selectTool };
   const historyProps = {
     canUndo,
@@ -517,7 +523,12 @@ export const BoardPanel = memo(function BoardPanel({
         <BoardFullHeader
           {...toolProps}
           {...historyProps}
-          {...optionProps}
+          canWatch={optionProps.canWatch}
+          looking={optionProps.looking}
+          canLook={optionProps.canLook}
+          onLookNow={optionProps.onLookNow}
+          optionsOpen={optionsOpen}
+          onOptions={() => setOptionsOpen((open) => !open)}
           canToggle={canToggleMode}
           onToggleMode={onToggleMode}
           onClose={onClose}
@@ -537,7 +548,8 @@ export const BoardPanel = memo(function BoardPanel({
       )}
 
       {full && <BoardReference open={referenceOpen} reference={reference} />}
-      {!full && <BoardOptions {...optionProps} />}
+      {/* 侧边一直显示开关行；全屏里点「选项」才展开，不占画布。 */}
+      {(!full || optionsOpen) && <BoardOptions {...optionProps} />}
 
       <div className="board-canvas-wrap">
         <canvas
@@ -548,7 +560,7 @@ export const BoardPanel = memo(function BoardPanel({
           onPointerUp={handleUp}
           onPointerCancel={handleCancel}
           onLostPointerCapture={(event) =>
-            dispatch({ type: "release", pointerId: event.pointerId })
+            dispatch({ type: "release", pointerId: event.pointerId, timeStamp: event.timeStamp })
           }
         />
         {selection && (
@@ -569,7 +581,7 @@ export const BoardPanel = memo(function BoardPanel({
           />
         )}
         {hasAbove(scrollY) && (
-          <button type="button" className="board-jump up" onClick={() => scrollTo(0)}>
+          <button type="button" className="board-jump up" {...press(() => scrollTo(0))}>
             ↑ 上面还有笔迹
           </button>
         )}
@@ -577,7 +589,7 @@ export const BoardPanel = memo(function BoardPanel({
           <button
             type="button"
             className="board-jump down"
-            onClick={() => scrollTo(maxScroll(bottom, viewHeight))}
+            {...press(() => scrollTo(maxScroll(bottom, viewHeight)))}
           >
             ↓ 下面还有笔迹
           </button>
@@ -596,10 +608,10 @@ export const BoardPanel = memo(function BoardPanel({
       {note && (
         <Flex align="center" gap={8} className="board-note" role="status">
           <span className="board-note-text">AI 觉得：{note}</span>
-          <Button size="small" type="primary" onClick={() => void askNote()}>
+          <Button size="small" type="primary" {...press(() => void askNote())}>
             问问 AI
           </Button>
-          <Button size="small" type="text" onClick={() => setNote(undefined)}>
+          <Button size="small" type="text" {...press(() => setNote(undefined))}>
             忽略
           </Button>
         </Flex>
@@ -611,10 +623,10 @@ export const BoardPanel = memo(function BoardPanel({
             <Flex align="center" gap={8} className="board-selection">
               <ScissorOutlined />
               <span>用框选的这块开子会话</span>
-              <Button size="small" type="primary" onClick={() => void askSelection()}>
+              <Button size="small" type="primary" {...press(() => void askSelection())}>
                 就用这块
               </Button>
-              <Button size="small" type="text" onClick={() => setSelection(undefined)}>
+              <Button size="small" type="text" {...press(() => setSelection(undefined))}>
                 取消
               </Button>
             </Flex>
@@ -622,7 +634,11 @@ export const BoardPanel = memo(function BoardPanel({
             <Flex align="center" gap={6} wrap className="board-sessions">
               <DropboxOutlined />
               {sessions.map((session) => (
-                <Button key={session.id} size="small" onClick={() => onOpenChild(session.id)}>
+                <Button
+                  key={session.id}
+                  size="small"
+                  {...press(() => onOpenChild(session.id))}
+                >
                   顺便一提 · {session.turns ?? 0}
                 </Button>
               ))}

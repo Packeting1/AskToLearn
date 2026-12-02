@@ -204,12 +204,126 @@ describe("两指滚动", () => {
     expect(all).not.toContain("commitStroke");
   });
 
-  it("已经在滚的时候新按下的指针不接", () => {
-    const steps = play([down(1, "touch", 40, 40), down(2, "touch", 200, 200), down(3, "pen", 60, 60)]);
+  it("已经在滚的时候，手指再按下不接；笔例外", () => {
+    const steps = play([
+      down(1, "touch", 40, 40),
+      down(2, "touch", 200, 200),
+      down(3, "touch", 60, 60),
+    ]);
     expect(steps[2].state.phase).toMatchObject({ kind: "pan", pointerId: 2 });
     expect(steps[2].actions).toEqual([]);
     // 指针记进去了，但滚动手势不变、也不会冒出第三笔。
     expect(steps[2].state.pointers).toHaveLength(3);
+
+    // 手掌压出来的滚动挡不住笔：笔一落下就接着画，滚动停在那里。
+    const pen = play([
+      down(1, "touch", 40, 40),
+      down(2, "touch", 200, 200),
+      down(3, "pen", 60, 60),
+    ]);
+    expect(pen[2].state.phase).toMatchObject({ kind: "draw", pointerId: 3 });
+    expect(kinds(pen[2])).toEqual(["startStroke"]);
+  });
+});
+
+describe("笔尖短暂离屏之后的下一笔", () => {
+  // iPad 上写「十」字就是这样：横写完了笔尖离屏，马上落下写竖，竖经常没反应。
+  // 原因是抬手的事件晚于新的落笔（甚至根本没有），还常复用同一个指针 id。
+  const at = (event: GestureEvent, timeStamp: number): GestureEvent =>
+    ({ ...event, timeStamp }) as GestureEvent;
+
+  it("抬笔、落笔按顺序到达：第二笔照常开始", () => {
+    const steps = play([
+      at(down(1, "pen", 40, 40), 0),
+      at(move(1, "pen", 120, 40), 10),
+      at(up(1, 120, 40), 20),
+      at(down(1, "pen", 60, 40), 30),
+      at(move(1, "pen", 60, 120), 40),
+    ]);
+    expect(kinds(steps[2])).toEqual(["commitStroke"]);
+    expect(kinds(steps[3])).toEqual(["startStroke"]);
+    expect(kinds(steps[4])).toEqual(["appendStroke"]);
+    expect(steps[4].state.phase).toMatchObject({ kind: "draw", pointerId: 1 });
+  });
+
+  it("抬笔事件丢了就又落笔（同一个指针 id）：先把上一笔存下来，再起新的一笔", () => {
+    const steps = play([
+      at(down(1, "pen", 40, 40), 0),
+      at(move(1, "pen", 120, 40), 10),
+      // 笔尖离屏太快，pointerup 没来；下一笔复用同一个 id。
+      at(down(1, "pen", 60, 40), 20),
+      at(move(1, "pen", 60, 120), 30),
+    ]);
+    expect(kinds(steps[2])).toEqual(["commitStroke", "startStroke"]);
+    const committed = steps[2].actions[0];
+    expect(committed.type === "commitStroke" && committed.strokes).toHaveLength(1);
+    // 横那一笔的点都在，没有被新的一笔盖掉。
+    expect(committed.type === "commitStroke" && committed.strokes[0].points).toHaveLength(2);
+    expect(kinds(steps[3])).toEqual(["appendStroke"]);
+  });
+
+  it("抬笔晚到（时间戳比新的落笔还早）：不结束刚起的一笔", () => {
+    const steps = play([
+      at(down(1, "pen", 40, 40), 0),
+      at(move(1, "pen", 120, 40), 10),
+      at(up(1, 120, 40), 15),
+      at(down(1, "pen", 60, 40), 20),
+      // 上一次按下的抬笔此刻才到。
+      at(up(1, 120, 40), 16),
+      at(move(1, "pen", 60, 120), 30),
+      // 真正属于这一笔的抬笔。
+      at(up(1, 60, 120), 40),
+    ]);
+    expect(steps[3].state.phase).toMatchObject({ kind: "draw", pointerId: 1 });
+    // 晚到的那一下什么都不做，指针也还在。
+    expect(kinds(steps[4])).toEqual([]);
+    expect(steps[4].state.phase).toBe(steps[3].state.phase);
+    expect(steps[4].state.pointers).toHaveLength(1);
+    // 新的一笔照样接着画、照样存下来。
+    expect(kinds(steps[5])).toEqual(["appendStroke"]);
+    expect(kinds(steps[6])).toEqual(["commitStroke"]);
+    const committed = steps[6].actions[0];
+    expect(committed.type === "commitStroke" && committed.strokes[0].points).toHaveLength(2);
+  });
+
+  it("抬笔晚到、但属于别的指针（手掌）：只把那只手删掉，笔不停", () => {
+    const steps = play([
+      at(down(1, "pen", 40, 40), 0),
+      at(up(1, 40, 40), 5),
+      at(down(1, "pen", 60, 40), 20),
+      // 手掌的 pointerup 晚到。
+      at(up(9, 300, 300), 10),
+    ]);
+    expect(steps[1].state.pointers).toEqual([]);
+    expect(steps[3].state.phase).toMatchObject({ kind: "draw", pointerId: 1 });
+    expect(kinds(steps[3])).toEqual([]);
+    expect(steps[3].state.pointers).toEqual([{ id: 1, type: "pen" }]);
+  });
+
+  it("取消晚到：不会把刚起的一笔丢掉", () => {
+    const steps = play([
+      at(down(1, "pen", 40, 40), 0),
+      at(up(1, 40, 40), 5),
+      at(down(1, "pen", 60, 40), 20),
+      at({ type: "cancel", pointerId: 1 }, 10),
+    ]);
+    expect(steps[3].state.phase).toMatchObject({ kind: "draw", pointerId: 1 });
+    expect(kinds(steps[3])).toEqual([]);
+  });
+
+  it("指针捕获被收走的晚到事件也不会删掉正在画的指针", () => {
+    const steps = play([
+      at(down(1, "pen", 40, 40), 0),
+      at(up(1, 40, 40), 5),
+      at(down(1, "pen", 60, 40), 20),
+      at({ type: "release", pointerId: 1 }, 10),
+    ]);
+    expect(steps[3].state.pointers).toEqual([{ id: 1, type: "pen" }]);
+  });
+
+  it("没有时间戳的环境退回原来的顺序判断", () => {
+    const steps = play([down(1, "pen", 40, 40), move(1, "pen", 40, 120), up(1, 40, 120)]);
+    expect(kinds(steps[2])).toEqual(["commitStroke"]);
   });
 });
 

@@ -3,8 +3,12 @@ import { useEffect } from "react";
 import { viewportMetrics } from "../lib/viewport";
 
 /**
- * 把可见视口的位置和高度写成 CSS 变量（--vv-top、--vv-height），键盘开着时给 <html> 打上
- * data-keyboard="open"。外壳按这两个变量摆放，软键盘或触控笔工具栏弹出时不会露出黑边。
+ * 把可见视口的位置和高度写成 CSS 变量（--vv-top、--vv-height），软键盘开着时给 <html> 打上
+ * data-keyboard="open"。外壳按这两个变量摆放，软键盘弹出时不会露出黑边。
+ *
+ * 系统输入辅助条（iPadOS 的手写工具栏、硬件键盘的候选条）只浮在页面底部，不算键盘：
+ * 外壳照旧铺满整屏，改成把这条的高度写进 --safe-bottom，只让底部控件让开它——
+ * 否则外壳被压扁，工具栏下面会留出一片空白。
  */
 export function useViewportFit() {
   useEffect(() => {
@@ -18,6 +22,8 @@ export function useViewportFit() {
       );
       root.style.setProperty("--vv-top", `${metrics.top}px`);
       root.style.setProperty("--vv-height", `${metrics.height}px`);
+      if (metrics.assist > 0) root.style.setProperty("--safe-bottom", `${metrics.assist}px`);
+      else root.style.removeProperty("--safe-bottom");
       root.dataset.keyboard = metrics.keyboard ? "open" : "closed";
     };
 
@@ -33,6 +39,7 @@ export function useViewportFit() {
       window.removeEventListener("orientationchange", apply);
       root.style.removeProperty("--vv-top");
       root.style.removeProperty("--vv-height");
+      root.style.removeProperty("--safe-bottom");
       delete root.dataset.keyboard;
     };
   }, []);

@@ -343,9 +343,17 @@ body {
   margin-left: auto;
 }
 
+/* 工具是三颗小按钮（不是 Segmented）：iPad 上第一下点击常常被吞掉，按钮改成按下就生效。 */
+.board-tools .ant-btn {
+  min-width: 46px;
+  padding-inline: 9px;
+  font-size: 13px;
+}
+
 .board-options {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 4px 16px;
   padding: 6px 12px;
   border-bottom: 0.5px solid var(--border);
@@ -357,6 +365,27 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+/* 两个开关和「现在看看」排成一行：开关在左，按钮紧跟右边，画板窄了才换行。
+   竖着一列会白占掉一大块画板高度。 */
+.board-options-list {
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.board-options-list label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.board-options-list .ant-btn {
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .board-note {
@@ -486,17 +515,6 @@ body {
 
 .board-full-bar > .board-actions {
   margin-left: 0;
-}
-
-.board-options-list {
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.board-options-list label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
 }
 
 .board-reference {

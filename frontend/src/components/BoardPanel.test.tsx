@@ -49,8 +49,8 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function render(props: Partial<Parameters<typeof BoardPanel>[0]> = {}) {
-  const all = {
+function props(overrides: Partial<Parameters<typeof BoardPanel>[0]> = {}) {
+  return {
     strokes,
     sessions: [],
     onOpenChild: () => {},
@@ -72,15 +72,107 @@ function render(props: Partial<Parameters<typeof BoardPanel>[0]> = {}) {
     getReference: () => undefined,
     onAskAI: () => {},
     onClose: () => {},
-    ...props,
+    ...overrides,
   };
-  act(() => root.render(<BoardPanel {...all} />));
+}
+
+function render(overrides: Partial<Parameters<typeof BoardPanel>[0]> = {}) {
+  act(() => root.render(<BoardPanel {...props(overrides)} />));
 }
 
 const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 const button = (label: string) =>
   [...host.querySelectorAll("button")].find((item) => item.textContent?.replace(/\s/g, "") === label);
 const ariaButton = (label: string) => host.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement | null;
+
+/** happy-dom 没有排版：给画布一个固定的位置和尺寸，屏幕坐标才有意义。 */
+function canvasOf(): HTMLCanvasElement {
+  const canvas = host.querySelector("canvas.board-canvas") as HTMLCanvasElement;
+  canvas.getBoundingClientRect = () =>
+    ({
+      left: 0,
+      top: 0,
+      width: 400,
+      height: 300,
+      right: 400,
+      bottom: 300,
+      x: 0,
+      y: 0,
+      toJSON() {},
+    }) as DOMRect;
+  Object.defineProperty(canvas, "clientWidth", { configurable: true, value: 400 });
+  return canvas;
+}
+
+const pointer = (type: string, init: PointerEventInit) =>
+  new PointerEvent(type, { bubbles: true, pointerId: 1, pointerType: "pen", ...init });
+
+const send = (canvas: HTMLCanvasElement, event: PointerEvent) =>
+  act(() => {
+    canvas.dispatchEvent(event);
+  });
+
+describe("BoardPanel 的指针手势", () => {
+  /** 和 App 一样把笔迹接回去：画板每次交出来的成为下一次的输入。 */
+  function Harness({ onStrokes }: { onStrokes: (next: Stroke[]) => void }) {
+    const [list, setList] = useState<Stroke[]>([]);
+    return (
+      <BoardPanel
+        {...props({
+          strokes: list,
+          onStrokes: (next) => {
+            setList(next);
+            onStrokes(next);
+          },
+        })}
+      />
+    );
+  }
+
+  it("笔落下、移动、抬起：整笔交给外面，撤销可用", () => {
+    const onStrokes = vi.fn();
+    act(() => root.render(<Harness onStrokes={onStrokes} />));
+    const canvas = canvasOf();
+    send(canvas, pointer("pointerdown", { clientX: 40, clientY: 40, pressure: 0.6 }));
+    send(canvas, pointer("pointermove", { clientX: 40, clientY: 120, pressure: 0.6 }));
+    // 还没抬笔，画板里不该有已经存下的笔迹。
+    expect(onStrokes).not.toHaveBeenCalled();
+    send(canvas, pointer("pointerup", { clientX: 40, clientY: 120 }));
+
+    expect(onStrokes).toHaveBeenCalledTimes(1);
+    const next = onStrokes.mock.calls[0][0] as Stroke[];
+    expect(next).toHaveLength(1);
+    expect(next[0].points).toHaveLength(2);
+    expect(next[0].points[1].y).toBeCloseTo(0.3);
+    expect(ariaButton("撤销")?.disabled).toBe(false);
+  });
+
+  it("pointercancel：半笔丢掉，不进撤销栈", () => {
+    const onStrokes = vi.fn();
+    act(() => root.render(<Harness onStrokes={onStrokes} />));
+    const canvas = canvasOf();
+    send(canvas, pointer("pointerdown", { clientX: 40, clientY: 40, pressure: 0.6 }));
+    send(canvas, pointer("pointermove", { clientX: 40, clientY: 120, pressure: 0.6 }));
+    send(canvas, pointer("pointercancel", {}));
+    send(canvas, pointer("pointerup", { clientX: 40, clientY: 120 }));
+
+    expect(onStrokes).not.toHaveBeenCalled();
+    expect(ariaButton("撤销")?.disabled).toBe(true);
+  });
+
+  it("第二根手指落下：当前笔作废，改成滚动", () => {
+    const onStrokes = vi.fn();
+    render({ strokes: [], onStrokes });
+    const canvas = canvasOf();
+    send(canvas, pointer("pointerdown", { pointerId: 1, pointerType: "touch", clientX: 40 }));
+    send(canvas, pointer("pointerdown", { pointerId: 2, pointerType: "touch", clientY: 200 }));
+    send(canvas, pointer("pointermove", { pointerId: 2, pointerType: "touch", clientY: 260 }));
+    send(canvas, pointer("pointerup", { pointerId: 1, pointerType: "touch" }));
+    send(canvas, pointer("pointerup", { pointerId: 2, pointerType: "touch" }));
+
+    expect(onStrokes).not.toHaveBeenCalled();
+  });
+});
 
 describe("BoardPanel 的开关", () => {
   it("两个开关反映偏好并回调；后端不支持旁观时不显示旁观开关", () => {

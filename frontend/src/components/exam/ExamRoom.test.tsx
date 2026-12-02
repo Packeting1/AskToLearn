@@ -273,6 +273,20 @@ describe("考场", () => {
     expect(numbers()[0].classList.contains("is-current")).toBe(true);
   });
 
+  it("点开作答框时题目区滚回顶部，作答框才不会排到视口外", async () => {
+    await render();
+    await act(async () => {
+      numbers()[1].click();
+    });
+    const main = host.querySelector<HTMLElement>(".exam-main")!;
+    main.scrollTop = 240;
+    const textarea = host.querySelector<HTMLTextAreaElement>("textarea")!;
+    await act(async () => {
+      textarea.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    });
+    expect(main.scrollTop).toBe(0);
+  });
+
   it("交卷确认里写清未答数，确认后交卷并逐题批改", async () => {
     const onSubmitted = await render();
     await act(async () => {

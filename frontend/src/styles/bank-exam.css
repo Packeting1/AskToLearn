@@ -199,6 +199,11 @@
   font-size: 15px;
 }
 
+/* 进度条跟说明文字差不多宽就够看了，拉满整屏反而看不出走到哪。 */
+.exam-grading .ant-progress {
+  width: min(100%, 320px);
+}
+
 .exam-session {
   align-items: center;
   justify-content: center;
@@ -772,6 +777,23 @@
     flex-direction: row;
     flex-wrap: wrap;
     max-height: 132px;
+  }
+}
+
+/* 触屏上点作答框：软键盘把可见区压到只剩三百多像素，作答框在题目下面，iOS 为了露出它会去平移整个页面，
+   外壳又按平移量补偿，两边来回追，最后整页被顶到上面看不见输入框。
+   所以作答框一获得焦点就排到最上面：键盘弹出前它已经在将来的可见区里，系统不需要平移。
+   用 :has 判断，不支持的旧系统只是少这一步，不影响其它。 */
+@media (pointer: coarse) {
+  .exam-main:has(.bank-text textarea:focus) .bank-text {
+    order: -1;
+  }
+
+  /* 框高跟着可见区走，键盘一弹出就收短，写长了在框里滚动（antd 的行内高度要盖掉）。 */
+  .exam-main:has(.bank-text textarea:focus) .bank-text textarea {
+    min-height: 0 !important;
+    max-height: calc(var(--vv-height, 100vh) * 0.4) !important;
+    overflow-y: auto !important;
   }
 }
 

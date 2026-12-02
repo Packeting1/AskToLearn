@@ -187,7 +187,8 @@ antd 的 `ConfigProvider` token（`App.tsx`）和这里对齐：同一个主色�
 - **安全区**：`viewport-fit=cover` + `--safe-*`（来自 `env(safe-area-inset-*)`）。顶栏、输入条、抽屉、面板都要自己躲。
 - **可见视口**：外壳和所有浮层按 `--vv-top` / `--vv-height` 摆放（`hooks/useViewportFit`）。
   - 软键盘（占掉 120px 以上）缩外壳，`<html data-keyboard="open">` 让 `--safe-bottom` 归零；
-  - iPadOS 输入辅助条只占底部几十像素，**不缩外壳**，只让底部控件往上让（写进 `--safe-bottom`）。
+  - iPadOS 输入辅助条只占底部几十像素，**不缩外壳**，只让底部控件往上让（写进 `--safe-bottom`）；
+  - 输入框在一屏中间 / 下半部的页面（考场作答框）：iOS 会为露出它去平移页面，外壳补偿后反而越追越偏。聚焦时把输入框排到可滚动区的最上面，让它在键盘弹出前就位于将来的可见区里（见考场作答框的 `:has(textarea:focus)` 规则）。输入框本来就贴在外壳底部（聊天输入条）的不受影响。
 - **不用 hover**：见第 3 节。
 - **手势**：画板的指针 reducer（`lib/boardGesture.ts`）是刚修过的，别为了动效去改；不要在手势里塞 `transition`（会让笔迹跟着手指"拖泥带水"）。可视化卡片的缩放层同理：`touch-action: none` 只写在手势层自己身上，缩放跟着手指、没有过渡。**可视化的缩放不是页面缩放**：`maximum-scale=1` 不动，捏合只在那个小容器里生效，退出缩放模式后页面滚动照常。
 - **输入框字号 16px**：低于 16px iOS 会在聚焦时放大整页，且不会缩回去。

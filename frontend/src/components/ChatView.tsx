@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { useSelectionQuote } from "../hooks/useSelectionQuote";
 import { useSpeaker } from "../hooks/useSpeaker";
 import type { Capabilities } from "../lib/api";
+import type { ActionName } from "../lib/actions";
 import type { Starter } from "../lib/learning";
 import { type ClientContext, createTransport, thinkingOptions } from "../lib/chat";
 import { MAX_IMAGES, prepareImage } from "../lib/images";
@@ -90,6 +91,8 @@ interface ChatViewProps {
   starters?: Starter[];
   /** 模型调 view_board 时导出画板；没有画板（或画板是空的）就不传 / 返回 undefined。 */
   onViewBoard?: () => Promise<BoardSnapshot | undefined>;
+  /** 学生接受了 AI 的建议：打开对应的地方（只调界面已有的入口）。 */
+  onAction?: (action: ActionName) => boolean;
   /** 每次请求带给后端的环境：画板、正在读的文件、本地时间。 */
   getClientContext?: () => ClientContext | undefined;
   onPersist: (id: string, messages: UIMessage[]) => void;
@@ -125,6 +128,7 @@ export function ChatView({
   autoSend,
   starters,
   onViewBoard,
+  onAction,
   getClientContext,
   onPersist,
 }: ChatViewProps) {
@@ -523,6 +527,7 @@ export function ChatView({
             onStopSpeak={interruptSpeech}
             onOpenChild={onOpenChild}
             onToolOutput={(tool, output) => answerTool(tool.name, tool.key, output)}
+            onAction={onAction}
             restoredToolIds={restoredTools}
             showWelcome={showWelcome}
             scrollToMessageId={scrollToMessageId}

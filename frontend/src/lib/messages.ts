@@ -46,11 +46,20 @@ export type AnswerBlock =
   | { kind: "card"; tool: ToolCall };
 
 /** 单独成块的工具。 */
-const CARD_TOOLS = new Set(["ask_question", "ask_student", "ask_bank_question", "show_visual", "show_mindmap"]);
+const CARD_TOOLS = new Set([
+  "ask_question",
+  "ask_student",
+  "ask_bank_question",
+  "show_visual",
+  "show_mindmap",
+  "propose_action",
+]);
 /** 前端执行、把结果交回后端的工具：结果到齐后要让模型接着往下说。 */
 const CLIENT_TOOLS = new Set(["ask_question", "ask_student", "ask_bank_question", "view_board"]);
 /** 要学生作答的工具。 */
 const ASKING_TOOLS = new Set(["ask_question", "ask_student", "ask_bank_question"]);
+/** AI 的建议卡：学生点「好」或「不用」只是记下来，不用让模型接着说。 */
+const SUGGEST_TOOL = "propose_action";
 
 /** 站点图标：网站根目录下的 favicon.ico，加载失败时由界面自己换成通用图标。 */
 export function faviconOf(url: string): string | undefined {
@@ -180,20 +189,24 @@ export function resumeTrigger(messages: UIMessage[]): string | undefined {
 }
 
 /**
- * 学生没答就发了新消息：把还在等答案的题和询问标成跳过。
+ * 学生没答就发了新消息：把还在等答案的题和询问标成跳过，没理会的建议卡标成忽略。
  * 直接改消息而不走 addToolOutput，这样不会触发自动续跑，只发学生这一条。
  */
 export function skipPending(messages: UIMessage[]): UIMessage[] {
-  const awaiting = (part: Part) => stateIn(part, ASKING_TOOLS) === "input-available";
+  const awaiting = (part: Part) => {
+    if (!isToolUIPart(part) || part.state !== "input-available") return false;
+    const name = getToolName(part);
+    return ASKING_TOOLS.has(name) || name === SUGGEST_TOOL;
+  };
+  const closing = (part: Part): unknown =>
+    isToolUIPart(part) && getToolName(part) === SUGGEST_TOOL ? { accepted: false } : { skipped: true };
   if (!messages.some((message) => message.parts.some(awaiting))) return messages;
   return messages.map((message) =>
     message.parts.some(awaiting)
       ? {
           ...message,
           parts: message.parts.map((part) =>
-            awaiting(part)
-              ? ({ ...part, state: "output-available", output: { skipped: true } } as Part)
-              : part,
+            awaiting(part) ? ({ ...part, state: "output-available", output: closing(part) } as Part) : part,
           ),
         }
       : message,

@@ -4,6 +4,7 @@
 """
 
 from asktolearn.agents.web import WEB_INSTRUCTIONS
+from asktolearn.services.actions import ACTIONS
 
 CORE = """\
 你是学习辅导老师，学生在备考研究生入学考试。默认用中文，风格简练。
@@ -166,6 +167,25 @@ MEMORY_PROFILE = """\
   可以建议复习 1–2 个：给一道题，不要讲一大堆。
 """
 
+SUGGEST = (
+    """\
+建议（propose_action）：
+- 只在这两种情况建议：这条回答已经真的解决了他的问题，而且下一步明显有价值
+  （该复习了、该练几道真题、该把计划定下来、该去笔记本翻之前的摘录）；
+  或者他要的东西就在软件的另一处（个人资料、设置、真题库、笔记本）。
+  他还在这道题里追问、或明显赶时间时不要提。
+- 建议是问他要不要过去，不是替他去：不要说「已经帮你打开了」「我已经记到计划里」，
+  界面在他点「好」之后才会打开。
+- action 只能从白名单里选（每个动作打开哪里见工具描述）："""
+    + "、".join(ACTIONS)
+    + """。别自己发明入口；一次回答最多一条，
+  同一个对话最多两条，同一个入口不要提第二次，学生说过「不用」就不要再提。
+- title 一句话说要做什么（不超过 40 字），detail 一两句说为什么值得去（不超过 160 字）。
+  不寒暄、不写「加油」「继续保持」「有问题随时问我」这类空话，也不要重复正文里刚说过的结论。
+- 卡片弹出后这一轮就结束，不用再解释一遍；学生点了「好」或「不用」也不用再回应。
+"""
+)
+
 
 def build_instructions(
     *,
@@ -192,4 +212,5 @@ def build_instructions(
         sections.append(PLAN)
     if memory:
         sections.append(MEMORY + (MEMORY_PROFILE if learning else ""))
+    sections.append(SUGGEST)
     return "\n".join(sections)

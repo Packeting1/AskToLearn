@@ -10,6 +10,7 @@ ALWAYS = (
     prompts.VISUAL,
     prompts.MINDMAP,
     prompts.STUDENT,
+    prompts.SUGGEST,
 )
 
 
@@ -93,6 +94,7 @@ def test_the_tool_sections_name_their_tools() -> None:
         "show_mindmap",
         "view_board",
         "ask_student",
+        "propose_action",
         "forget",
     ):
         assert name in text

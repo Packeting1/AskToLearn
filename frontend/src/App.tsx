@@ -40,6 +40,7 @@ import {
   hasSavedConfig,
   updateConfig,
 } from "./lib/backend";
+import { type ActionName, planAction } from "./lib/actions";
 import { type Stroke, boardAnchorId, boardImage, boardSignature } from "./lib/board";
 import { boardReference } from "./lib/boardReference";
 import { type BoardSaver, createBoardSaver } from "./lib/boardSave";
@@ -443,6 +444,27 @@ function Workspace({
     dispatch({ type: "views:reset" });
   }
 
+  /** 学生接受了 AI 的建议：只调界面上已有的入口，功能不可用时说一句、不报错。 */
+  function runAction(action: ActionName): boolean {
+    const plan = planAction(action, { capabilities, dueNames: summary.dueNames });
+    if (plan.kind === "unavailable") {
+      void message.info(plan.message);
+      return false;
+    }
+    if (plan.kind === "conversation") {
+      startNew(plan.prompt);
+      return true;
+    }
+    resetViews();
+    if (plan.kind === "drawer") {
+      if (plan.tab) setLearningTab(plan.tab);
+      dispatch({ type: "drawer:open", name: plan.name });
+      return true;
+    }
+    dispatch({ type: "sheet:open", sheet: { view: plan.view } });
+    return true;
+  }
+
   function startNew(autoSend?: string, quote?: string) {
     setSession({ id: newConversationId(), messages: [], autoSend, quote });
     resetViews();
@@ -626,6 +648,7 @@ function Workspace({
           : undefined
       }
       getClientContext={contextFor(false)}
+      onAction={runAction}
       onPersist={persistChildMessages}
     />
   ) : null;
@@ -736,6 +759,7 @@ function Workspace({
           onBusyChange={setAnswering}
           onViewBoard={viewBoard}
           getClientContext={contextFor(true)}
+          onAction={runAction}
           onPersist={persist}
         />
       </main>

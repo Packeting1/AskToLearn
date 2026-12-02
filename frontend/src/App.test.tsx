@@ -45,6 +45,7 @@ function stubBackend({ survey, classify }: Backend = {}) {
       return json(survey ?? { status: "done", updated_at: null, sections: [], answers: {} });
     }
     if (url.endsWith("/learning")) return json(LEARNING);
+    if (url.endsWith("/learning/mistakes")) return json({ mistakes: [], open_total: 0 });
     if (url.endsWith("/memory")) return json({ notes: [] });
     if (url.includes("/plan?")) return json({ items: [], today: "2026-01-01", exam_days_left: null });
     if (url.endsWith("/classify") && classify !== undefined) return json(classify);
@@ -204,6 +205,60 @@ describe("浮层的开关", () => {
 
     escape();
     expect(document.querySelector(".board-panel")).toBeNull();
+  });
+});
+
+describe("AI 的建议卡", () => {
+  /** 一条带建议卡的历史：学生打开这个会话就能看到卡片。 */
+  const suggested = (action: string, title: string): UIMessage[] =>
+    [
+      { id: "u1", role: "user", parts: [{ type: "text", text: "这套卷做完了" }] },
+      {
+        id: "a1",
+        role: "assistant",
+        parts: [
+          { type: "text", text: "选择题有两处要补，先把接下来两周的节奏定下来。", state: "done" },
+          {
+            type: "tool-propose_action",
+            toolCallId: "p1",
+            state: "input-available",
+            input: { action, title, detail: "按这次的弱项排一下每天做什么。" },
+          },
+        ],
+      },
+    ] as UIMessage[];
+
+  it("接受后打开对应的地方（计划页），卡片收成一行记录", async () => {
+    const store = openHistory();
+    await store.save({ id: "c1", updatedAt: 2, messages: suggested("open_plan", "把计划定下来") });
+    await mount();
+    await waitFor(() => document.querySelector(".ant-conversations-item") !== null);
+
+    act(() => (document.querySelector(".ant-conversations-item") as HTMLElement).click());
+    await waitFor(() => button("好，带我去") !== undefined);
+
+    act(() => button("好，带我去")?.click());
+    await waitFor(() => document.querySelector(".learning-drawer") !== null);
+    await waitFor(
+      () => document.querySelector(".learning-drawer .ant-tabs-tab-active")?.textContent === "计划",
+    );
+    expect(text()).toContain("已打开学习计划");
+    expect(button("好，带我去")).toBeUndefined();
+  });
+
+  it("忽略之后收起卡片，不打开任何面板", async () => {
+    const store = openHistory();
+    await store.save({ id: "c1", updatedAt: 2, messages: suggested("open_settings", "调一下朗读语速") });
+    await mount();
+    await waitFor(() => document.querySelector(".ant-conversations-item") !== null);
+
+    act(() => (document.querySelector(".ant-conversations-item") as HTMLElement).click());
+    await waitFor(() => button("不用了") !== undefined);
+
+    act(() => button("不用了")?.click());
+    await waitFor(() => text().includes("已忽略这条建议"));
+    expect(document.querySelector(".sheet")).toBeNull();
+    expect(document.querySelector(".learning-drawer")).toBeNull();
   });
 });
 

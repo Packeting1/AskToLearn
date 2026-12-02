@@ -1451,6 +1451,77 @@ body {
   margin-bottom: 6px;
 }
 
+/* AI 的建议卡：一句话说要做什么 + 「好，带我去 / 不用了」，决定之后收成一行淡色记录。 */
+.action-card {
+  /* 和题卡一样：气泡宽度由内容撑开，只有一张卡时会缩成一条。 */
+  min-width: min(380px, calc(100vw - 120px));
+  margin: var(--space-2) 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--quote);
+  border: 1px solid var(--separator-hairline);
+  border-radius: var(--radius-lg);
+}
+
+.action-status {
+  margin: 0;
+  color: var(--muted);
+}
+
+.action-head {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+}
+
+.action-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  font-size: 16px;
+  color: var(--accent);
+  background: var(--fill);
+  border-radius: var(--radius-md);
+}
+
+.action-texts {
+  min-width: 0;
+}
+
+.action-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.action-detail {
+  margin: 4px 0 0;
+  font-size: var(--text-caption);
+  color: var(--muted);
+}
+
+.action-buttons {
+  display: flex;
+  gap: var(--space-2);
+  justify-content: flex-end;
+  margin-top: var(--space-3);
+}
+
+/* 触屏上这两颗按钮也要够得着（44pt），不靠 hover 说明哪个是主操作。 */
+.action-buttons .ant-btn {
+  min-height: var(--row-min);
+}
+
+.action-note {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-caption);
+  color: var(--muted);
+}
+
 /* 停靠在输入框上方的询问卡片：键盘弹出时可见高度变小，卡片自己能滚。 */
 .ask-card {
   display: flex;

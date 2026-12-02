@@ -162,6 +162,18 @@ describe("answerBlocks 里的卡片与客户端工具", () => {
     expect(cards).toEqual(["ask_question", "ask_bank_question", "ask_student", "show_visual", "show_mindmap"]);
   });
 
+  it("AI 的建议卡单独成块，不进思维链", () => {
+    const message = assistant([
+      search(),
+      tool("propose_action", "p1", "input-available"),
+      search(),
+    ]);
+
+    expect(answerBlocks(message).map((block) => block.kind)).toEqual(["tools", "card", "tools"]);
+    const card = answerBlocks(message).find((block) => block.kind === "card");
+    expect(card?.kind === "card" && card.tool.name).toBe("propose_action");
+  });
+
   it("看画板和记忆类工具仍然进思维链", () => {
     const message = assistant([
       tool("view_board", "b1", "output-available"),
@@ -198,6 +210,22 @@ describe("resumeTrigger", () => {
     expect(resumeTrigger([assistant([tool("show_visual", "v1", "output-available")])])).toBeUndefined();
     expect(resumeTrigger([assistant([{ type: "text", text: "好", state: "done" }])])).toBeUndefined();
     expect(resumeTrigger([])).toBeUndefined();
+  });
+
+  it("建议卡接受或忽略都不续跑：界面已经过去了，不用模型再说话", () => {
+    for (const output of [{ accepted: true }, { accepted: false }]) {
+      const message = assistant([tool("propose_action", "p1", "output-available", { output })]);
+      expect(resumeTrigger([message])).toBeUndefined();
+    }
+    // 同一条里就算还有别的工具，也不能因为建议卡把它捎上。
+    expect(
+      resumeTrigger([
+        assistant([
+          tool("ask_question", "q1", "output-available"),
+          tool("propose_action", "p1", "output-available", { output: { accepted: true } }),
+        ]),
+      ]),
+    ).toBeUndefined();
   });
 
   it("最后一个片段不是客户端工具（结果之后模型又说了话）不触发", () => {
@@ -252,6 +280,25 @@ describe("skipPending", () => {
       toolCallId: "bk1",
       state: "output-available",
       output: { skipped: true },
+    });
+  });
+
+  it("没理会的建议卡标成忽略，不会一直等着学生点", () => {
+    const messages = [
+      assistant([
+        {
+          type: "tool-propose_action",
+          toolCallId: "p1",
+          state: "input-available",
+          input: { action: "open_plan", title: "定计划", detail: "排一下每天做什么" },
+        } as UIMessage["parts"][number],
+      ]),
+    ];
+
+    expect(skipPending(messages)[0].parts[0]).toMatchObject({
+      toolCallId: "p1",
+      state: "output-available",
+      output: { accepted: false },
     });
   });
 

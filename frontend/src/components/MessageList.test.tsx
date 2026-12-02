@@ -5,7 +5,9 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { NO_CAPABILITIES } from "../lib/api";
+import type { ActionName } from "../lib/actions";
 import type { ConversationSummary } from "../lib/history";
+import type { ToolCall } from "../lib/messages";
 import { MessageList } from "./MessageList";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -50,6 +52,8 @@ function render(
     scrollToMessageId?: string;
     starters?: { label: string; text: string }[];
     onStart?: (text: string) => void;
+    onToolOutput?: (tool: ToolCall, output: unknown) => void;
+    onAction?: (action: ActionName) => boolean;
   } = {},
 ): HTMLElement {
   const container = document.createElement("div");
@@ -67,6 +71,8 @@ function render(
         onSpeak={() => {}}
         onStopSpeak={() => {}}
         onOpenChild={options.onOpenChild ?? (() => {})}
+        onToolOutput={options.onToolOutput}
+        onAction={options.onAction}
         showWelcome={options.showWelcome}
         scrollToMessageId={options.scrollToMessageId}
         starters={options.starters}
@@ -294,6 +300,57 @@ describe("MessageList", () => {
     expect(container.textContent).toContain("已查看");
     expect(container.textContent).toContain("画板是空的");
     expect(container.innerHTML).not.toContain("iVBORw0KGgo");
+  });
+
+  it("AI 的建议卡：接受后把动作交给外面并回填，忽略只回填", () => {
+    const suggestion = {
+      action: "open_plan",
+      title: "把接下来两周的计划定下来",
+      detail: "你刚做完一套卷，正好按这次的弱项排一下每天做什么。",
+    };
+    const tool: UIMessage["parts"][number] = {
+      type: "tool-propose_action",
+      toolCallId: "p1",
+      state: "input-available",
+      input: suggestion,
+    };
+    const onToolOutput = vi.fn();
+    const onAction = vi.fn((action: ActionName) => action === "open_plan");
+    const container = render([user("u1", "问"), assistant("a1", [tool])], { onToolOutput, onAction });
+
+    expect(container.querySelector(".action-card .action-title")?.textContent).toBe(suggestion.title);
+    act(() =>
+      [...container.querySelectorAll("button")]
+        .find((item) => item.textContent?.replace(/\s/g, "") === "好，带我去")
+        ?.click(),
+    );
+    expect(onAction).toHaveBeenCalledExactlyOnceWith("open_plan");
+    expect(onToolOutput).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ key: "p1", name: "propose_action" }),
+      { accepted: true },
+    );
+    expect(container.textContent).toContain("已打开学习计划");
+  });
+
+  it("AI 的建议卡：点「不用了」只回填忽略，不碰界面", () => {
+    const tool: UIMessage["parts"][number] = {
+      type: "tool-propose_action",
+      toolCallId: "p1",
+      state: "input-available",
+      input: { action: "open_settings", title: "调一下朗读语速", detail: "觉得念得太快时可以直接改。" },
+    };
+    const onToolOutput = vi.fn();
+    const onAction = vi.fn(() => true);
+    const container = render([user("u1", "问"), assistant("a1", [tool])], { onToolOutput, onAction });
+
+    act(() =>
+      [...container.querySelectorAll("button")]
+        .find((item) => item.textContent?.replace(/\s/g, "") === "不用了")
+        ?.click(),
+    );
+    expect(onToolOutput).toHaveBeenCalledExactlyOnceWith(expect.anything(), { accepted: false });
+    expect(onAction).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("已忽略这条建议");
   });
 
   it("点气泡打开对应的子会话", () => {

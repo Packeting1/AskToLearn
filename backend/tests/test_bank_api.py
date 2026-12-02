@@ -424,6 +424,28 @@ def test_review_lists_answers_and_patch_marks_manual(tmp_path: Path) -> None:
     assert bad.status_code == 422
 
 
+def test_patches_are_kept_as_revisions(tmp_path: Path) -> None:
+    _seed(tmp_path)
+    client = _client(tmp_path)
+
+    assert client.get("/bank/questions/politics-2016-4/revisions").json()["revisions"] == []
+
+    client.patch("/bank/questions/politics-2016-4", json={"answer": "B"})
+    # 值没变（再存一次同样的答案）不算修订。
+    client.patch("/bank/questions/politics-2016-4", json={"answer": "B"})
+    client.patch("/bank/questions/politics-2016-4", json={"stem": "新的题干"})
+
+    revisions = client.get("/bank/questions/politics-2016-4/revisions").json()["revisions"]
+    # 改答案会同时把 verify 从 single_source 改成 manual，这也是修订的一部分。
+    assert [item["field"] for item in revisions] == ["answer", "verify", "stem"]
+    assert revisions[0]["old"] == "{}"
+    assert revisions[0]["new"] == '{"choices": [1]}'
+    assert (revisions[1]["old"], revisions[1]["new"]) == ("missing_answer", "manual")
+    assert revisions[2]["old"]
+    assert revisions[2]["new"] == "新的题干"
+    assert client.get("/bank/questions/nope/revisions").status_code == 404
+
+
 def test_retired_questions_disappear_from_lists_and_stats(tmp_path: Path) -> None:
     _seed(tmp_path)
     client = _client(tmp_path)

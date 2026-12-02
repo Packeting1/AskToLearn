@@ -119,6 +119,19 @@ class ReviewList(BaseModel):
     questions: list[ReviewQuestion]
 
 
+class RevisionOut(BaseModel):
+    """一次人工修订：改的是哪个字段、原值、新值、时间。"""
+
+    field: str
+    old: str
+    new: str
+    at: str
+
+
+class RevisionList(BaseModel):
+    revisions: list[RevisionOut]
+
+
 class SectionOut(BaseModel):
     id: str
     idx: int
@@ -841,6 +854,19 @@ def patch_question(question_id: str, body: QuestionPatch, bank: Bank) -> ReviewQ
     if question is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "没有这道题")
     return _review_out(question)
+
+
+@router.get("/questions/{question_id}/revisions")
+def get_revisions(question_id: str, bank: Bank) -> RevisionList:
+    """人工改答案 / 题干的记录，旧的在前。"""
+    if bank.question(question_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "没有这道题")
+    return RevisionList(
+        revisions=[
+            RevisionOut(field=field, old=old, new=new, at=at)
+            for field, old, new, at in bank.revisions(question_id)
+        ]
+    )
 
 
 @router.get("/assets/{path:path}")

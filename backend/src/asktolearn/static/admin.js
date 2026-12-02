@@ -447,6 +447,51 @@ function reviewRow(question) {
   });
   row.append(input, save, retire);
   box.append(row);
+
+  // 改过什么、原来是什么：人工修订都留一条，挂在这道题下面按需展开。
+  const history = document.createElement("button");
+  history.type = "button";
+  history.textContent = "历史";
+  const historyBox = document.createElement("div");
+  historyBox.className = "bank-history";
+  historyBox.hidden = true;
+  history.addEventListener("click", async () => {
+    history.disabled = true;
+    try {
+      const data = await bankRequest(
+        "GET",
+        "/questions/" + encodeURIComponent(question.id) + "/revisions",
+      );
+      historyBox.replaceChildren();
+      const revisions = data.revisions || [];
+      if (!revisions.length) {
+        historyBox.textContent = "还没有人工修订。";
+      } else {
+        const list = document.createElement("ul");
+        for (const item of revisions) {
+          const entry = document.createElement("li");
+          entry.textContent =
+            item.at +
+            " · " +
+            item.field +
+            "：" +
+            (item.old || "（空）") +
+            " → " +
+            (item.new || "（空）");
+          list.append(entry);
+        }
+        historyBox.append(list);
+      }
+      historyBox.hidden = false;
+    } catch (error) {
+      historyBox.hidden = false;
+      historyBox.textContent = error.message;
+    } finally {
+      history.disabled = false;
+    }
+  });
+  row.append(history);
+  box.append(historyBox);
   return box;
 }
 

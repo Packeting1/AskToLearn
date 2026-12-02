@@ -12,7 +12,7 @@ vi.mock("../lib/platform", () => ({ isTouchDevice: () => touchMode.value }));
 
 const latest = {} as { pending?: PendingSelection; dismiss: () => void };
 
-function Probe({ touch }: { touch?: "native" | "block" }) {
+function Probe({ touch }: { touch?: "native" | "handles" }) {
   const ref = useRef<HTMLDivElement>(null);
   const result = useSelectionQuote(ref, { touch });
   useEffect(() => {
@@ -23,6 +23,8 @@ function Probe({ touch }: { touch?: "native" | "block" }) {
       <div ref={ref}>
         <div className="answer" data-message-id="m1">
           <p id="inside">泰勒公式把函数展开成多项式</p>
+          <p id="latin">alpha beta gamma</p>
+          <p id="blank">{"  "}</p>
         </div>
       </div>
       <p id="outside">侧栏里的文字</p>
@@ -39,6 +41,15 @@ function select(id: string) {
   const selection = window.getSelection()!;
   selection.removeAllRanges();
   selection.addRange(range);
+}
+
+/** happy-dom 没有 caretRangeFromPoint：按测试需要给一个固定光标。 */
+function stubCaret(id: string, offset: number) {
+  const node = document.getElementById(id)!.firstChild!;
+  const range = document.createRange();
+  range.setStart(node, offset);
+  range.setEnd(node, offset);
+  (document as unknown as { caretRangeFromPoint: () => Range }).caretRangeFromPoint = () => range;
 }
 
 /** 选区变了浏览器就会发 selectionchange；操作条要等防抖结束才出现。 */
@@ -62,6 +73,7 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   window.getSelection()?.removeAllRanges();
+  delete (document as unknown as { caretRangeFromPoint?: unknown }).caretRangeFromPoint;
   vi.useRealTimers();
 });
 
@@ -116,26 +128,54 @@ describe("useSelectionQuote", () => {
     expect(window.getSelection()?.rangeCount).toBe(0);
   });
 
-  it("触屏 block 模式：长按一段由我们自己选中，不产生系统选区", async () => {
+  it("触屏 handles 模式：长按选中手指下的那个词，不产生系统选区", async () => {
     touchMode.value = true;
-    act(() => root.render(<Probe touch="block" />));
-    const paragraph = document.getElementById("inside")!;
+    act(() => root.render(<Probe touch="handles" />));
+    const paragraph = document.getElementById("latin")!;
+    stubCaret("latin", 7); // "beta" 里
 
     await act(async () => {
       paragraph.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 10, clientY: 10 }));
       await vi.advanceTimersByTimeAsync(500);
     });
 
-    expect(latest.pending?.quote).toBe("泰勒公式把函数展开成多项式");
+    expect(latest.pending?.quote).toBe("beta");
     expect(latest.pending?.messageId).toBe("m1");
-    expect(paragraph.classList.contains("quote-selected")).toBe(true);
     expect(window.getSelection()?.rangeCount).toBe(0);
   });
 
-  it("触屏 block 模式：长按后手指一动就当成滚动，不再选", async () => {
+  it("触屏 handles 模式：拖右端圆点可以把选区加长到半句话", async () => {
     touchMode.value = true;
-    act(() => root.render(<Probe touch="block" />));
+    act(() => root.render(<Probe touch="handles" />));
+    const paragraph = document.getElementById("latin")!;
+    stubCaret("latin", 7);
+
+    await act(async () => {
+      paragraph.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 10, clientY: 10 }));
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(latest.pending?.quote).toBe("beta");
+
+    // 圆点挂在 body 上（固定定位），按下由 hook 在 document 上接住。
+    const handle = document.createElement("span");
+    handle.dataset.quoteHandle = "end";
+    document.body.append(handle);
+
+    stubCaret("latin", 13); // 拖到 "gamma" 里，对齐到词尾
+    await act(async () => {
+      handle.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+      window.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 200, clientY: 60 }));
+    });
+
+    expect(latest.pending?.quote).toBe("beta gamma");
+    handle.remove();
+  });
+
+  it("触屏 handles 模式：长按后手指一动就当成滚动，不再选", async () => {
+    touchMode.value = true;
+    act(() => root.render(<Probe touch="handles" />));
     const paragraph = document.getElementById("inside")!;
+    stubCaret("inside", 2);
 
     await act(async () => {
       paragraph.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 10, clientY: 10 }));
@@ -144,30 +184,31 @@ describe("useSelectionQuote", () => {
     });
 
     expect(latest.pending).toBeUndefined();
-    expect(paragraph.classList.contains("quote-selected")).toBe(false);
   });
 
-  it("触屏 block 模式：点空白处不选附近的文字，dismiss 清掉高亮", async () => {
+  it("触屏 handles 模式：长按空白处不选附近的文字，dismiss 收起", async () => {
     touchMode.value = true;
-    act(() => root.render(<Probe touch="block" />));
-    const paragraph = document.getElementById("inside")!;
+    act(() => root.render(<Probe touch="handles" />));
 
-    // 点在段落的容器上（不是段落本身）：不应选中。
+    stubCaret("blank", 1);
     await act(async () => {
-      paragraph.parentElement!.dispatchEvent(
+      document.getElementById("blank")!.dispatchEvent(
         new MouseEvent("pointerdown", { bubbles: true, clientX: 10, clientY: 10 }),
       );
       await vi.advanceTimersByTimeAsync(500);
     });
     expect(latest.pending).toBeUndefined();
 
+    stubCaret("inside", 2);
     await act(async () => {
-      paragraph.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 10, clientY: 10 }));
+      document.getElementById("inside")!.dispatchEvent(
+        new MouseEvent("pointerdown", { bubbles: true, clientX: 10, clientY: 10 }),
+      );
       await vi.advanceTimersByTimeAsync(500);
     });
     expect(latest.pending).toBeDefined();
     act(() => latest.dismiss());
-    expect(paragraph.classList.contains("quote-selected")).toBe(false);
+    expect(latest.pending).toBeUndefined();
   });
 
   it("触屏上松手后清掉原生选区（iOS 菜单跟着消失），操作条仍可用", async () => {

@@ -203,7 +203,7 @@ antd 的 `ConfigProvider` token（`App.tsx`）和这里对齐：同一个主色�
 - **输入框字号 16px**：低于 16px iOS 会在聚焦时放大整页，且不会缩回去。
 - **`maximum-scale=1` 是有意的**：这是装进 Tauri / 主屏的应用，双击缩放会破坏固定布局。代价是不能捏合缩放文字，所以正文字号给了设置项。
 - **点击延迟 / 长按 / 手势**：`touch-action: manipulation`、`-webkit-tap-highlight-color: transparent`、控件 `user-select: none`（正文保留可选中）。
-- **聊天区的文字选择**：触屏上不用系统选区——iOS 的「拷贝 / 查询 / 翻译」菜单会和我们的操作条叠在一起，长按空白处还会顺手选中附近的字。`.chat-scroll` 在 `pointer: coarse` 下 `user-select: none`，由 `useSelectionQuote` 的长按（450ms）选一整段并加 `quote-selected` 浅色底；文件阅读器（PDF / Word）保留原生选区，那是唯一的取字方式。
+- **聊天区的文字选择**：触屏上不用系统选区——iOS 的「拷贝 / 查询 / 翻译」菜单没法改也没法单独关掉，会和我们的操作条叠在一起，长按空白处还会顺手选中附近的字。`.chat-scroll` 在 `pointer: coarse` 下 `user-select: none`，由 `useSelectionQuote` 自己接管：长按 450ms 选出手指下的一个词（`Intl.Segmenter` 分词），范围按 `Range.getClientRects()` 一行铺一层淡强调色（`SelectionHandles` 用 portal 画在 body 上，`position: fixed`、视口坐标；不用 CSS Custom Highlight API，它在有些 WebView 里不上色），两端各一颗 44pt 命中区的圆点，拖它们按词边界加长 / 缩短。圆点、底色都用 tokens 里的 `--accent` / `--panel`，不另写颜色；文件阅读器（PDF / Word）保留原生选区，那是唯一的取字方式。
 
 ---
 

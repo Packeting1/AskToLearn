@@ -79,6 +79,7 @@ def test_capabilities_reflect_configuration() -> None:
         "ask_student": True,
         "board_glance": True,
         "bank": False,
+        "embedding": False,
     }
 
     full = TestClient(create_app(_settings(llm_vision=False), stt=FakeSTT(), tts=FakeTTS()))
@@ -94,6 +95,7 @@ def test_capabilities_reflect_configuration() -> None:
         "ask_student": True,
         "board_glance": False,
         "bank": False,
+        "embedding": False,
     }
 
 

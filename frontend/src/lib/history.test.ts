@@ -446,3 +446,94 @@ describe("升级到 v2", () => {
     expect(lost?.messages.map((m) => m.id)).toEqual(["m1", "m2", "b2"]);
   });
 });
+
+describe("学科 / 考点分组", () => {
+  it("setGroup 写进元数据，列表带得出来，消息和标题不动", async () => {
+    const store = freshStore();
+    await store.save(conversation("c1", 10, [message("m1", "求这个极限")]));
+
+    await store.setGroup("c1", { subject: "math2", topic: "极限" }, 1234);
+
+    const [item] = await store.list();
+    expect(item).toEqual({
+      id: "c1",
+      title: "求这个极限",
+      updatedAt: 10,
+      subject: "math2",
+      topic: "极限",
+      classifiedAt: 1234,
+    });
+    expect((await store.load("c1"))?.messages.map((m) => m.id)).toEqual(["m1"]);
+  });
+
+  it("setGroup 不动排序：旧会话分组后还在原来的位置", async () => {
+    const store = freshStore();
+    await store.save(conversation("c1", 1, [message("m1", "一")]));
+    await store.save(conversation("c2", 2, [message("m2", "二")]));
+
+    await store.setGroup("c1", { subject: "politics", topic: "马原" }, 99);
+
+    expect((await store.list()).map((item) => [item.id, item.updatedAt, item.subject])).toEqual([
+      ["c2", 2, undefined],
+      ["c1", 1, "politics"],
+    ]);
+  });
+
+  it("重复 save 保留已经分好的组（后面的保存不能把分类抹掉）", async () => {
+    const store = freshStore();
+    await store.save(conversation("c1", 1, [message("m1", "什么是极限？")]));
+    await store.setGroup("c1", { subject: "math2", topic: "极限" });
+
+    await store.save(
+      conversation("c1", 50, [message("m1", "什么是极限？"), message("m2", "追问")]),
+    );
+
+    const [item] = await store.list();
+    expect(item.subject).toBe("math2");
+    expect(item.topic).toBe("极限");
+    expect(item.classifiedAt).toBeTypeOf("number");
+  });
+
+  it("setGroup(null)：只记下\"试过了\"，学科和考点都清掉", async () => {
+    const store = freshStore();
+    await store.save(conversation("c1", 1, [message("m1", "随便聊聊")]));
+    await store.setGroup("c1", { subject: "english2", topic: "阅读" });
+    await store.setGroup("c1", null, 777);
+
+    const [item] = await store.list();
+    expect(item).toEqual({
+      id: "c1",
+      title: "随便聊聊",
+      updatedAt: 1,
+      classifiedAt: 777,
+    });
+    expect(await store.get("c1")).toMatchObject({ classifiedAt: 777 });
+  });
+
+  it("旧记录没有分组字段：读出来是 undefined，不会自己编一个", async () => {
+    const store = freshStore();
+    await store.save(conversation("c1", 1, [message("m1", "旧会话")]));
+
+    const [item] = await store.list();
+    expect(item.subject).toBeUndefined();
+    expect(item.topic).toBeUndefined();
+    expect(item.classifiedAt).toBeUndefined();
+    expect((await store.get("c1"))?.subject).toBeUndefined();
+    expect(await store.get("missing")).toBeUndefined();
+  });
+
+  it("setGroup 不影响别的会话，也不影响改名", async () => {
+    const store = freshStore();
+    await store.save(conversation("c1", 1, [message("m1", "一")]));
+    await store.save(conversation("c2", 2, [message("m2", "二")]));
+    await store.setGroup("c1", { subject: "cs408", topic: "线性表" });
+    await store.setGroup("missing", { subject: "cs408", topic: "树" });
+    await store.rename("c1", "链表专题");
+
+    const items = await store.list();
+    expect(items.map((item) => [item.id, item.title, item.subject])).toEqual([
+      ["c2", "二", undefined],
+      ["c1", "链表专题", "cs408"],
+    ]);
+  });
+});

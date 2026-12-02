@@ -45,6 +45,7 @@ import { boardReference } from "./lib/boardReference";
 import { type BoardSaver, createBoardSaver } from "./lib/boardSave";
 import { type BoardStore, openBoardStore } from "./lib/boardStore";
 import { clientContext } from "./lib/chat";
+import { classifyConversation } from "./lib/classify";
 import type { BoardSnapshot } from "./lib/clientTools";
 import { fileId } from "./lib/fileId";
 import { type ChildAnchor, type ConversationSummary, newConversationId } from "./lib/history";
@@ -180,7 +181,8 @@ function Workspace({
     survey.status,
     preferences.surveyDismissed,
   );
-  const history = useHistory();
+  // 会话自动按学科 / 考点分组：后台问一次 `/classify`，失败静默（旧后端就是全在「未分类」）。
+  const history = useHistory({ classify: classifyConversation });
   const { children: loadChildren, byFile: loadByFile, saveChild, has: hasConversation } = history;
   /** 当前主会话上挂着的子引用会话（BTW），显示成回答末尾的小气泡。 */
   const { items: childSessions, refresh: refreshChildren } = useChildSessions(

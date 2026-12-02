@@ -1,0 +1,55 @@
+/* 左右划切页：跟手位移、离场和新页进入。只动 transform 和 opacity。
+   离场时长要和 hooks/useSwipe.ts 的 SETTLE_MS（120ms，等于 --dur-press）一致。 */
+
+[data-swiping] {
+  opacity: var(--swipe-o, 1);
+  transform: translate3d(var(--swipe-x, 0), 0, 0);
+  will-change: transform, opacity;
+}
+
+[data-swipe-settle] {
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    opacity var(--dur-press) var(--ease-out);
+}
+
+/* 新页从划来的方向进入：下一页从右边来，上一页从左边来。backwards 只管开始前的状态，
+   结束后把 transform 还给跟手位移，两者不会打架。 */
+.page-turn-next {
+  animation: page-in-next var(--dur-fast) var(--ease-out) backwards;
+}
+
+.page-turn-prev {
+  animation: page-in-prev var(--dur-fast) var(--ease-out) backwards;
+}
+
+@keyframes page-in-next {
+  from {
+    opacity: 0;
+    transform: translate3d(24px, 0, 0);
+  }
+}
+
+@keyframes page-in-prev {
+  from {
+    opacity: 0;
+    transform: translate3d(-24px, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-turn-next,
+  .page-turn-prev {
+    animation: page-fade var(--dur-fast) linear backwards;
+  }
+
+  [data-swipe-settle] {
+    transition: opacity var(--dur-press) linear;
+  }
+}
+
+@keyframes page-fade {
+  from {
+    opacity: 0;
+  }
+}

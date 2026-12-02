@@ -1,5 +1,5 @@
 import { EditOutlined, PlusOutlined } from "@ant-design/icons";
-import { Alert, Button, Empty, Popconfirm, Segmented, Select, Spin, Tag } from "antd";
+import { Alert, Button, Empty, Popconfirm, Segmented, Select, Tag } from "antd";
 import { useCallback, useEffect, useState } from "react";
 
 import { type BankPaper, SUBJECTS, type Subject, fetchPapers } from "../lib/bank";
@@ -12,6 +12,7 @@ import {
   fetchExams,
   paperOptions,
 } from "../lib/bankExam";
+import { Skeleton, SkeletonGroup } from "./Loading";
 import { ExamSession } from "./exam/ExamSession";
 
 const STATUS_COLOR: Record<string, string> = {
@@ -145,7 +146,11 @@ export function BankExamPanel() {
         <h4 className="learning-subhead">历史</h4>
         {examsFailed && <Alert type="warning" showIcon title="考试记录读不出来，稍后再试。" />}
         {exams === undefined ? (
-          <Spin className="learning-loading" />
+          <SkeletonGroup label="正在读取考试记录">
+            {[0, 1, 2].map((index) => (
+              <Skeleton key={index} height={52} shape="block" />
+            ))}
+          </SkeletonGroup>
         ) : exams.length === 0 ? (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有模拟考试记录" />
         ) : (

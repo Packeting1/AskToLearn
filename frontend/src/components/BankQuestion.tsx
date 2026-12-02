@@ -2,6 +2,8 @@ import { LeftOutlined, RightOutlined } from "@ant-design/icons";
 import { Alert, Button, Input } from "antd";
 import { useEffect, useRef, useState } from "react";
 
+import { useSwipe } from "../hooks/useSwipe";
+
 import {
   type Attempt,
   type BankQuestion,
@@ -41,6 +43,10 @@ interface QuestionPageProps {
   onNext?: () => void;
   /** 页签没在前台时不要抢方向键：切到别的页签后两个页签的题都还挂载着。 */
   active?: boolean;
+  /** 新页从哪边进来：下一题从右、上一题从左；第一次出现不给动效。 */
+  enter?: "next" | "prev";
+  /** 正在换下一页（取题还没回来）：旧页淡一点，别让人以为没反应。 */
+  turning?: boolean;
 }
 
 /** 一页真题：一份材料加它的小题（完形、阅读、Part B），或单独一道题。 */
@@ -56,7 +62,15 @@ export function QuestionPage({
   onPrev,
   onNext,
   active = true,
+  enter,
+  turning = false,
 }: QuestionPageProps) {
+  const root = useRef<HTMLElement>(null);
+  useSwipe(root, {
+    enabled: active,
+    onSwipe: (direction) => (direction === "left" ? onNext?.() : onPrev?.()),
+    canSwipe: (direction) => (direction === "left" ? onNext !== undefined : onPrev !== undefined),
+  });
   const [picked, setPicked] = useState<Record<string, number[]>>({});
   const [texts, setTexts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<Record<string, boolean>>({});
@@ -170,7 +184,12 @@ export function QuestionPage({
     : `${page.questions[0].year} ${page.section.title}（第 ${page.questions[0].number}–${page.questions[page.questions.length - 1].number} 题）`;
 
   return (
-    <section className="bank-question" aria-label="真题">
+    <section
+      ref={root}
+      className={`bank-question${enter ? ` page-turn-${enter}` : ""}${turning ? " is-busy" : ""}`}
+      aria-label="真题"
+      aria-busy={turning || undefined}
+    >
       <header className="bank-question-head">
         <h3>{heading}</h3>
         <div className="bank-head-tags">

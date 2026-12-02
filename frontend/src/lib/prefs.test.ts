@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   DEFAULT_PREFERENCES,
+  effectiveBankMode,
   effectiveBoardMode,
   loadPreferences,
   savePreferences,
@@ -48,6 +49,7 @@ describe("preferences", () => {
       attachBoard: true,
       watchBoard: true,
       boardMode: "full",
+      bankMode: "full",
       glanceQuietSeconds: 30,
       glanceMinGapSeconds: 120,
       surveyDismissed: true,
@@ -103,6 +105,18 @@ describe("preferences", () => {
     expect(loadPreferences(memoryStorage('{"boardMode":"wide"}')).boardMode).toBe("side");
     expect(
       savePreferences(memoryStorage(), { ...DEFAULT_PREFERENCES, boardMode: "x" as never }).boardMode,
+    ).toBe("side");
+  });
+
+  it("真题窗口默认侧边，窄窗口按全屏摆但不改偏好，只认认识的值", () => {
+    expect(DEFAULT_PREFERENCES.bankMode).toBe("side");
+    expect(effectiveBankMode("side", false)).toBe("full");
+    expect(effectiveBankMode("side", true)).toBe("side");
+    expect(effectiveBankMode("full", true)).toBe("full");
+    expect(loadPreferences(memoryStorage('{"bankMode":"full"}')).bankMode).toBe("full");
+    expect(loadPreferences(memoryStorage('{"bankMode":"huge"}')).bankMode).toBe("side");
+    expect(
+      savePreferences(memoryStorage(), { ...DEFAULT_PREFERENCES, bankMode: "x" as never }).bankMode,
     ).toBe("side");
   });
 

@@ -1,7 +1,8 @@
-import { Alert, Button, Spin } from "antd";
+import { Alert, Button } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { type ExamDetail, fetchExam } from "../../lib/bankExam";
+import { LoadingBlock } from "../Loading";
 import { ExamResult } from "./ExamResult";
 import { ExamRoom } from "./ExamRoom";
 
@@ -55,7 +56,7 @@ export function ExamSession({ examId, onClose, onAsk }: ExamSessionProps) {
   if (!ready || !detail) {
     return (
       <section className="exam-overlay exam-session" role="dialog" aria-modal="true" aria-label="模拟考试">
-        <Spin className="learning-loading" />
+        <LoadingBlock label="正在打开考试" />
       </section>
     );
   }

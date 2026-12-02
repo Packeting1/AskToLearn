@@ -30,7 +30,7 @@ function AnnotatedAnswer({ path, comments }: { path: string; comments: GradeComm
   if (url === undefined) return <p className="grade-note">答案图片加载中…</p>;
   if (url === null) return <p className="grade-note">答案图片没能加载。</p>;
   return (
-    <figure className="grade-answer-image">
+    <figure className="grade-answer-image" data-no-swipe>
       <img src={url} alt="我的答案" />
       {boxes.map((box, index) => (
         <button

@@ -2,6 +2,15 @@ import type { FetchLike } from "./backend";
 import { type BankQuestion, type Subject, fetchQuestions } from "./bank";
 import { cachedRead } from "./bankCache";
 import { getJson } from "./http";
+import {
+  type RangeSelection,
+  type YearRange,
+  inRange,
+  isWholeRange,
+  rangeKey,
+  rangeQuery,
+  resolveRange,
+} from "./statsRange";
 
 export interface StatGroup {
   key: string;
@@ -31,10 +40,11 @@ export function fetchStats(
   by: "year" | "kind" | "tag" | "answer",
   signal?: AbortSignal,
   request?: FetchLike,
+  range: YearRange = {},
 ): Promise<BankStats> {
-  const path = `/bank/stats?subject=${subject}&by=${by}`;
+  const path = `/bank/stats?subject=${subject}&by=${by}${rangeQuery(range)}`;
   if (request) return getJson<BankStats>(path, signal, request);
-  return cachedRead(`stats:${subject}:${by}`, () => getJson<BankStats>(path), signal);
+  return cachedRead(`stats:${subject}:${by}:${rangeKey(range)}`, () => getJson<BankStats>(path), signal);
 }
 
 /** 考点受控词表里的一项：考点名和它的题数。 */
@@ -100,8 +110,14 @@ export interface Sample {
   to?: number;
 }
 
-export function sampleOf(stats: BankStats, subject: Subject): Sample {
-  const years = stats.coverage.find((item) => item.subject === subject)?.years ?? [];
+/** 这一科有卷的全部年份（不受 since / until 影响）。 */
+export function coverageYears(stats: BankStats, subject: Subject): number[] {
+  return stats.coverage.find((item) => item.subject === subject)?.years ?? [];
+}
+
+/** `covered` 是这次统计实际覆盖的年份（限定范围时比 coverage 少）；不传就用 coverage。 */
+export function sampleOf(stats: BankStats, subject: Subject, covered?: number[]): Sample {
+  const years = covered && covered.length > 0 ? covered : coverageYears(stats, subject);
   return {
     papers: stats.sample?.papers ?? years.length,
     questions: stats.sample?.questions ?? stats.total.questions,
@@ -130,37 +146,77 @@ export const HEAT_ROWS = 20;
 
 /**
  * 考点 × 年份：对高频考点各取一页题目按年份计数，接口没有按考点分年的统计。
- * 一次要发二十来个请求，所以整份结果按科目缓存（`heat:<科目>`）。
+ * 一次要发二十来个请求，所以每个考点的分年计数单独缓存（`heat:<科目>:<考点>`），
+ * 换年份范围只在列上裁剪，已经算过的考点不会再发请求。
+ * `topics` 是限定范围后的考点统计：行的取舍和排序跟着范围走。
  */
 export function fetchHeatmap(
   subject: Subject,
   topics: StatGroup[],
   signal?: AbortSignal,
   request?: FetchLike,
-): Promise<HeatRow[]> {
-  const load = (inner?: AbortSignal) => heatmap(subject, topics, inner, request);
-  if (request) return load(signal);
-  return cachedRead(`heat:${subject}`, () => load(), signal);
-}
-
-async function heatmap(
-  subject: Subject,
-  topics: StatGroup[],
-  signal?: AbortSignal,
-  request?: FetchLike,
+  range: YearRange = {},
 ): Promise<HeatRow[]> {
   const candidates = topics.filter((group) => group.questions <= HEAT_PAGE).slice(0, HEAT_ROWS);
-  const rows = await Promise.all(
+  const byYear = (topic: string) => {
+    const load = async (inner?: AbortSignal) => {
+      const { questions } = await fetchQuestions({ subject, topic, limit: HEAT_PAGE }, inner, request);
+      return countByYear(questions);
+    };
+    return request ? load(signal) : cachedRead(`heat:${subject}:${topic}`, () => load(), signal);
+  };
+  return Promise.all(
     candidates.map(async (group) => {
-      const { questions } = await fetchQuestions({ subject, topic: group.key, limit: HEAT_PAGE }, signal, request);
-      return { topic: group.key, total: questions.length, byYear: countByYear(questions) };
+      const counts = clip(await byYear(group.key), range);
+      return { topic: group.key, total: sum(counts), byYear: counts };
     }),
-  );
-  return rows.filter((row) => row.total > 0);
+  ).then((rows) => rows.filter((row) => row.total > 0));
 }
+
+function clip(counts: Record<number, number>, range: YearRange): Record<number, number> {
+  return Object.fromEntries(Object.entries(counts).filter(([year]) => inRange(Number(year), range)));
+}
+
+const sum = (counts: Record<number, number>) => Object.values(counts).reduce((total, count) => total + count, 0);
 
 function countByYear(questions: BankQuestion[]): Record<number, number> {
   const counts: Record<number, number> = {};
   for (const question of questions) counts[question.year] = (counts[question.year] ?? 0) + 1;
   return counts;
+}
+
+export interface StatsBundle {
+  year: BankStats;
+  kind: BankStats;
+  tag: BankStats;
+  answer: BankStats;
+  heat: HeatRow[];
+  /** 这一科有卷的全部年份，选年份的面板据此列出选项。 */
+  years: number[];
+  /** 这次统计实际落到的范围（选「全部」或范围覆盖全部年份时是空）。 */
+  range: YearRange;
+}
+
+/**
+ * 规律页要的全部数据。「全部年份」四个请求并行；限定了范围就先要一份不限范围的年份统计
+ * （为了知道这一科有哪些年、也是缓存里现成的），再按范围取其余几份。
+ */
+export async function loadStatsBundle(
+  subject: Subject,
+  selection: RangeSelection,
+  signal?: AbortSignal,
+): Promise<StatsBundle> {
+  const unbounded = selection.mode === "all";
+  const base = await fetchStats(subject, "year", signal);
+  const years = coverageYears(base, subject);
+  const range = resolveRange(selection, years);
+  const bounded = unbounded || isWholeRange(range);
+  const [year, kind, tag, answer] = await Promise.all([
+    bounded ? base : fetchStats(subject, "year", signal, undefined, range),
+    fetchStats(subject, "kind", signal, undefined, range),
+    fetchStats(subject, "tag", signal, undefined, range),
+    fetchStats(subject, "answer", signal, undefined, range),
+  ]);
+  const heat = await fetchHeatmap(subject, tag.groups, signal, undefined, range);
+  return { year, kind, tag, answer, heat, years, range };
 }

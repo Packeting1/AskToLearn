@@ -365,50 +365,6 @@
   color: var(--muted);
 }
 
-/* 题号条贴在抽屉底部：长题干滚下去以后仍然能直接跳题。 */
-.bank-numberbar {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: var(--space-2) 0;
-  margin-top: var(--space-3);
-  background: var(--panel);
-  border-top: 0.5px solid var(--border);
-}
-
-.bank-number {
-  min-width: var(--row-min);
-  height: var(--row-min);
-  color: inherit;
-  cursor: pointer;
-  background: var(--panel);
-  border: 1px solid var(--separator-hairline);
-  border-radius: var(--radius-sm);
-  font-variant-numeric: tabular-nums;
-  transition:
-    transform var(--dur-press) var(--ease-out),
-    background-color var(--dur-press) var(--ease-out);
-}
-
-.bank-number:active {
-  transform: scale(0.94);
-  background: var(--quote);
-}
-
-.bank-number.is-current {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-
-.bank-number.is-done::after {
-  margin-left: 2px;
-  color: var(--ant-color-success);
-  content: "✓";
-}
-
 .bank-paper-group h4 {
   margin: 8px 0;
 }
@@ -447,11 +403,21 @@
   border-radius: 6px;
 }
 
+/* 填充始终是整条宽，靠 translateX 缩进到比例；只动 transform，右端圆角不会被压扁。 */
 .bank-bar-fill {
   display: block;
+  width: 100%;
   height: 100%;
   background: var(--ant-color-primary);
   border-radius: 6px;
+  transition: transform var(--dur-panel) var(--ease-out);
+  animation: bank-bar-in var(--dur-panel) var(--ease-out) backwards;
+}
+
+@keyframes bank-bar-in {
+  from {
+    transform: translateX(-100%);
+  }
 }
 
 .bank-bar-value {
@@ -523,11 +489,4 @@
   flex-direction: column;
   gap: 8px;
   align-items: flex-start;
-}
-
-@media (pointer: coarse) {
-  .bank-number {
-    min-width: 44px;
-    height: 44px;
-  }
 }

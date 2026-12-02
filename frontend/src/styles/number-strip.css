@@ -1,0 +1,117 @@
+/* 题号：横向滑动的一行 + 底部面板里的完整网格。真题试卷页和考场共用。 */
+
+.number-chip {
+  flex: none;
+  min-width: var(--row-min);
+  height: var(--row-min);
+  padding: 0 var(--space-2);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+  cursor: pointer;
+  background: var(--panel);
+  border: 1px solid var(--separator-hairline);
+  border-radius: var(--radius-sm);
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    background-color var(--dur-press) var(--ease-out),
+    border-color var(--dur-press) var(--ease-out);
+}
+
+.number-chip:active {
+  background: var(--quote);
+  transform: scale(0.94);
+}
+
+.number-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.number-chip.is-current {
+  color: var(--accent);
+  border-color: var(--accent);
+  border-width: 2px;
+}
+
+.number-chip.is-done::after {
+  margin-left: 2px;
+  color: var(--ant-color-success);
+  content: "✓";
+}
+
+.number-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--row-min), 1fr));
+  gap: var(--space-2);
+}
+
+.number-grid .number-chip {
+  width: 100%;
+}
+
+.number-strip {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2) calc(var(--space-4) + var(--safe-right)) calc(var(--space-2) + var(--safe-bottom))
+    calc(var(--space-4) + var(--safe-left));
+  background: var(--panel);
+  border-top: 0.5px solid var(--border);
+}
+
+.number-strip-row {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  /* 两头渐隐：告诉人还能往两边滑。 */
+  mask-image: linear-gradient(90deg, transparent, #000 12px, #000 calc(100% - 12px), transparent);
+}
+
+.number-strip-row::-webkit-scrollbar {
+  display: none;
+}
+
+.number-all {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 56px;
+  min-height: var(--row-min);
+  padding: 0 var(--space-2);
+  font: inherit;
+  font-size: var(--text-footnote);
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--accent);
+  cursor: pointer;
+  background: var(--fill);
+  border: 0;
+  border-radius: var(--radius-sm);
+  transition: transform var(--dur-press) var(--ease-out);
+}
+
+.number-all:active {
+  transform: scale(0.96);
+}
+
+.number-all-progress {
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .number-chip:active,
+  .number-all:active {
+    transform: none;
+  }
+}

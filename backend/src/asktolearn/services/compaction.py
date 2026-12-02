@@ -15,7 +15,7 @@ import hashlib
 import logging
 from collections.abc import Sequence
 
-from pydantic_ai import Agent, ModelSettings
+from pydantic_ai import ModelSettings
 from pydantic_ai.models import Model
 from pydantic_ai.ui.vercel_ai.request_types import (
     DynamicToolUIPart,
@@ -28,6 +28,7 @@ from pydantic_ai.ui.vercel_ai.request_types import (
 
 from asktolearn.config import Settings
 from asktolearn.services.exercises import summary_line
+from asktolearn.services.llm import run_once
 from asktolearn.services.summaries import StoredSummary, SummaryStore
 
 logger = logging.getLogger(__name__)
@@ -275,10 +276,15 @@ async def _summarize(
         prompt = ROLLING_PROMPT.format(
             summary=saved.text, transcript=_transcript(prefix[saved.covered :])
         )
-    agent: Agent[None, str] = Agent(model, instructions=SUMMARY_INSTRUCTIONS)
-    async with asyncio.timeout(max_wait):
-        result = await agent.run(prompt, model_settings=model_settings)
-    summary = result.output.strip()
+    summary = (
+        await run_once(
+            model,
+            instructions=SUMMARY_INSTRUCTIONS,
+            prompt=prompt,
+            model_settings=model_settings,
+            max_wait=max_wait,
+        )
+    ).strip()
     if summary and store is not None and chat_id is not None:
         await asyncio.to_thread(
             store.put, chat_id, StoredSummary(len(prefix), fingerprint, summary)

@@ -12,7 +12,6 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 
 from asktolearn.api.auth import require_access_token
-from asktolearn.api.chat import quick_model_settings, session_id_for
 from asktolearn.api.deps import get_services
 from asktolearn.runtime import Services
 from asktolearn.services.analysis import (
@@ -22,6 +21,7 @@ from asktolearn.services.analysis import (
     build_analysis_input,
     write_analysis,
 )
+from asktolearn.services.llm import quick_model_settings, session_id_for
 
 logger = logging.getLogger(__name__)
 

@@ -10,12 +10,12 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from asktolearn.api.auth import require_access_token
-from asktolearn.api.chat import quick_model_settings, session_id_for
 from asktolearn.api.deps import get_services
 from asktolearn.config import OFFLINE_MODEL
 from asktolearn.runtime import Services
 from asktolearn.services import survey_catalog
 from asktolearn.services.learning import LearningStore
+from asktolearn.services.llm import quick_model_settings, session_id_for
 from asktolearn.services.survey import (
     BASICS_SECTION_ID,
     Question,

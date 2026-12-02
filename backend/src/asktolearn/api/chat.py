@@ -1,13 +1,11 @@
 """聊天接口：用 Vercel AI Data Stream 协议把回答流式推给前端的 `useChat`。"""
 
 import asyncio
-import uuid
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import ValidationError
-from pydantic_ai import ModelSettings
 from pydantic_ai.agent import AbstractAgent
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 from pydantic_ai.ui.vercel_ai.request_types import FileUIPart, RequestData, UIMessage
@@ -21,11 +19,13 @@ from asktolearn.runtime import Services
 from asktolearn.services.compaction import compact_if_needed
 from asktolearn.services.exercises import present_history, record_answers
 
+# 一次性调用的模型设置和对话 id 派生都在 `services/llm.py`；这个名字留在这里是因为
+# 文档和测试从这个模块取它。
+from asktolearn.services.llm import SUMMARY_THINKING as SUMMARY_THINKING
+from asktolearn.services.llm import quick_model_settings, session_id_for
+
 # 必须和前端安装的 `ai` 包主版本一致。
 AI_SDK_VERSION = 7
-
-# deepseek 方言能设的最低档；它没有"关闭"（见 AGENTS.md），所以不用 off。
-SUMMARY_THINKING: ThinkingLevel = "low"
 
 router = APIRouter(dependencies=[Depends(require_access_token)])
 
@@ -95,18 +95,6 @@ def _thinking(run_input: RequestData, settings: Settings) -> ThinkingLevel | Non
     if settings.llm_provider != "deepseek":
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "当前配置的模型不能调整思考强度")
     return value
-
-
-def quick_model_settings(settings: Settings, session_id: str) -> ModelSettings | None:
-    """摘要、旁观这类要抢在响应头之前或定时发出的调用：思考用最低档，其他方言不带这个字段。"""
-    return build_model_settings(
-        settings, session_id, SUMMARY_THINKING if settings.llm_provider == "deepseek" else None
-    )
-
-
-def session_id_for(chat_id: str) -> str:
-    # 同一个对话得到同一个值；对话 id 由客户端提供，不原样转给第三方网关。
-    return str(uuid.uuid5(uuid.NAMESPACE_URL, chat_id))
 
 
 @router.post("/chat")

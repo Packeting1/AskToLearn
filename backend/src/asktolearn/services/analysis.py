@@ -7,18 +7,18 @@
 和画板旁观一样，这是锦上添花的调用：失败就报错给前端，不影响提问和学习存储。
 """
 
-import asyncio
 import contextlib
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from pydantic_ai import Agent, ModelSettings
+from pydantic_ai import ModelSettings
 from pydantic_ai.models import Model
 
 from asktolearn.services.database import Database
 from asktolearn.services.learning import INSIGHT_DAYS, LearningStore, local_offset_minutes
+from asktolearn.services.llm import run_once
 from asktolearn.services.memory import MemoryStore
 from asktolearn.services.survey import SurveyStore, build_survey_instructions
 
@@ -165,15 +165,20 @@ async def write_analysis(
     model: Model | str | None, prompt: str, model_settings: ModelSettings | None = None
 ) -> str:
     """让模型写一份分析；模型报错、超时、空回复都抛 `AnalysisFailed`。"""
-    agent: Agent[None, str] = Agent(model, instructions=ANALYSIS_INSTRUCTIONS)
     try:
-        async with asyncio.timeout(ANALYSIS_TIMEOUT):
-            result = await agent.run(prompt, model_settings=model_settings)
+        text = (
+            await run_once(
+                model,
+                instructions=ANALYSIS_INSTRUCTIONS,
+                prompt=prompt,
+                model_settings=model_settings,
+                max_wait=ANALYSIS_TIMEOUT,
+            )
+        ).strip()
     except Exception as error:  # 超时也是它：asyncio.timeout 抛 TimeoutError
         # 原始异常只记日志：它会带上游地址或响应体，不该原样展示给学生。
         logger.warning("写学习分析失败", exc_info=error)
         raise AnalysisFailed("模型没能写出分析，请稍后再试") from error
-    text = result.output.strip()
     if not text:
         raise AnalysisFailed("模型没有给出分析内容")
     return text

@@ -14,14 +14,15 @@ import math
 import re
 import time
 from collections.abc import Callable, Sequence
-from typing import Literal, Self, TypeVar
+from typing import Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
-from pydantic_ai import Agent, BinaryContent, ModelSettings
+from pydantic_ai import BinaryContent, ModelSettings
 from pydantic_ai.models import Model
 
 from asktolearn.bank.models import Question, SectionRow, as_str
 from asktolearn.services import fsrs
+from asktolearn.services.llm import run_once
 
 logger = logging.getLogger(__name__)
 
@@ -294,21 +295,6 @@ def _normalize(raw: _RawGrade, rubric: Rubric) -> Graded:
     )
 
 
-_Output = TypeVar("_Output", bound=BaseModel)
-
-
-async def _ask(
-    model: Model | str | None,
-    output_type: type[_Output],
-    instructions: str,
-    prompt: list[str | BinaryContent],
-    model_settings: ModelSettings | None,
-) -> _Output:
-    agent: Agent[None, _Output] = Agent(model, output_type=output_type, instructions=instructions)
-    result = await agent.run(prompt, model_settings=model_settings)
-    return result.output
-
-
 async def generate_rubric(
     *,
     model: Model | str | None,
@@ -324,8 +310,12 @@ async def generate_rubric(
         async with asyncio.timeout(RUBRIC_TIMEOUT):
             for attempt in (1, 2):
                 try:
-                    generated = await _ask(
-                        model, _GeneratedRubric, RUBRIC_INSTRUCTIONS, [prompt], model_settings
+                    generated = await run_once(
+                        model,
+                        output_type=_GeneratedRubric,
+                        instructions=RUBRIC_INSTRUCTIONS,
+                        prompt=[prompt],
+                        model_settings=model_settings,
                     )
                     return _scaled(question, generated)
                 except Exception as error:  # 模型报错、输出校验不过：再试一次
@@ -377,7 +367,13 @@ async def grade(
         prompt.append(image)
     for attempt in (1, 2):
         try:
-            raw = await _ask(model, _RawGrade, GRADING_INSTRUCTIONS, prompt, model_settings)
+            raw = await run_once(
+                model,
+                output_type=_RawGrade,
+                instructions=GRADING_INSTRUCTIONS,
+                prompt=prompt,
+                model_settings=model_settings,
+            )
             return _normalize(raw, rubric)
         except asyncio.CancelledError:
             raise

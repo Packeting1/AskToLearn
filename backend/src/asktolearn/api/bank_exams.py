@@ -28,7 +28,6 @@ from asktolearn.api.bank_common import (
     question_out,
     rubric_for,
 )
-from asktolearn.api.chat import quick_model_settings, session_id_for
 from asktolearn.api.deps import get_services
 from asktolearn.bank import exams as assembly
 from asktolearn.bank import grading, observations
@@ -59,6 +58,7 @@ from asktolearn.services.learning import (
     LearningStore,
     TextMistake,
 )
+from asktolearn.services.llm import quick_model_settings, session_id_for
 
 logger = logging.getLogger(__name__)
 

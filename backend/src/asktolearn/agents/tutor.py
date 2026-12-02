@@ -127,7 +127,8 @@ def build_tutor_agent(
     """`memory` 为 None（记忆没开启）时不注入记忆，也不注册 remember、forget 和 set_profile。
 
     `learning` 给了才有画像和掌握度的提示，以及 set_profile 和 ask_student 的 profile_key；
-    `plan` 给了才有学习计划的提示和 set_plan；`survey` 给了才有学生自评的提示；
+    `plan` 给了才有学习计划的提示和 set_plan / get_plan / update_plan_item；
+    `survey` 给了才有学生自评的提示；
     `bank` 给了才有真题工具和真题提示，库还没导入时工具自己说一句；
     `embedder` 给了才有按语义找题的 semantic_search。
     """

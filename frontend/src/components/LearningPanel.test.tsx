@@ -5,8 +5,10 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Concept, LearningTab, LearningView } from "../lib/learning";
+import { PLAN_PROMPT } from "../lib/learning";
 import type { Mistake, MistakeList } from "../lib/mistakes";
 import type { PlanView } from "../lib/plan";
+import { REPLAN_PROMPT } from "../lib/plan";
 import { LearningPanel } from "./LearningPanel";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -167,9 +169,58 @@ beforeEach(() => {
     today: "2026-12-03",
     exam_days_left: 40,
     items: [
-      { id: 1, day: "2026-12-02", text: "背单词", done: false, created_at: "" },
-      { id: 2, day: "2026-12-03", text: "做真题", done: false, created_at: "" },
-      { id: 3, day: "2026-12-05", text: "复习线代", done: false, created_at: "" },
+      {
+        id: 1,
+        day: "2026-12-02",
+        text: "背单词",
+        done: false,
+        created_at: "",
+        scope: "day",
+        month: null,
+        progress: 0,
+        evaluation: "",
+        suggestion: "",
+        updated_at: "",
+      },
+      {
+        id: 2,
+        day: "2026-12-03",
+        text: "做真题",
+        done: false,
+        created_at: "",
+        scope: "day",
+        month: null,
+        progress: 0,
+        evaluation: "正确率还行",
+        suggestion: "明天补线代",
+        updated_at: "",
+      },
+      {
+        id: 3,
+        day: "2026-12-05",
+        text: "复习线代",
+        done: false,
+        created_at: "",
+        scope: "day",
+        month: null,
+        progress: 0,
+        evaluation: "",
+        suggestion: "",
+        updated_at: "",
+      },
+      {
+        id: 4,
+        day: "2026-12-01",
+        text: "本月过完高数第一轮",
+        done: false,
+        created_at: "",
+        scope: "month",
+        month: "2026-12",
+        progress: 40,
+        evaluation: "",
+        suggestion: "",
+        updated_at: "",
+      },
     ],
   };
   stubBackend();
@@ -339,7 +390,7 @@ describe("LearningPanel", () => {
     expect(calls).toContainEqual({ method: "DELETE", url: "/learning/mistakes/m1", body: undefined });
   });
 
-  it("计划按今天 / 已逾期 / 接下来分组，显示倒计时", async () => {
+  it("计划按本月 / 今天（含逾期）/ 接下来分组，显示倒计时", async () => {
     await mount();
     await openTab("计划");
 
@@ -349,13 +400,16 @@ describe("LearningPanel", () => {
       [...g.querySelectorAll(".inline-edit")].map((e) => e.textContent),
     ]);
     expect(groups).toEqual([
-      ["已逾期", ["背单词"]],
-      ["今天", ["做真题"]],
+      ["本月", ["本月过完高数第一轮"]],
+      ["今天", ["背单词", "做真题"]],
       ["接下来", ["复习线代"]],
     ]);
+    // 逾期的那一项有明确标记
+    expect(textOfBody()).toContain("逾期");
+    expect(textOfBody()).toContain("本月目标 1 条");
   });
 
-  it("勾选走 PATCH，新增和删除走 POST / DELETE", async () => {
+  it("勾选、进度、新增和删除都走接口", async () => {
     await mount();
     await openTab("计划");
 
@@ -363,10 +417,18 @@ describe("LearningPanel", () => {
     await flush();
     expect(calls).toContainEqual({ method: "PATCH", url: "/plan/2", body: { done: true } });
 
+    act(() => byLabel("提高进度：做真题")?.click());
+    await flush();
+    expect(calls).toContainEqual({ method: "PATCH", url: "/plan/2", body: { progress: 25 } });
+
     typeInto(byLabel("新计划") as HTMLInputElement, "整理错题");
     act(() => buttonByText("添加")?.click());
     await flush();
-    expect(calls).toContainEqual({ method: "POST", url: "/plan", body: { day: "2026-12-03", text: "整理错题" } });
+    expect(calls).toContainEqual({
+      method: "POST",
+      url: "/plan",
+      body: { day: "2026-12-03", text: "整理错题", scope: "day" },
+    });
 
     act(() => byLabel("删除计划：复习线代")?.click());
     await flush();
@@ -380,14 +442,14 @@ describe("LearningPanel", () => {
     await mount({ onAsk });
     await openTab("计划");
     act(() => buttonByText("让 AI 重排")?.click());
-    expect(onAsk).toHaveBeenLastCalledWith("我有几项计划没完成，帮我顺延重排。");
+    expect(onAsk).toHaveBeenLastCalledWith(REPLAN_PROMPT);
     document.body.replaceChildren();
 
     plan = { ...plan, items: [] };
     await mount({ onAsk });
     await openTab("计划");
     act(() => buttonByText("让 AI 帮我制定计划")?.click());
-    expect(onAsk).toHaveBeenLastCalledWith("帮我制定接下来两周的学习计划。");
+    expect(onAsk).toHaveBeenLastCalledWith(PLAN_PROMPT);
   });
 
   it("读不到数据时提示，不白屏", async () => {

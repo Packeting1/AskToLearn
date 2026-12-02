@@ -1819,6 +1819,33 @@ body {
   padding-bottom: calc(16px + var(--safe-bottom));
 }
 
+/* 页签内容：淡入加一点点上移，不整页滑；display 从 none 变回来时动画自己重放。 */
+.learning-drawer .ant-tabs-tabpane-active {
+  animation: tab-pane-in var(--dur-base) var(--ease-out);
+}
+
+@keyframes tab-pane-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.learning-drawer .ant-tabs > .ant-tabs-nav .ant-tabs-tab:active {
+  background: var(--fill);
+}
+
+/* 页签条贴在抽屉顶部，内容滚上去时有一条细线分隔。 */
+.learning-drawer .ant-drawer-header[data-scrolled="true"] {
+  box-shadow: 0 0.5px 0 var(--border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .learning-drawer .ant-tabs-tabpane-active {
+    animation: sheet-fade-in var(--dur-fast) linear;
+  }
+}
+
 .learning-loading {
   display: block;
   margin-top: 40px;
@@ -2136,12 +2163,39 @@ h4.learning-subhead {
   border-radius: var(--radius-pill);
 }
 
+/* 进度用 scaleX 而不是动画 width：只走合成层，连点 −/+ 也不掉帧。 */
 .plan-progress-bar > span {
   display: block;
+  width: 100%;
   height: 100%;
   background: var(--accent);
   border-radius: inherit;
-  transition: width var(--dur-fast) var(--ease-out);
+  transform-origin: left center;
+  transition:
+    transform var(--dur-base) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.plan-step.ant-btn:active:not(:disabled) {
+  background: var(--fill);
+  transform: scale(0.92);
+}
+
+.plan-step.ant-btn {
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    background-color var(--dur-press) var(--ease-out);
+}
+
+.plan-notes-body {
+  animation: plan-notes-in var(--dur-base) var(--ease-out);
+}
+
+@keyframes plan-notes-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
 }
 
 .plan-progress-bar[data-full="true"] > span {
@@ -2222,8 +2276,17 @@ h4.learning-subhead {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .plan-progress-bar > span {
+  .plan-progress-bar > span,
+  .plan-step.ant-btn {
     transition: none;
+  }
+
+  .plan-step.ant-btn:active:not(:disabled) {
+    transform: none;
+  }
+
+  .plan-notes-body {
+    animation: none;
   }
 }
 

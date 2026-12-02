@@ -29,6 +29,8 @@ interface SurveyFlowProps {
 
 type Step = "basics" | "subjects" | "done";
 
+const STEP_ORDER: Step[] = ["basics", "subjects", "done"];
+
 const LEADS: Record<Step, string> = {
   basics: "先说说你的基本情况，AI 之后就不必再问了。",
   subjects: "按报考科目给自己打个分，AI 会按这个难度出题。",
@@ -41,6 +43,16 @@ export function SurveyFlow({ onClose, onAskAI }: SurveyFlowProps) {
   const [view, setView] = useState<SurveyView>();
   const [failed, setFailed] = useState(false);
   const [step, setStep] = useState<Step>("basics");
+  const [direction, setDirection] = useState<"forward" | "back">("forward");
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const goStep = (next: Step) => {
+    setDirection(STEP_ORDER.indexOf(next) >= STEP_ORDER.indexOf(step) ? "forward" : "back");
+    setStep(next);
+  };
+
+  useEffect(() => {
+    bodyRef.current?.scrollTo?.({ top: 0 });
+  }, [step]);
   /** 正在生成的科目，或正在清空的节 id；对应的按钮转圈。 */
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
@@ -182,7 +194,7 @@ export function SurveyFlow({ onClose, onAskAI }: SurveyFlowProps) {
         }
         pending.current = {};
         setSkipped(new Set());
-        setStep("basics");
+        goStep("basics");
         await reload();
       },
     });
@@ -190,7 +202,7 @@ export function SurveyFlow({ onClose, onAskAI }: SurveyFlowProps) {
 
   async function finish() {
     await flush();
-    setStep("done");
+    goStep("done");
   }
 
   const basics = view?.sections.find((section) => section.kind === "basics");
@@ -344,20 +356,22 @@ export function SurveyFlow({ onClose, onAskAI }: SurveyFlowProps) {
           </div>
         )}
 
-        <div className="survey-body">
+        <div ref={bodyRef} className="survey-body">
           {error && <Alert className="survey-error" type="warning" showIcon title={error} />}
-          {body()}
+          <div key={step} className="survey-step" data-direction={direction}>
+            {body()}
+          </div>
         </div>
 
         <footer className="survey-foot">
           {step === "basics" && (
-            <Button type="primary" onClick={() => setStep("subjects")}>
+            <Button type="primary" onClick={() => goStep("subjects")}>
               下一步：各科自评
             </Button>
           )}
           {step === "subjects" && (
             <>
-              <Button onClick={() => setStep("basics")}>上一步</Button>
+              <Button onClick={() => goStep("basics")}>上一步</Button>
               <Button type="primary" onClick={() => void finish()}>
                 完成
               </Button>

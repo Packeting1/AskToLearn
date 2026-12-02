@@ -9,6 +9,7 @@ import hashlib
 import json
 import re
 import sqlite3
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -824,6 +825,101 @@ class BankStore:
         if not target.is_relative_to(root) or not target.is_file():
             return None
         return target
+
+    # ---- 语义检索 ----
+
+    def embedding_candidates(
+        self, *, model: str, subject: str | None = None, after: str = "", limit: int = 32
+    ) -> list[tuple[PublicQuestion, str | None, str | None]]:
+        """按 id 顺序取一批非作废的题，连同所在大题的材料。
+
+        第三项是这一模型下已存的文本指纹，和当前的算出来不一样就要重嵌。
+        """
+        clause, params = _filters(subject=subject)
+        with contextlib.closing(self._connect()) as connection:
+            rows = connection.execute(
+                f"SELECT {_PUBLIC_COLUMNS}, s.material,"
+                " CASE WHEN e.model = ? THEN e.text_hash END"
+                " FROM questions q JOIN papers p ON p.id = q.paper_id"
+                " JOIN sections s ON s.id = q.section_id"
+                " LEFT JOIN question_embeddings e ON e.question_id = q.id"
+                f" WHERE {clause} AND q.id > ? ORDER BY q.id LIMIT ?",
+                [model, *params, after, limit],
+            ).fetchall()
+        return [(_public(row[:15]), row[15], row[16]) for row in rows]
+
+    def save_embeddings(self, rows: Sequence[tuple[str, str, str, int, bytes, str]]) -> None:
+        """`rows` 是 (题目 id, 模型, 文本指纹, 维度, 向量, 时间)。"""
+        with contextlib.closing(self._connect()) as connection, connection:
+            connection.executemany(
+                "INSERT INTO question_embeddings (question_id, model, text_hash, dim, vector,"
+                " created_at) VALUES (?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT (question_id) DO UPDATE SET model = excluded.model,"
+                " text_hash = excluded.text_hash, dim = excluded.dim,"
+                " vector = excluded.vector, created_at = excluded.created_at",
+                list(rows),
+            )
+
+    def embedding_counts(self, *, model: str, subject: str | None = None) -> tuple[int, int]:
+        """(非作废题数, 这个模型下已嵌入的题数)。"""
+        clause, params = _filters(subject=subject)
+        source = f" FROM questions q JOIN papers p ON p.id = q.paper_id WHERE {clause}"
+        with contextlib.closing(self._connect()) as connection:
+            questions = connection.execute(f"SELECT COUNT(*){source}", params).fetchone()
+            embedded = connection.execute(
+                "SELECT COUNT(*)"
+                f" FROM questions q JOIN papers p ON p.id = q.paper_id"
+                " JOIN question_embeddings e ON e.question_id = q.id"
+                f" WHERE {clause} AND e.model = ?",
+                [*params, model],
+            ).fetchone()
+        return (
+            int(questions[0]) if questions else 0,
+            int(embedded[0]) if embedded else 0,
+        )
+
+    def embedding_vectors(
+        self, *, model: str, subject: str | None = None
+    ) -> list[tuple[str, bytes]]:
+        clause, params = _filters(subject=subject)
+        with contextlib.closing(self._connect()) as connection:
+            rows = connection.execute(
+                "SELECT e.question_id, e.vector"
+                " FROM questions q JOIN papers p ON p.id = q.paper_id"
+                " JOIN question_embeddings e ON e.question_id = q.id"
+                f" WHERE {clause} AND e.model = ?",
+                [*params, model],
+            ).fetchall()
+        return [(str(row[0]), bytes(row[1])) for row in rows]
+
+    def search_keywords(
+        self, query: str, *, subject: str | None = None, limit: int = 50
+    ) -> list[Question]:
+        """题干、选项、考点里的关键词匹配，新的卷子在前。"""
+        clause, params = _filters(subject=subject)
+        pattern = f"%{_like(query)}%"
+        with contextlib.closing(self._connect()) as connection:
+            rows = connection.execute(
+                f"SELECT {_FULL_COLUMNS} FROM questions q JOIN papers p ON p.id = q.paper_id"
+                f" WHERE {clause} AND (q.stem LIKE ? ESCAPE '\\'"
+                " OR q.options LIKE ? ESCAPE '\\' OR q.topic LIKE ? ESCAPE '\\')"
+                " ORDER BY p.year DESC, p.subject, q.number LIMIT ?",
+                [*params, pattern, pattern, pattern, limit],
+            ).fetchall()
+        return [_question(row) for row in rows]
+
+    def find_by_ids(self, question_ids: Sequence[str]) -> dict[str, Question]:
+        """按 id 一次取多道题（带答案），给语义检索按向量选出的一批用。"""
+        if not question_ids:
+            return {}
+        marks = ", ".join("?" * len(question_ids))
+        with contextlib.closing(self._connect()) as connection:
+            rows = connection.execute(
+                f"SELECT {_FULL_COLUMNS} FROM questions q JOIN papers p ON p.id = q.paper_id"
+                f" WHERE q.id IN ({marks}) AND q.retired = 0",
+                list(question_ids),
+            ).fetchall()
+        return {question.id: question for question in map(_question, rows)}
 
 
 def _revision_value(field: str, value: object) -> str:

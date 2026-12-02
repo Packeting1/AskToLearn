@@ -18,6 +18,7 @@ from pydantic import SecretStr, ValidationError
 
 from asktolearn.agents.context import TutorAgent
 from asktolearn.agents.tutor import build_tutor_agent
+from asktolearn.bank.embeddings import Embedder, build_embedder
 from asktolearn.bank.store import BankStore
 from asktolearn.config import Settings
 from asktolearn.services.analysis import AnalysisStore
@@ -29,7 +30,13 @@ from asktolearn.services.speech import SpeechToText, TextToSpeech, build_stt, bu
 from asktolearn.services.summaries import SummaryStore
 from asktolearn.services.survey import SurveyStore
 
-SECRET_FIELDS = ("llm_api_key", "stt_api_key", "tts_api_key", "web_search_api_key")
+SECRET_FIELDS = (
+    "llm_api_key",
+    "stt_api_key",
+    "tts_api_key",
+    "web_search_api_key",
+    "embedding_api_key",
+)
 
 # 配置页可以编辑的设置。监听地址、访问令牌、跨域来源、体积上限只能在启动前通过环境变量设置：
 # 允许在运行中修改它们，一次误操作就可能把自己锁在外面或把服务暴露出去。
@@ -54,6 +61,9 @@ VALUE_FIELDS = (
     "tts_ref_text",
     "web_search",
     "web_fetch",
+    "embedding_base_url",
+    "embedding_model",
+    "embedding_dimensions",
 )
 EDITABLE_FIELDS = (*VALUE_FIELDS, *SECRET_FIELDS)
 
@@ -81,6 +91,8 @@ class Services:
     analysis: AnalysisStore | None = None
     # 历年真题题库：独立文件，由导入命令建立；没导入时 `ready()` 是 False。
     bank: BankStore | None = None
+    # 语义检索的嵌入服务；地址和模型没配全时为 None，检索退回关键词。
+    embedder: Embedder | None = None
     # 压缩没开启时为 None。
     summaries: SummaryStore | None = None
 
@@ -108,8 +120,9 @@ def build_services(
     bank = None
     if settings.bank_path is not None and settings.bank_assets is not None:
         bank = BankStore(settings.bank_path, settings.bank_assets, settings.bank_report)
+    embedder = build_embedder(settings, client)
     try:
-        tutor_agent = build_tutor_agent(settings, memory, learning, plan, survey, bank)
+        tutor_agent = build_tutor_agent(settings, memory, learning, plan, survey, bank, embedder)
     except Exception as error:  # 缺少密钥等问题在不同厂商的 provider 里是不同的异常类型
         raise ConfigError(f"模型配置无效：{error}") from error
     summaries = None
@@ -127,6 +140,7 @@ def build_services(
         survey=survey,
         analysis=analysis,
         bank=bank,
+        embedder=embedder,
         summaries=summaries,
     )
 

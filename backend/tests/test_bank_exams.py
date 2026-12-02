@@ -760,6 +760,45 @@ def test_observation_needs_a_submitted_exam(tmp_path: Path) -> None:
     assert client.post(f"/bank/exams/{exam['id']}/observation").status_code == 409
 
 
+def test_an_observation_only_row_is_still_unanswered_at_submit(tmp_path: Path) -> None:
+    """行为上报插入的全空行不能把题目变成已作答，也不能悄悄改变分数和统计。"""
+    _seed(tmp_path)
+    client = _client(tmp_path)
+    plain = _exam(client, kind="real", subject="math2", paper_id="math2-2020")
+    observed = _exam(client, kind="real", subject="math2", paper_id="math2-2020")
+
+    # 只看过、没作答：选择题和主观题各报一次行为。
+    for question_id in ("math2-2020-1", "math2-2020-3"):
+        assert (
+            client.put(
+                f"/bank/exams/{observed['id']}/observe",
+                json={"question_id": question_id, "observation": {"view_ms": 3_000}},
+            ).status_code
+            == 204
+        )
+    detail = client.get(f"/bank/exams/{observed['id']}").json()
+    empty = next(item for item in detail["answers"] if item["question_id"] == "math2-2020-1")
+    assert empty["choice"] is None and empty["text"] is None and empty["image_path"] is None
+
+    assert client.post(f"/bank/exams/{plain['id']}/submit").status_code == 200
+    assert client.post(f"/bank/exams/{observed['id']}/submit").status_code == 200
+    base = client.get(f"/bank/exams/{plain['id']}/result").json()
+    with_observation = client.get(f"/bank/exams/{observed['id']}/result").json()
+
+    for key in ("score", "choice_score", "text_score", "timing", "pending", "unscored"):
+        assert with_observation[key] == base[key], key
+    assert {item["question_id"] for item in with_observation["mistakes"]} == {
+        item["question_id"] for item in base["mistakes"]
+    }
+    # 没作答的单选题仍是「空着、0 分」，而不是因为多了一行就成了别的状态。
+    empty_mistake = next(
+        item for item in with_observation["mistakes"] if item["question_id"] == "math2-2020-1"
+    )
+    assert empty_mistake["choice"] is None
+    assert empty_mistake["score"] == 0
+    assert with_observation["timing"]["answered"] == base["timing"]["answered"] == 0
+
+
 def test_an_old_exam_database_gets_the_observation_columns(tmp_path: Path) -> None:
     _seed(tmp_path)
     with sqlite3.connect(tmp_path / "bank.db") as connection:

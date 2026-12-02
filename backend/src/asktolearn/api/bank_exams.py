@@ -484,6 +484,8 @@ def submit_exam(
         answer = answers.get(question.id)
         if is_choice(question.kind):
             key = keys.get(question.id)
+            # 行为上报会给「只看过、没作答」的题留一行全空记录；选择题按 choice 判断是否作答
+            # （_given 对 None 返回空、_record_choice_mastery 也会跳过），不要用行是否存在判断。
             correct = _judge(question, answer, key)
             if correct is None:
                 unscored.append(_pending(question))

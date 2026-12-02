@@ -9,7 +9,12 @@ from fastapi.testclient import TestClient
 from asktolearn.app import create_app
 from asktolearn.config import Settings
 from asktolearn.runtime import Services
-from asktolearn.services.learning import MAX_MISTAKES, LearningStore, QuizSnapshot
+from asktolearn.services.learning import (
+    MAX_MISTAKES,
+    LearningStore,
+    QuizSnapshot,
+    TextMistake,
+)
 
 T0 = datetime(2026, 3, 1, 8, 0, tzinfo=UTC)
 
@@ -204,6 +209,7 @@ def test_the_mistake_list_has_the_contract_shape(tmp_path: Path) -> None:
             "explanation": "加法",
             "at": "2026-03-01T08:00:00+00:00",
             "resolved_at": None,
+            "question_id": None,
         }
     ]
 
@@ -253,3 +259,45 @@ def test_a_mistake_can_be_deleted(tmp_path: Path) -> None:
     assert client.delete("/learning/mistakes/c1").status_code == 204
     assert client.delete("/learning/mistakes/c1").status_code == 404
     assert client.get("/learning/mistakes").json()["mistakes"] == []
+
+
+def _text_mistake() -> TextMistake:
+    return TextMistake("证明 lim sin x / x = 1", "用夹逼定理", "我的证明", "缺结论")
+
+
+def test_a_chat_mistake_has_no_question_id(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    _learning(client).record_quiz("c1", "加法", False, at=T0, snapshot=_snapshot())
+    _learning(client).record_quiz("grade:a1", "极限", False, at=T0, text_mistake=_text_mistake())
+
+    # 聊天里自编的题、题库查不到的作答都只给 null，不影响其他字段。
+    assert [
+        item["question_id"] for item in client.get("/learning/mistakes").json()["mistakes"]
+    ] == [
+        None,
+        None,
+    ]
+
+
+def test_a_mistake_still_lists_when_the_bank_is_missing(tmp_path: Path) -> None:
+    client = _client(tmp_path, bank_path=tmp_path / "no-bank.db")
+    _learning(client).record_quiz("grade:a1", "极限", False, at=T0, text_mistake=_text_mistake())
+
+    response = client.get("/learning/mistakes")
+
+    assert response.status_code == 200
+    (item,) = response.json()["mistakes"]
+    assert item["question_id"] is None
+    assert item["concept"] == "极限"
+
+
+def test_an_exam_mistake_carries_the_question_id(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    _learning(client).record_quiz(
+        "exam:exam1:math2-2020-4", "定积分", False, at=T0, text_mistake=_text_mistake()
+    )
+
+    (item,) = client.get("/learning/mistakes").json()["mistakes"]
+
+    # 考试的 tool_call_id 本身就带着题目 id，不用查库。
+    assert item["question_id"] == "math2-2020-4"

@@ -530,6 +530,8 @@ def test_a_low_score_becomes_a_text_mistake(tmp_path: Path) -> None:
     assert [(item["concept"], item["options"]) for item in mistakes] == [("极限", [])]
     assert mistakes[0]["answer"] == {"text": TEXT_ANSWER}
     assert mistakes[0]["choice"] == {"text": "我的证明"}
+    # 批改产生的错题带着题库的题目 id，「再批一次」不用按题干搜。
+    assert mistakes[0]["question_id"] == "math2-2016-15"
 
 
 def test_a_full_house_still_counts_as_mastery(tmp_path: Path) -> None:

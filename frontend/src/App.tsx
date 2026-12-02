@@ -1027,6 +1027,11 @@ function Workspace({
         <ExamHistory
           onClose={() => dispatch({ type: "sheet:close" })}
           onBack={() => dispatch({ type: "sheet:back" })}
+          onAsk={(text) => {
+            dispatch({ type: "sheet:close" });
+            startNew();
+            setPrefill({ id: Date.now(), text, files: [] });
+          }}
         />
       )}
 

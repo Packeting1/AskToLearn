@@ -1,5 +1,5 @@
 import { CheckCircleFilled, CloseOutlined } from "@ant-design/icons";
-import { Alert, App as AntApp, Button, Progress, Spin } from "antd";
+import { Alert, App as AntApp, Button, Progress } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import "../../styles/settings.css";
@@ -18,6 +18,7 @@ import {
   sectionOf,
   surveySubjects,
 } from "../../lib/survey";
+import { LoadingBlock } from "../Loading";
 import { SurveyField } from "./SurveyField";
 
 interface SurveyFlowProps {
@@ -241,7 +242,7 @@ export function SurveyFlow({ onClose, onAskAI }: SurveyFlowProps) {
         />
       );
     }
-    if (!view || !progress) return <Spin className="survey-loading" />;
+    if (!view || !progress) return <LoadingBlock className="survey-loading" />;
 
     if (step === "basics") {
       return basics ? questions(basics.title, basics.questions) : null;

@@ -9,9 +9,10 @@ import {
   SolutionOutlined,
 } from "@ant-design/icons";
 import { Conversations, type ConversationItemType } from "@ant-design/x";
-import { App as AntApp, Badge, Button, Empty, Input, Spin } from "antd";
+import { App as AntApp, Badge, Button, Empty, Input } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { Loading } from "./Loading";
 import {
   UNCLASSIFIED_KEY,
   UNCLASSIFIED_LABEL,
@@ -282,7 +283,7 @@ export function ConversationPanel({
             {(hasMore || loadingMore) && (
               <div className="load-more">
                 {loadingMore ? (
-                  <Spin size="small" />
+                  <Loading size={16} />
                 ) : (
                   <Button type="text" size="small" onClick={onLoadMore}>
                     上拉查看更多

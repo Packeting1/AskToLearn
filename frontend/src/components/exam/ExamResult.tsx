@@ -1,5 +1,5 @@
 import { EllipsisOutlined, LeftOutlined } from "@ant-design/icons";
-import { Alert, App as AntApp, Button, Modal, Segmented, Spin, Tag } from "antd";
+import { Alert, App as AntApp, Button, Modal, Segmented, Tag } from "antd";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -17,11 +17,13 @@ import {
 } from "../../lib/bankExam";
 import { subjectLabel, type Subject } from "../../lib/bank";
 import type { QuestionBehavior } from "../../lib/examBehavior";
+import { useSwipe } from "../../hooks/useSwipe";
 import { RESULT_TABS, type ResultTab, clampTab } from "../../lib/examResult";
 import { describeSave } from "../../lib/saveFile";
 import "../../styles/bank.css";
 import "../../styles/bank-exam.css";
 import "../../styles/exam-result.css";
+import { LoadingBlock } from "../Loading";
 import { ExamPrint } from "./ExamPrint";
 import { ResultAnalysis } from "./ResultAnalysis";
 import { ResultMenu } from "./ResultMenu";
@@ -128,6 +130,13 @@ export function ExamResult({
     if (scroller.current) scroller.current.scrollTop = scrolls.current[tab] ?? 0;
   }, [tab]);
 
+  // 手机上左右划翻页签，和真题面板、考场一套手势。
+  useSwipe(scroller, {
+    enabled: !menuOpen,
+    onSwipe: (direction) => selectTab(tab + (direction === "left" ? 1 : -1)),
+    canSwipe: (direction) => (direction === "left" ? tab < RESULT_TABS.length - 1 : tab > 0),
+  });
+
   function selectTab(index: number) {
     const next = clampTab(index);
     if (next === tab) return;
@@ -218,7 +227,7 @@ export function ExamResult({
   if (!result) {
     return (
       <section className="exam-overlay exam-result" role="dialog" aria-modal="true" aria-label="考试成绩">
-        <Spin className="learning-loading" />
+        <LoadingBlock className="learning-loading" />
       </section>
     );
   }

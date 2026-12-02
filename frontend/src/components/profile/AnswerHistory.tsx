@@ -1,4 +1,4 @@
-import { Alert, App as AntApp, Button, Empty, Segmented, Select, Spin, Tag } from "antd";
+import { Alert, App as AntApp, Button, Empty, Segmented, Select, Tag } from "antd";
 import { useCallback, useEffect, useState } from "react";
 
 import {
@@ -11,6 +11,7 @@ import {
 } from "../../lib/answers";
 import { formatDuration } from "../../lib/insights";
 import { fetchLearning } from "../../lib/learning";
+import { LoadingBlock } from "../Loading";
 import { Markdown } from "../Markdown";
 import { Sheet } from "../settings/Sheet";
 
@@ -218,7 +219,7 @@ export function AnswerHistory({ onClose, onBack, onAsk }: AnswerHistoryProps) {
                 }
               />
             ) : loading || !page ? (
-              <Spin className="answer-loading" />
+              <LoadingBlock className="answer-loading" />
             ) : page.items.length === 0 ? (
               <Empty description="还没有答题记录，做题时答过的题会记在这里" />
             ) : (

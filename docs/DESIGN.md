@@ -241,8 +241,9 @@ antd 的 `ConfigProvider` token（`App.tsx`）和这里对齐：同一个主色�
 
 ## 10. 加载、底部面板、贴底条、滑动翻页（真题区域起头，可复用）
 
-- **加载占位**（`components/Loading.tsx`、`styles/loading.css`）：`Loading`（12 根辐条的菊花，颜色跟文字色，reduced-motion 下改成缓慢明暗呼吸）、`LoadingBlock`（容器里居中）、`LoadingCover`（盖在旧内容上，转圈钉在可见区域中部，内容不闪白）、`LoadingInline`（按钮旁一行）、`Skeleton` / `SkeletonGroup`（首次加载的骨架，流光只动 `transform`，容器标 `aria-busy`）。**首次进入用骨架，换条件重新取数用 `LoadingCover` 盖住旧内容**，不要清空再转圈。新界面不要再直接用 antd `Spin`（别的区域已有的先不动）。
+- **加载占位**（`components/Loading.tsx`、`styles/loading.css`）：`Loading`（12 根辐条的菊花，颜色跟文字色，reduced-motion 下改成缓慢明暗呼吸）、`LoadingBlock`（容器里居中）、`LoadingCover`（盖在旧内容上，转圈钉在可见区域中部，内容不闪白）、`LoadingInline`（按钮旁一行）、`Skeleton` / `SkeletonGroup`（首次加载的骨架，流光只动 `transform`，容器标 `aria-busy`）。**首次进入用骨架，换条件重新取数用 `LoadingCover` 盖住旧内容**，不要清空再转圈。全 app 已经不再用 antd `Spin`（设置、个人资料、学习、笔记本、试卷历史、答题记录、问卷、会话列表都换成了这里的 `LoadingBlock` / `Loading`），新界面一律用这几个。
 - **底部面板**（`components/BottomSheet.tsx`）：手机上的选择（科目、年份、题型、考点、年份范围、完整题号）一律用底部面板里的 `ChipGroup` 胶囊，不用下拉——下拉在触屏上难点。`size="auto"` 按内容高度，最高 `--vv-height` 的 82%，软键盘弹出时跟着可见视口；不叠加抽屉的推挤（`push={false}`）。
 - **贴底条**（题号条 `NumberStrip`、练习页操作条 `.bank-actions`）：抽屉正文是 flex 列，内容区自己滚，条用 `position: sticky; bottom: 0` + 半透明 `--bank-dock-bg` + 模糊 + 顶部发丝线，底部加 `--safe-bottom`。同一页底部有两条时，只有最底下那条留安全区。题号 ≥ 20 个时只露一行横滑 + 「全部」按钮开底部面板里的网格。
 - **滑动翻页**（`hooks/useSwipe.ts`、`lib/swipe.ts`、`styles/swipe.css`）：手势意图判定在纯函数里（横向为主且距离或甩动速度过阈值才算；文本框、可横向滚动的元素、带 `data-no-swipe` 的图片区或调用方 `ignore` 命中的不触发），触屏用 Pointer Events，页面跟手 `translateX`，松手超过阈值或速度够就翻页、否则回弹；翻页后吞掉随后的 click；边界上只做阻尼不翻。进入动画由调用方给 `page-turn-next / page-turn-prev` 类，reduced-motion 下只淡入。
+- **滑动翻页的复用**：成绩页的页签（总览 / 分析 / 失分题 / 观察）也接了 `useSwipe`，挂在共用的滚动容器上，第一页 / 最后一页不跟手；接新界面时给它一个可滚动、且内容确实是一页一页的元素。
 - **真题全屏**：宽窗口（≥768）抽屉头有切换按钮（偏好 `bankMode`，沿用上次）；全屏铺满，内容居中到 820px 的阅读宽度（`--bank-pad-x`）；窄窗口本来就铺满，不显示切换。

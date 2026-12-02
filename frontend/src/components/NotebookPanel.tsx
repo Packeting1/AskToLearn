@@ -1,4 +1,4 @@
-import { App as AntApp, Alert, Button, Drawer, Empty, Input, Popconfirm, Spin } from "antd";
+import { App as AntApp, Alert, Button, Drawer, Empty, Input, Popconfirm } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -12,6 +12,7 @@ import {
   saveBookmarkNote,
 } from "../lib/notebook";
 import { DeleteButton, InlineEdit } from "./LearningControls";
+import { LoadingBlock } from "./Loading";
 import { Markdown } from "./Markdown";
 
 const SEARCH_DELAY_MS = 300;
@@ -232,7 +233,7 @@ export function NotebookPanel({
         failed ? (
           <Alert type="error" showIcon title="无法读取笔记本，请确认后端已启动并开启了记忆功能。" />
         ) : (
-          <Spin className="learning-loading" />
+          <LoadingBlock className="learning-loading" />
         )
       ) : (
         <>

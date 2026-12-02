@@ -327,7 +327,7 @@ export function BankPanel({
                 />
               ),
             },
-            { key: "exam", label: "模拟考", children: <BankExamPanel /> },
+            { key: "exam", label: "模拟考", children: <BankExamPanel onAsk={onAsk} /> },
             { key: "stats", label: "规律", children: <BankStatsView /> },
           ]}
         />

@@ -3,6 +3,7 @@ import { act, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { localDate } from "../lib/plan";
 import { type LearningSummary, useLearningSummary } from "./useLearningSummary";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -30,7 +31,14 @@ const flush = () => act(async () => void (await new Promise((resolve) => setTime
 function backend(
   dueNames: string[],
   kinds: string[],
-  opts: { exam?: boolean; plan?: number; dueTotal?: number; goal?: string; days?: number } = {},
+  opts: {
+    exam?: boolean;
+    plan?: number;
+    items?: unknown[];
+    dueTotal?: number;
+    goal?: string;
+    days?: number;
+  } = {},
 ) {
   fetchMock.mockImplementation(async (input: string) => {
     const url = String(input);
@@ -46,7 +54,12 @@ function backend(
         exam_days_left: opts.days ?? null,
       });
     }
-    if (url.includes("/plan")) return Response.json({ items: Array(opts.plan ?? 0).fill({}) });
+    if (url.includes("/plan")) {
+      return Response.json({
+        items: opts.items ?? Array(opts.plan ?? 0).fill({}),
+        today: localDate(),
+      });
+    }
     return Response.json({ notes: kinds.map((kind) => ({ kind })) });
   });
 }
@@ -71,6 +84,7 @@ describe("useLearningSummary", () => {
       dueCount: 2,
       hasConfusion: true,
       needsPlan: false,
+      todayPlan: null,
       goal: null,
       examDaysLeft: null,
     });
@@ -83,6 +97,7 @@ describe("useLearningSummary", () => {
       dueCount: 1,
       hasConfusion: false,
       needsPlan: false,
+      todayPlan: null,
       goal: null,
       examDaysLeft: null,
     });
@@ -91,6 +106,30 @@ describe("useLearningSummary", () => {
     act(() => latest.refresh());
     await flush();
     expect(latest.summary.dueNames).toEqual([]);
+  });
+
+  it("今天有日计划或逾期项时，给欢迎页一张卡的摘要", async () => {
+    const today = localDate();
+    const yesterday = localDate(new Date(Date.now() - 86_400_000));
+    backend([], [], {
+      items: [
+        { id: 1, day: today, text: "刷 20 道极限", done: false, progress: 40 },
+        { id: 2, day: yesterday, text: "背单词", done: false },
+        { id: 3, day: today, text: "复盘错题", done: true, progress: 100 },
+      ],
+    });
+    mount(true);
+    await flush();
+
+    expect(latest.summary.todayPlan).toEqual({
+      total: 3,
+      done: 1,
+      overdue: 1,
+      items: [
+        { id: 2, text: "背单词", done: false, progress: 0 },
+        { id: 1, text: "刷 20 道极限", done: false, progress: 40 },
+      ],
+    });
   });
 
   it("后端不可用时静默回到空，不抛错", async () => {
@@ -105,6 +144,7 @@ describe("useLearningSummary", () => {
       dueCount: 0,
       hasConfusion: false,
       needsPlan: false,
+      todayPlan: null,
       goal: null,
       examDaysLeft: null,
     });

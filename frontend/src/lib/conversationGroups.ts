@@ -35,6 +35,8 @@ export interface SubjectGroup {
 }
 
 export interface ConversationGroups {
+  /** 置顶的会话，后置顶的在前；不再出现在下面的学科组里。 */
+  pinned: ConversationSummary[];
   /** 按组内最近更新时间排的学科组。 */
   subjects: SubjectGroup[];
   /** 没有分组的会话（旧记录、旧后端、判成 other），按最近更新排。 */
@@ -59,7 +61,11 @@ function byUpdatedDesc(a: ConversationSummary, b: ConversationSummary): number {
  * 学科按组内最近更新时间排，考点同理，组内的会话也按最近更新排；
  * 没有分类的单独一组，由调用方放在最后。
  */
-export function groupConversations(items: ConversationSummary[]): ConversationGroups {
+export function groupConversations(all: ConversationSummary[]): ConversationGroups {
+  const pinned = all
+    .filter((item) => item.pinned !== undefined)
+    .sort((a, b) => (b.pinned ?? 0) - (a.pinned ?? 0));
+  const items = all.filter((item) => item.pinned === undefined);
   const bySubject = new Map<ConversationSubject, Map<string, ConversationSummary[]>>();
   const unclassified: ConversationSummary[] = [];
   for (const item of items) {
@@ -98,7 +104,7 @@ export function groupConversations(items: ConversationSummary[]): ConversationGr
   });
   subjects.sort((a, b) => b.updatedAt - a.updatedAt);
   unclassified.sort(byUpdatedDesc);
-  return { subjects, unclassified, classified: subjects.length > 0 };
+  return { pinned, subjects, unclassified, classified: subjects.length > 0 };
 }
 
 /** 学科组的折叠键。 */
@@ -114,8 +120,9 @@ export function topicKey(subject: ConversationSubject, topic: string): string {
 /** 未分类那一组的折叠键。 */
 export const UNCLASSIFIED_KEY = "subject:unclassified";
 
-/** 这条会话落在哪些组里（用来把当前会话所在的学科 / 考点展开）。 */
+/** 这条会话落在哪些组里（用来把当前会话所在的学科 / 考点展开）；置顶的不在任何学科组里。 */
 export function groupKeysOf(item: ConversationSummary | undefined): string[] {
+  if (item?.pinned !== undefined) return [];
   if (!item?.subject) return [UNCLASSIFIED_KEY];
   return [subjectKey(item.subject), topicKey(item.subject, item.topic?.trim() ?? "")];
 }

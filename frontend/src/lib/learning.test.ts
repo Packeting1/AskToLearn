@@ -153,13 +153,13 @@ describe("starters", () => {
   const on = { ...NO_CAPABILITIES, learning: true, quiz: true };
   const labels = (...args: Parameters<typeof starters>) => starters(...args).map((s) => s.label);
 
-  it("按优先级给出最多三个按钮：复习 > 制定计划 > 考题 > 没搞懂的", () => {
+  it("按优先级给出最多三个按钮：复习 > 制定计划 > 真题 > 没搞懂的 > 出题", () => {
     expect(labels(on, ["A", "B"], true, 2, true)).toEqual([
       "复习到期的 2 个知识点",
       "制定学习计划",
-      "考我一道题",
+      "讲讲我没搞懂的",
     ]);
-    expect(labels(on, [], true, 0, true)).toEqual(["制定学习计划", "考我一道题", "讲讲我没搞懂的"]);
+    expect(labels(on, [], true, 0, true)).toEqual(["制定学习计划", "讲讲我没搞懂的", "考我一道题"]);
   });
 
   it("按钮上的数字用到期总数，不是列表里的名字个数", () => {
@@ -171,15 +171,22 @@ describe("starters", () => {
     expect(labels({ ...on, quiz: false }, ["A"], false)).toEqual(["复习到期的 1 个知识点"]);
   });
 
-  it("有题库时排一个「刷一道真题」，挤不进前三个就不显示", () => {
+  it("有题库时「刷一道真题」「做一套模拟考」排在考题前面，挤不进前三个就不显示", () => {
     const withBank = { ...NO_CAPABILITIES, quiz: true, bank: true };
-    expect(labels(withBank, [], false)).toEqual(["考我一道题", "刷一道真题"]);
-    expect(starters(withBank, [], false)[1].text).toBe(BANK_PROMPT);
+    expect(starters(withBank, [], false)[0]).toEqual({ label: "刷一道真题", text: BANK_PROMPT });
+    expect(labels(withBank, [], false)).toEqual(["刷一道真题", "做一套模拟考", "考我一道题"]);
     expect(labels({ ...on, bank: true }, ["A", "B"], true, 2)).toEqual([
       "复习到期的 2 个知识点",
-      "考我一道题",
-      "讲讲我没搞懂的",
+      "刷一道真题",
+      "做一套模拟考",
     ]);
+  });
+
+  it("模拟考不是一句话，交给界面打开真题抽屉的模拟考页签", () => {
+    const mock = starters({ ...NO_CAPABILITIES, bank: true }, [], false).find(
+      (starter) => starter.label === "做一套模拟考",
+    );
+    expect(mock && "open" in mock ? mock.open : undefined).toBe("open_exam");
   });
 
   it("后端没开记忆时，到期和卡点按钮都不出现", () => {

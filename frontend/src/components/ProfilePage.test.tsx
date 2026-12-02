@@ -18,6 +18,7 @@ const SUMMARY: LearningSummary = {
   dueCount: 0,
   hasConfusion: true,
   needsPlan: false,
+  todayPlan: null,
   goal: "清华 计算机",
   examDaysLeft: 40,
 };

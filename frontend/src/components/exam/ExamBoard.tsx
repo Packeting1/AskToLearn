@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 
 import { useStylusGuard } from "../../hooks/useStylusGuard";
 import { prepareImage } from "../../lib/images";
+import { INK_WIDTH, type BoardStroke, drawStrokes } from "../../lib/ink";
 
 interface BoardSnapshot {
   image: string;
@@ -18,45 +19,12 @@ interface ExamBoardProps {
   onClose: (snapshot: BoardSnapshot | null) => void;
 }
 
-interface Point {
-  x: number;
-  y: number;
-}
-
-interface Stroke {
-  points: Point[];
-}
-
-const LINE_WIDTH = 2.2;
-
-function drawAll(canvas: HTMLCanvasElement, strokes: Stroke[]): void {
-  const context = canvas.getContext("2d");
-  if (!context) return;
-  const ratio = canvas.width / Math.max(1, canvas.clientWidth);
-  context.setTransform(1, 0, 0, 1, 0, 0);
-  context.fillStyle = "#ffffff";
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.setTransform(ratio, 0, 0, ratio, 0, 0);
-  context.strokeStyle = "#1c1c1e";
-  context.lineWidth = LINE_WIDTH;
-  context.lineCap = "round";
-  context.lineJoin = "round";
-  for (const stroke of strokes) {
-    if (stroke.points.length === 0) continue;
-    context.beginPath();
-    context.moveTo(stroke.points[0].x, stroke.points[0].y);
-    for (const point of stroke.points.slice(1)) context.lineTo(point.x, point.y);
-    if (stroke.points.length === 1) context.lineTo(stroke.points[0].x + 0.01, stroke.points[0].y);
-    context.stroke();
-  }
-}
-
 /** 考场里随手算的草稿画板：白纸、可撤销，关掉时导出一张图交给观察。 */
 export function ExamBoard({ number, onClose }: ExamBoardProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useStylusGuard(canvas);
-  const strokes = useRef<Stroke[]>([]);
-  const drawing = useRef<Stroke | null>(null);
+  const strokes = useRef<BoardStroke[]>([]);
+  const drawing = useRef<BoardStroke | null>(null);
   const drawingPointer = useRef<number | null>(null);
   const pressedAt = useRef(0);
   const started = useRef(0);
@@ -76,7 +44,7 @@ export function ExamBoard({ number, onClose }: ExamBoardProps) {
     if (element.width === width && element.height === height) return;
     element.width = width;
     element.height = height;
-    drawAll(element, strokes.current);
+    drawStrokes(element, strokes.current);
   }, []);
 
   useEffect(() => {
@@ -90,7 +58,7 @@ export function ExamBoard({ number, onClose }: ExamBoardProps) {
     };
   }, [resize]);
 
-  function pointAt(event: ReactPointerEvent<HTMLCanvasElement>): Point {
+  function pointAt(event: ReactPointerEvent<HTMLCanvasElement>): { x: number; y: number } {
     const rect = event.currentTarget.getBoundingClientRect();
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   }
@@ -115,7 +83,7 @@ export function ExamBoard({ number, onClose }: ExamBoardProps) {
     if (context && drawing.current.points[0]) {
       const start = drawing.current.points[0];
       context.strokeStyle = "#1c1c1e";
-      context.lineWidth = LINE_WIDTH;
+      context.lineWidth = INK_WIDTH;
       context.lineCap = "round";
       context.beginPath();
       context.moveTo(start.x, start.y);
@@ -135,7 +103,7 @@ export function ExamBoard({ number, onClose }: ExamBoardProps) {
     stroke.points.push(next);
     if (!previous) return;
     context.strokeStyle = "#1c1c1e";
-    context.lineWidth = LINE_WIDTH;
+    context.lineWidth = INK_WIDTH;
     context.lineCap = "round";
     context.beginPath();
     context.moveTo(previous.x, previous.y);
@@ -152,13 +120,13 @@ export function ExamBoard({ number, onClose }: ExamBoardProps) {
   function undo() {
     strokes.current.pop();
     setCount(strokes.current.length);
-    if (canvas.current) drawAll(canvas.current, strokes.current);
+    if (canvas.current) drawStrokes(canvas.current, strokes.current);
   }
 
   function clear() {
     strokes.current = [];
     setCount(0);
-    if (canvas.current) drawAll(canvas.current, []);
+    if (canvas.current) drawStrokes(canvas.current, []);
   }
 
   async function close() {

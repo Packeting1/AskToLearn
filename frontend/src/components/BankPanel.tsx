@@ -1,16 +1,18 @@
 import { FullscreenExitOutlined, FullscreenOutlined, ThunderboltOutlined } from "@ant-design/icons";
-import { Alert, Button, Drawer, Empty, Input, Tabs } from "antd";
+import { Alert, Button, Drawer, Empty, Input, Switch, Tabs } from "antd";
 import { useEffect, useRef, useState } from "react";
 import "../styles/bank.css";
 import "../styles/bank-layout.css";
 import "../styles/bank-exam.css";
 
 import { useBankSearch } from "../hooks/useBankSearch";
+import { useQuestionMarks } from "../hooks/useQuestionMarks";
 import { useWindowWidth } from "../hooks/useWindowWidth";
 import {
   type Attempt,
   type BankPaper,
   type BankQuestion,
+  type MarkKind,
   type Page,
   type Subject,
   drawQuestion,
@@ -18,13 +20,16 @@ import {
   fetchQuestion,
   loadPage,
   newAttemptId,
+  recommendQuestions,
   submitAttempt,
 } from "../lib/bank";
 import { type ChapterTopics, fetchTopics } from "../lib/bankStats";
+import type { BoardStroke } from "../lib/ink";
 import { type BankMode, effectiveBankMode, getPreferences, updatePreferences } from "../lib/prefs";
 import { BankExamPanel } from "./BankExamPanel";
 import { BankFilters } from "./BankFilters";
 import { BankPapers } from "./BankPapers";
+import { DraftBoard } from "./DraftBoard";
 import { QuestionPage, type SubmitInput } from "./BankQuestion";
 import { BankSearchList } from "./BankSearchList";
 import { BankStatsView } from "./BankStatsView";
@@ -42,6 +47,9 @@ interface BankPanelProps {
   /** 错题本里「再批一次」要直接打开某道题的批改。 */
   target?: { questionId: string; text: string };
   onTargetUsed?: () => void;
+  /** 打开时要直接落到的页签（欢迎页「做一套模拟考」）；落过之后调 `onTabUsed`。 */
+  requestedTab?: "exam";
+  onTabUsed?: () => void;
   /** 当前模型能不能看图（决定批改能不能收答案图片）。 */
   vision?: boolean;
   /** 后端配了嵌入服务：搜索走混合检索，否则只按关键词。 */
@@ -64,16 +72,24 @@ export function BankPanel({
   onBookmark,
   target,
   onTargetUsed,
+  requestedTab,
+  onTabUsed,
   vision = true,
   embedding = false,
   bankMode,
   onBankMode,
 }: BankPanelProps) {
   const [tab, setTab] = useState<Tab>("practice");
+  /** 已经执行过的那次页签请求，渲染期用它去重。 */
+  const [tabRequest, setTabRequest] = useState<"exam">();
   const [subject, setSubject] = useState<Subject>("politics");
   const [year, setYear] = useState<number>();
   const [kind, setKind] = useState<string>();
   const [topic, setTopic] = useState<string>();
+  const [mark, setMark] = useState<MarkKind>();
+  /** 打开「推荐：我的薄弱点」后随机一题改成按掌握度挑，不走年份、题型筛选。 */
+  const [weak, setWeak] = useState(false);
+  const [weakNote, setWeakNote] = useState<string>();
   const [papers, setPapers] = useState<BankPaper[]>();
   const [topics, setTopics] = useState<ChapterTopics[]>();
   const [failed, setFailed] = useState(false);
@@ -85,6 +101,10 @@ export function BankPanel({
   const [drawing, setDrawing] = useState(false);
   const [notice, setNotice] = useState<string>();
   const [enter, setEnter] = useState<"next" | "prev">();
+  /** 正在看的草稿纸；练习算一块，每份试卷各一块。 */
+  const [draft, setDraft] = useState<{ key: string; title: string }>();
+  /** 笔迹按草稿 key 留在这个面板里：收起草稿、翻页、换页签都不丢。 */
+  const [drafts, setDrafts] = useState<Record<string, BoardStroke[]>>({});
   const [filterSheet, setFilterSheet] = useState(false);
   const [localMode, setLocalMode] = useState(() => getPreferences().bankMode);
   /** 切换摆法时在 a / b 之间轮换，让同一个淡入缩放动画每次都重新播。 */
@@ -96,6 +116,7 @@ export function BankPanel({
   const compact = width < COMPACT_MAX_WIDTH;
   const mode = effectiveBankMode(bankMode ?? localMode, wide);
   const search = useBankSearch(open && tab === "practice", subject, embedding);
+  const marks = useQuestionMarks(open);
 
   function toggleMode() {
     const next: BankMode = mode === "full" ? "side" : "full";
@@ -111,8 +132,10 @@ export function BankPanel({
     setYear(undefined);
     setKind(undefined);
     setTopic(undefined);
+    setMark(undefined);
     setWalk({ pages: [], at: -1 });
     setNotice(undefined);
+    setWeakNote(undefined);
     setFailed(false);
     search.clear();
   }
@@ -133,6 +156,19 @@ export function BankPanel({
     );
     return () => controller.abort();
   }, [open, subject]);
+
+  // 起手按钮「做一套模拟考」要直接落到模拟考页签。渲染期对齐一次就够，
+  // 放进 effect 会多一轮渲染，也会触发 set-state-in-effect。
+  if (open && requestedTab && requestedTab !== tabRequest) {
+    setTabRequest(requestedTab);
+    setTab(requestedTab);
+  } else if ((!open || !requestedTab) && tabRequest) {
+    setTabRequest(undefined);
+  }
+
+  useEffect(() => {
+    if (open && requestedTab) onTabUsed?.();
+  }, [open, requestedTab, onTabUsed]);
 
   useEffect(() => {
     if (!open || !target) return;
@@ -176,14 +212,34 @@ export function BankPanel({
     setSeed(undefined);
   }
 
-  async function draw() {
+  /** 按薄弱考点挑一道；题库里没题时给一句说明。 */
+  async function drawRecommended(signal: AbortSignal): Promise<BankQuestion | undefined> {
+    const exclude = walk.pages[walk.at]?.questions.map((question) => question.id) ?? [];
+    const result = await recommendQuestions({ subject, limit: 1, exclude }, signal);
+    if (result.questions.length === 0) {
+      setNotice("这个科目还没有能挑的题，换个科目试试。");
+      setWeakNote(undefined);
+      return undefined;
+    }
+    setWeakNote(
+      result.fallback
+        ? "还没有足够记录，已随机挑题。"
+        : `按你的薄弱和到期考点挑题：${result.topics.join("、")}`,
+    );
+    return result.questions[0];
+  }
+
+  async function draw(recommended = weak) {
     drawRequest.current?.abort();
     const controller = new AbortController();
     drawRequest.current = controller;
     setDrawing(true);
     setNotice(undefined);
+    if (!recommended) setWeakNote(undefined);
     try {
-      const question = await drawQuestion({ subject, year, kind, topic }, controller.signal);
+      const question = recommended
+        ? await drawRecommended(controller.signal)
+        : await drawQuestion({ subject, year, kind, topic, mark }, controller.signal);
       if (controller.signal.aborted) return;
       if (!question) {
         setNotice("这个筛选下没有题目，换一个条件试试。");
@@ -247,15 +303,32 @@ export function BankPanel({
         onYear={setYear}
         onKind={setKind}
         onTopic={setTopic}
+        onMark={setMark}
+        disabled={weak}
       />
       <div className="bank-filter-actions">
         <Button type="primary" icon={<ThunderboltOutlined />} loading={drawing} onClick={() => void draw()}>
           随机一题
         </Button>
+        <label className="bank-weak">
+          <Switch
+            size="small"
+            checked={weak}
+            onChange={(checked) => {
+              setWeak(checked);
+              setWeakNote(undefined);
+              // 拨开就按新的口径抽一道，别留着上一道让人以为没生效。
+              if (checked) void draw(true);
+            }}
+          />
+          <span>推荐：我的薄弱点</span>
+        </label>
         {walk.pages.length > 0 && <Button onClick={() => setWalk({ pages: [], at: -1 })}>重新开始</Button>}
       </div>
       {failed && <Alert type="warning" showIcon title="题库读不出来，确认后端已导入真题。" />}
       {notice && <Alert type="info" showIcon title={notice} />}
+      {weak && weakNote && <p className="bank-note">{weakNote}</p>}
+      {marks.failed && <p className="bank-note">标记没能读出来，收藏和「不确定」暂时不能改。</p>}
       {searching && <BankSearchList shown={search.shown} onOpen={(question) => void openFound(question)} />}
       {page ? (
         <QuestionPage
@@ -268,8 +341,11 @@ export function BankPanel({
           onReset={reset}
           onAsk={onAsk}
           onBookmark={onBookmark}
+          marks={marks.marks}
+          onMark={marks.toggle}
           onPrev={walk.at > 0 ? back : undefined}
           onNext={() => void draw()}
+          onBoard={() => setDraft({ key: "practice", title: "练习 · 草稿" })}
           active={open && tab === "practice"}
           enter={enter}
           turning={drawing}
@@ -288,7 +364,11 @@ export function BankPanel({
   return (
     <Drawer
       open={open}
-      onClose={onClose}
+      onClose={() => {
+        // 面板关了草稿也收起来，重开时不会自己弹出来；笔迹还留着。
+        setDraft(undefined);
+        onClose();
+      }}
       placement="right"
       size={mode === "full" ? "100vw" : "min(560px, 100vw)"}
       title="历年真题"
@@ -324,6 +404,9 @@ export function BankPanel({
                   onReset={reset}
                   onAsk={onAsk}
                   onBookmark={onBookmark}
+                  marks={marks.marks}
+                  onMark={marks.toggle}
+                  onBoard={(key, title) => setDraft({ key, title })}
                 />
               ),
             },
@@ -331,6 +414,15 @@ export function BankPanel({
             { key: "stats", label: "规律", children: <BankStatsView /> },
           ]}
         />
+        {open && draft && (
+          <DraftBoard
+            key={draft.key}
+            title={draft.title}
+            strokes={drafts[draft.key] ?? []}
+            onChange={(next) => setDrafts((current) => ({ ...current, [draft.key]: next }))}
+            onClose={() => setDraft(undefined)}
+          />
+        )}
       </div>
     </Drawer>
   );

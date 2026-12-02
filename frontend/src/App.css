@@ -2837,56 +2837,6 @@ h4.learning-subhead {
   }
 }
 
-/* 快捷提问：浮在右下角的临时对话（试卷 / 真题里「问 AI」）。
-   关闭即毁，不写会话列表；右上角「全屏」才带着消息去主界面。
-   位置按可见视口（--vv-*）算，软键盘弹出时整块浮窗跟着往上收。 */
-.quick-chat {
-  position: fixed;
-  right: calc(16px + var(--safe-right));
-  top: calc(
-    var(--vv-top-safe) + var(--vv-height-safe) - min(680px, calc(var(--vv-height-safe) - 88px)) -
-      16px - var(--safe-bottom)
-  );
-  z-index: 1250;
-  display: flex;
-  flex-direction: column;
-  width: min(440px, calc(100vw - 32px - var(--safe-left) - var(--safe-right)));
-  height: min(680px, calc(var(--vv-height-safe) - 88px));
-  overflow: hidden;
-  background: var(--panel);
-  border: 0.5px solid var(--separator-strong);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-sheet);
-}
-
-.quick-chat-head {
-  display: flex;
-  gap: var(--space-1);
-  align-items: center;
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
-  border-bottom: 0.5px solid var(--separator-hairline);
-}
-
-.quick-chat-title {
-  font-size: var(--text-subheadline);
-  font-weight: 600;
-}
-
-.quick-chat-hint {
-  margin-right: auto;
-  font-size: var(--text-caption);
-  color: var(--muted);
-}
-
-.quick-chat-body {
-  flex: 1;
-  min-height: 0;
-}
-
-.quick-chat-body .chat {
-  height: 100%;
-}
-
 /* 回试卷成绩：从成绩页去了主对话后浮在输入框上面，点一下直接回到那场考试的成绩页。
    比「回到最新」再高一点，两个按钮同时出现时不叠在一起。 */
 .exam-return {

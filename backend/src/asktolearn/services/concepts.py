@@ -71,6 +71,13 @@ class Concept:
 
 
 @dataclass(frozen=True)
+class AddedConcept:
+    name: str
+    display: str
+    created: bool  # False：早就在表里，只是把复习提前到了现在
+
+
+@dataclass(frozen=True)
 class LearningStats:
     attempts: int
     correct: int
@@ -319,7 +326,8 @@ class ConceptStore:
     def weak(self, limit: int, now: datetime | None = None) -> list[Concept]:
         """作答不少而正确率低的，或者最近一次刚答错的；正确率低的在前。"""
         return self._concepts(
-            "(attempts >= 2 AND correct * 1.0 / attempts < 0.6) OR streak = 0",
+            # 手动加入复习的知识点 streak 也是 0，但没做过题，不算「刚答错」。
+            "(attempts >= 2 AND correct * 1.0 / attempts < 0.6) OR (attempts > 0 AND streak = 0)",
             "correct * 1.0 / attempts, last_at DESC, name",
             (limit,),
             now,
@@ -335,6 +343,31 @@ class ConceptStore:
                 " FROM concepts"
             ).fetchone()
         return LearningStats(*row)
+
+    def add_for_review(self, concept: str, now: datetime | None = None) -> AddedConcept:
+        """学生手动要求复习：新知识点今天到期，已有的只把到期时间提前到现在。
+
+        新知识点按「第一次就答错」的稳定度起步（学生是因为没把握才加的），统计从 0 开始；
+        已有的不碰作答统计和稳定度，也不会把更早的到期时间往后推。名字不合格抛 `ValueError`。
+        """
+        name, display = concept_names(concept)
+        moment = iso((now or datetime.now(UTC)).astimezone(UTC))
+        memory = fsrs.first_review(fsrs.Rating.AGAIN)
+        with contextlib.closing(self._db.connect()) as connection, connection:
+            created = connection.execute(
+                "INSERT INTO concepts (name, display, attempts, correct, streak, last_at, due_at,"
+                " stability, difficulty) VALUES (?, ?, 0, 0, 0, ?, ?, ?, ?)"
+                " ON CONFLICT (name) DO NOTHING",
+                (name, display, moment, moment, memory.stability, memory.difficulty),
+            ).rowcount
+            if not created:
+                connection.execute(
+                    "UPDATE concepts SET due_at = MIN(due_at, ?) WHERE name = ?", (moment, name)
+                )
+            (stored,) = connection.execute(
+                "SELECT display FROM concepts WHERE name = ?", (name,)
+            ).fetchone()
+        return AddedConcept(name, stored, bool(created))
 
     def delete_concept(self, name: str) -> bool:
         with contextlib.closing(self._db.connect()) as connection, connection:

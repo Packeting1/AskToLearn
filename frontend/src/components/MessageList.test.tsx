@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
 import type { UIMessage } from "ai";
+import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { NO_CAPABILITIES } from "../lib/api";
-import type { ActionName } from "../lib/actions";
+import type { UiAction } from "../lib/actions";
 import type { ConversationSummary } from "../lib/history";
+import type { Starter } from "../lib/learning";
+import type { TodayPlan } from "../lib/plan";
 import type { ToolCall } from "../lib/messages";
 import { MessageList } from "./MessageList";
 
@@ -50,10 +53,18 @@ function render(
     onOpenChild?: (id: string) => void;
     showWelcome?: boolean;
     scrollToMessageId?: string;
-    starters?: { label: string; text: string }[];
+    starters?: Starter[];
     onStart?: (text: string) => void;
+    todayPlan?: TodayPlan | null;
     onToolOutput?: (tool: ToolCall, output: unknown) => void;
-    onAction?: (action: ActionName) => boolean;
+    onAction?: (action: UiAction) => boolean;
+    status?: "ready" | "submitted" | "streaming";
+    tts?: boolean;
+    onRegenerate?: () => void;
+    onBookmarkAnswer?: (messageId: string, text: string) => Promise<boolean | void> | void;
+    onEditQuestion?: (messageId: string, text: string) => void;
+    onFollowUp?: (text: string) => void;
+    answerExtra?: (message: UIMessage) => ReactNode;
   } = {},
 ): HTMLElement {
   const container = document.createElement("div");
@@ -63,8 +74,8 @@ function render(
     createRoot(container).render(
       <MessageList
         messages={messages}
-        status="ready"
-        capabilities={NO_CAPABILITIES}
+        status={options.status ?? "ready"}
+        capabilities={{ ...NO_CAPABILITIES, tts: options.tts ?? false }}
         speaking={null}
         showThinking
         childSessions={options.childSessions ?? []}
@@ -73,10 +84,16 @@ function render(
         onOpenChild={options.onOpenChild ?? (() => {})}
         onToolOutput={options.onToolOutput}
         onAction={options.onAction}
+        onRegenerate={options.onRegenerate}
+        onBookmarkAnswer={options.onBookmarkAnswer}
+        onEditQuestion={options.onEditQuestion}
+        onFollowUp={options.onFollowUp}
+        answerExtra={options.answerExtra}
         showWelcome={options.showWelcome}
         scrollToMessageId={options.scrollToMessageId}
         starters={options.starters}
         onStart={options.onStart}
+        todayPlan={options.todayPlan}
         endRef={{ current: null }}
       />,
     );
@@ -189,10 +206,9 @@ describe("MessageList", () => {
     ]);
     expect(chips("a2")).toEqual(["「别的引用」 · 1 轮"]);
 
-    // 气泡在正文和来源之后、整条回答的最后。
+    // 气泡在正文和来源之后；再后面才是回答操作栏。
     const answer = container.querySelector('[data-message-id="a1"]') as HTMLElement;
-    const last = answer.lastElementChild as HTMLElement;
-    expect(last.className).toBe("btw-chips");
+    expect((answer.lastElementChild as HTMLElement).className).toBe("answer-actions");
     expect(answer.innerHTML.indexOf("第二段")).toBeLessThan(answer.innerHTML.indexOf("btw-chips"));
     expect(answer.innerHTML.indexOf("参考了 1 个网页")).toBeLessThan(
       answer.innerHTML.indexOf("btw-chips"),
@@ -214,6 +230,56 @@ describe("MessageList", () => {
     expect(buttons.map((button) => button.textContent)).toEqual(["考我一道题", "复习到期的 2 个知识点"]);
     act(() => (buttons[1] as HTMLElement).click());
     expect(onStart).toHaveBeenCalledExactlyOnceWith("复习一下");
+  });
+
+  it("起手按钮里带入口的（模拟考）交给界面，不当作一句话发出去", () => {
+    const onStart = vi.fn();
+    const onAction = vi.fn(() => true);
+    const container = render([], {
+      starters: [{ label: "做一套模拟考", open: "open_exam" }],
+      onStart,
+      onAction,
+    });
+
+    act(() => container.querySelector<HTMLElement>(".starters button")?.click());
+
+    expect(onAction).toHaveBeenCalledExactlyOnceWith("open_exam");
+    expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it("今天有计划时在起手按钮上方显示一张卡，点它去计划页；没有就不占位置", () => {
+    const onAction = vi.fn(() => true);
+    const plan: TodayPlan = {
+      total: 3,
+      done: 1,
+      overdue: 1,
+      items: [
+        { id: 1, text: "极限 20 题", done: false, progress: 40 },
+        { id: 2, text: "背单词", done: false, progress: 0 },
+      ],
+    };
+
+    const container = render([], {
+      todayPlan: plan,
+      onAction,
+      starters: [{ label: "考我一道题", text: "考我一道题。" }],
+    });
+    const card = container.querySelector<HTMLElement>(".today-plan");
+
+    expect(card?.textContent).toContain("今天的计划");
+    expect(card?.textContent).toContain("3 项，完成 1 项，含 1 项逾期");
+    expect(card?.textContent).toContain("极限 20 题");
+    expect(card?.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("40");
+    // 卡片排在起手按钮上面，先看到今天要做什么。
+    const starters = container.querySelector(".starters");
+    expect(card && starters && card.compareDocumentPosition(starters)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+
+    act(() => card?.click());
+    expect(onAction).toHaveBeenCalledExactlyOnceWith("open_plan");
+
+    expect(render([]).querySelector(".today-plan")).toBeNull();
   });
 
   it("没有起手按钮、子会话、已有消息时都不显示起手区", () => {
@@ -315,7 +381,7 @@ describe("MessageList", () => {
       input: suggestion,
     };
     const onToolOutput = vi.fn();
-    const onAction = vi.fn((action: ActionName) => action === "open_plan");
+    const onAction = vi.fn((action: UiAction) => action === "open_plan");
     const container = render([user("u1", "问"), assistant("a1", [tool])], { onToolOutput, onAction });
 
     expect(container.querySelector(".action-card .action-title")?.textContent).toBe(suggestion.title);
@@ -367,3 +433,151 @@ describe("MessageList", () => {
     expect(onOpenChild).toHaveBeenCalledExactlyOnceWith("c2");
   });
 });
+
+
+describe("回答的操作栏、追问与编辑提问", () => {
+  const turns = (): UIMessage[] => [
+    user("u1", "第一问"),
+    assistant("a1", [{ type: "text", text: "第一答", state: "done" }]),
+    user("u2", "第二问"),
+    assistant("a2", [{ type: "text", text: "第二答", state: "done" }]),
+  ];
+
+  /** 等复制 / 收藏这类异步回调落地后的那次渲染。 */
+  async function flush() {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  it("复制整条回答：Markdown 原文进剪贴板，图标变成已复制", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    try {
+      const container = render([
+        user("u1", "问"),
+        assistant("a1", [{ type: "text", text: "第一段\n\n第二段" }]),
+      ]);
+      const button = container.querySelector('[aria-label="复制回答"]') as HTMLElement;
+      act(() => button.click());
+      await flush();
+
+      expect(writeText).toHaveBeenCalledExactlyOnceWith("第一段\n\n第二段");
+      expect(container.querySelector('[aria-label="已复制"]')).not.toBeNull();
+    } finally {
+      delete (navigator as { clipboard?: unknown }).clipboard;
+    }
+  });
+
+  it("只有最后一条回答能重新生成，生成中不显示", () => {
+    const onRegenerate = vi.fn();
+    const container = render(turns(), { onRegenerate });
+    expect(container.querySelector('[data-message-id="a1"] [aria-label="重新生成"]')).toBeNull();
+
+    act(() => (container.querySelector('[data-message-id="a2"] [aria-label="重新生成"]') as HTMLElement).click());
+    expect(onRegenerate).toHaveBeenCalledOnce();
+
+    const streaming = render(turns(), { onRegenerate, status: "streaming" });
+    expect(streaming.querySelector('[aria-label="重新生成"]')).toBeNull();
+  });
+
+  it("收藏整条回答：成功后变成已收藏，再点不会重复提交", async () => {
+    const onBookmarkAnswer = vi.fn(async () => true);
+    const container = render(turns(), { onBookmarkAnswer });
+    const saved = () => container.querySelector('[data-message-id="a2"] [aria-label="已收藏"]');
+    expect(saved()).toBeNull();
+
+    act(() => (container.querySelector('[data-message-id="a2"] [aria-label="收藏回答"]') as HTMLElement).click());
+    await flush();
+    expect(onBookmarkAnswer).toHaveBeenCalledExactlyOnceWith("a2", "第二答");
+    expect(saved()).not.toBeNull();
+
+    act(() => (saved() as HTMLElement).click());
+    await flush();
+    expect(onBookmarkAnswer).toHaveBeenCalledOnce();
+  });
+
+  it("收藏失败时按钮不变，可以再点一次", async () => {
+    const onBookmarkAnswer = vi.fn(async () => false);
+    const container = render(turns(), { onBookmarkAnswer });
+    act(() => (container.querySelector('[data-message-id="a1"] [aria-label="收藏回答"]') as HTMLElement).click());
+    await flush();
+    expect(container.querySelector('[data-message-id="a1"] [aria-label="收藏回答"]')).not.toBeNull();
+  });
+
+  it("操作栏的空位只出现在最后一条回答上", () => {
+    const container = render(turns(), { answerExtra: (message) => <span className="probe">{message.id}</span> });
+    expect(container.querySelector('[data-message-id="a1"] .probe')).toBeNull();
+    expect(container.querySelector('[data-message-id="a2"] .probe')?.textContent).toBe("a2");
+  });
+
+  it("一键追问只挂在最后一条回答下，点了交出对应提问", () => {
+    const onFollowUp = vi.fn();
+    const container = render(turns(), { onFollowUp });
+    expect(container.querySelectorAll('[data-message-id="a1"] .follow-up')).toHaveLength(0);
+    const buttons = [...container.querySelectorAll('[data-message-id="a2"] .follow-up')];
+    expect(buttons.map((button) => button.textContent)).toEqual(["再讲简单点", "举个例子", "考我一道题"]);
+
+    act(() => (buttons[2] as HTMLElement).click());
+    expect(onFollowUp).toHaveBeenCalledExactlyOnceWith("围绕刚才讲的内容，考我一道题。");
+
+    // 子会话、快捷提问不给这个回调，就不显示。
+    expect(render(turns()).querySelector(".follow-up")).toBeNull();
+    // 生成中也不显示。
+    expect(render(turns(), { onFollowUp, status: "streaming" }).querySelector(".follow-up")).toBeNull();
+  });
+
+  it("编辑最后一条提问：预填原文、保留引用，确认后交出改过的文字", () => {
+    const onEditQuestion = vi.fn();
+    const container = render(
+      [user("u1", "> 引用的原文\n\n原来的问题"), assistant("a1", [{ type: "text", text: "原来的回答" }])],
+      { onEditQuestion },
+    );
+    expect(container.querySelectorAll('[aria-label="编辑提问"]')).toHaveLength(1);
+    act(() => (container.querySelector('[aria-label="编辑提问"]') as HTMLElement).click());
+
+    const field = container.querySelector('textarea[aria-label="编辑提问"]') as HTMLTextAreaElement;
+    expect(field.value).toBe("原来的问题");
+    expect(container.textContent).toContain("引用和图片保持不变");
+
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+    act(() => {
+      setter?.call(field, "换个问法");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() =>
+      (
+        [...container.querySelectorAll("button")].find(
+          (button) => button.textContent === "重新发送",
+        ) as HTMLElement
+      ).click(),
+    );
+    expect(onEditQuestion).toHaveBeenCalledExactlyOnceWith("u1", "> 引用的原文\n\n换个问法");
+    expect(container.querySelector("textarea")).toBeNull();
+  });
+
+  it("取消编辑：回到原来的提问，不交出去", () => {
+    const onEditQuestion = vi.fn();
+    const container = render(turns(), { onEditQuestion });
+    act(() => (container.querySelector('[aria-label="编辑提问"]') as HTMLElement).click());
+    act(() =>
+      (
+        [...container.querySelectorAll("button")].find(
+          (button) => button.textContent?.replace(/\s/g, "") === "取消",
+        ) as HTMLElement
+      ).click(),
+    );
+    expect(container.querySelector("textarea")).toBeNull();
+    expect(container.textContent).toContain("第二问");
+    expect(onEditQuestion).not.toHaveBeenCalled();
+  });
+
+  it("只有最后一条提问能编辑，生成中不给入口", () => {
+    const onEditQuestion = vi.fn();
+    expect(render(turns(), { onEditQuestion }).querySelectorAll('[aria-label="编辑提问"]')).toHaveLength(1);
+    expect(
+      render(turns(), { onEditQuestion, status: "streaming" }).querySelector('[aria-label="编辑提问"]'),
+    ).toBeNull();
+  });
+});
+

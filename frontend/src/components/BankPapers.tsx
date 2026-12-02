@@ -5,10 +5,12 @@ import {
   type Attempt,
   type BankPaper,
   type BankQuestion,
+  type MarkKind,
   type PaperDetail,
   SUBJECTS,
   fetchPaper,
   fetchPapers,
+  pageMark,
   pagesOf,
 } from "../lib/bank";
 import { Skeleton, SkeletonGroup } from "./Loading";
@@ -24,10 +26,25 @@ interface Props {
   onReset: (question: BankQuestion) => void;
   onAsk?: (text: string) => void;
   onBookmark?: (text: string) => void;
+  marks?: Record<string, MarkKind>;
+  onMark?: (questionId: string, kind: MarkKind) => Promise<MarkKind | null>;
+  /** 打开草稿纸：key 用来分开存每份卷的笔迹，title 写在草稿顶部。 */
+  onBoard?: (key: string, title: string) => void;
 }
 
 /** 试卷页签：按科目列出每一年的整卷；打开后一页一题，底部题号条贴着窗口下沿。 */
-export function BankPapers({ active, results, vision, onSubmit, onReset, onAsk, onBookmark }: Props) {
+export function BankPapers({
+  active,
+  results,
+  vision,
+  onSubmit,
+  onReset,
+  onAsk,
+  onBookmark,
+  marks,
+  onMark,
+  onBoard,
+}: Props) {
   const [papers, setPapers] = useState<BankPaper[]>();
   const [failed, setFailed] = useState(false);
   const [notice, setNotice] = useState<string>();
@@ -94,8 +111,13 @@ export function BankPapers({ active, results, vision, onSubmit, onReset, onAsk, 
           onReset={onReset}
           onAsk={onAsk}
           onBookmark={onBookmark}
+          marks={marks}
+          onMark={onMark}
           onPrev={paper.at > 0 ? () => go(paper.at - 1) : undefined}
           onNext={paper.at < pages.length - 1 ? () => go(paper.at + 1) : undefined}
+          onBoard={
+            onBoard && (() => onBoard(paper.detail.paper.id, `${paper.detail.paper.title} · 草稿`))
+          }
           active={active}
           enter={enter}
         />
@@ -104,13 +126,20 @@ export function BankPapers({ active, results, vision, onSubmit, onReset, onAsk, 
           sheetTitle={`${paper.detail.paper.title} · 全部题号`}
           progress={`${doneCount} / ${pages.length}`}
           chipClass="bank-number"
-          items={pages.map((item, index) => ({
-            key: item.section.id,
-            label: item.questions[0].number,
-            aria: `跳到第 ${item.questions[0].number} 题`,
-            current: index === paper.at,
-            state: item.questions.every((question) => results[question.id]) ? "is-done" : undefined,
-          }))}
+          items={pages.map((item, index) => {
+            const kinds = item.questions.map((question) => marks?.[question.id]);
+            const number = item.questions[0].number;
+            return {
+              key: item.section.id,
+              label: number,
+              aria: `跳到第 ${number} 题${kinds.includes("unsure") ? "（不确定）" : kinds.includes("star") ? "（已收藏）" : ""}`,
+              current: index === paper.at,
+              state: pageMark(
+                item.questions.every((question) => results[question.id]),
+                kinds,
+              ),
+            };
+          })}
           onSelect={go}
         />
       </div>

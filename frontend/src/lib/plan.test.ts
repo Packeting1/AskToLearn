@@ -14,6 +14,7 @@ import {
   progressOf,
   stepProgress,
   todayOpenCount,
+  todayPlan,
   updatePlanItem,
 } from "./plan";
 
@@ -170,5 +171,39 @@ describe("进度", () => {
     expect(daysLeftInMonth("2026-12-31")).toBe(1);
     expect(daysLeftInMonth("2026-02-01")).toBe(28);
     expect(daysLeftInMonth("2028-02-29")).toBe(1);
+  });
+});
+
+describe("todayPlan", () => {
+  const today = "2026-03-10";
+
+  it("今天没有日计划也没有逾期项时是 null（月目标不算）", () => {
+    expect(todayPlan([], today)).toBeNull();
+    expect(todayPlan([monthGoal(1, "2026-03"), item(2, "2026-03-11")], today)).toBeNull();
+    expect(todayPlan([item(3, "2026-03-09", { done: true })], today)).toBeNull();
+  });
+
+  it("统计今天和逾期的项，没做完的排在前面，只露前两项", () => {
+    const items = [
+      item(1, today, { done: true, progress: 100 }),
+      item(2, today, { progress: 40 }),
+      item(3, "2026-03-08", { progress: 10 }),
+      item(4, today),
+    ];
+    expect(todayPlan(items, today)).toEqual({
+      total: 4,
+      done: 1,
+      overdue: 1,
+      items: [
+        { id: 3, text: "项3", done: false, progress: 10 },
+        { id: 2, text: "项2", done: false, progress: 40 },
+      ],
+    });
+  });
+
+  it("全做完时仍给一张卡，露出做完的项", () => {
+    const plan = todayPlan([item(1, today, { done: true })], today);
+    expect(plan).toMatchObject({ total: 1, done: 1, overdue: 0 });
+    expect(plan?.items).toEqual([{ id: 1, text: "项1", done: true, progress: 100 }]);
   });
 });

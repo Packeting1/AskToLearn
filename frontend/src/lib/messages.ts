@@ -213,6 +213,13 @@ export function skipPending(messages: UIMessage[]): UIMessage[] {
   );
 }
 
+/** 这条消息里有没有题或询问在等学生作答。 */
+export function awaitsAnswer(message: UIMessage): boolean {
+  return message.parts.some(
+    (part) => isToolUIPart(part) && part.state === "input-available" && ASKING_TOOLS.has(getToolName(part)),
+  );
+}
+
 /** 最后一条助手消息里还在等学生回答的询问。 */
 export function pendingAskStudent(messages: UIMessage[]): ToolCall | undefined {
   for (let index = messages.length - 1; index >= 0; index--) {

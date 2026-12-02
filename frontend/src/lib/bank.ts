@@ -155,6 +155,8 @@ export interface QuestionQuery {
   kind?: string;
   topic?: string;
   q?: string;
+  /** 只看收藏过 / 标了不确定的题。 */
+  mark?: MarkKind;
   limit?: number;
   offset?: number;
 }
@@ -281,6 +283,62 @@ export async function drawQuestion(
   return page.questions[0] ?? first.questions[0];
 }
 
+export type MarkKind = "star" | "unsure";
+
+export const MARK_LABELS: Record<MarkKind, string> = { star: "收藏", unsure: "不确定" };
+
+export interface QuestionMark {
+  question_id: string;
+  kind: MarkKind;
+  note: string | null;
+}
+
+/** 标记会随时改，所以不进 `bankCache`：读的就是当前状态。 */
+export function fetchMarks(
+  query: { kind?: MarkKind; subject?: Subject } = {},
+  signal?: AbortSignal,
+  request?: FetchLike,
+): Promise<QuestionMark[]> {
+  return getJson<{ marks?: QuestionMark[] }>(`/bank/marks${queryString({ ...query })}`, signal, request).then(
+    (body) => body.marks ?? [],
+  );
+}
+
+/** 一题一个标记；`kind` 为 null 就是清掉。 */
+export async function setMark(
+  questionId: string,
+  kind: MarkKind | null,
+  request: FetchLike = backendRequest,
+): Promise<void> {
+  await call(request, `/bank/marks/${encodeURIComponent(questionId)}`, "PUT", { kind });
+}
+
+/** 题号上的小标记一次只显示一种：不确定 > 收藏 > 做过。 */
+export function pageMark(done: boolean, kinds: (MarkKind | undefined)[]): string | undefined {
+  if (kinds.includes("unsure")) return "is-unsure";
+  if (kinds.includes("star")) return "is-starred";
+  return done ? "is-done" : undefined;
+}
+
+export interface Recommendation {
+  questions: BankQuestion[];
+  /** 对上了的薄弱 / 到期考点；`fallback` 为真时它是空的，题是随机挑的。 */
+  topics: string[];
+  fallback: boolean;
+}
+
+export function recommendQuestions(
+  query: { subject?: Subject; limit?: number; exclude?: string[] },
+  signal?: AbortSignal,
+  request?: FetchLike,
+): Promise<Recommendation> {
+  const search = new URLSearchParams();
+  if (query.subject) search.set("subject", query.subject);
+  if (query.limit) search.set("limit", String(query.limit));
+  for (const id of query.exclude ?? []) search.append("exclude", id);
+  const text = search.toString();
+  return getJson<Recommendation>(`/bank/recommend${text ? `?${text}` : ""}`, signal, request);
+}
 /** 每次作答一个 id：服务端靠它幂等记账，同一次作答重试要沿用同一个。 */
 export function newAttemptId(): string {
   return crypto.randomUUID();

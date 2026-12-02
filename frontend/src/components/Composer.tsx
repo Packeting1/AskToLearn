@@ -1,10 +1,18 @@
-import { BulbOutlined, HighlightOutlined, PictureOutlined, ReadOutlined } from "@ant-design/icons";
+import {
+  BulbOutlined,
+  EditOutlined,
+  HighlightOutlined,
+  PictureOutlined,
+  ReadOutlined,
+} from "@ant-design/icons";
 import { Attachments, type AttachmentsProps, Sender } from "@ant-design/x";
 import { Button, Flex, type GetRef, Segmented, Tooltip, Typography, Upload } from "antd";
 import type { FileUIPart } from "ai";
 import { useEffect, useRef, useState } from "react";
 
+import { ImageEditor } from "./ImageEditor";
 import { type Capabilities, transcribe } from "../lib/api";
+import { createDraftWriter, loadDraft } from "../lib/drafts";
 import { describeError, describeMicError } from "../lib/errors";
 import { MAX_IMAGES, prepareImage } from "../lib/images";
 import {
@@ -48,6 +56,8 @@ interface ComposerProps {
   onAutoBoard?: () => Promise<File | undefined>;
   /** 外面递来的预填（画板旁观的提示）：id 变了才再填一次。 */
   prefill?: { id: number; text: string; files: File[] };
+  /** 这个会话的草稿键（通常是会话 id）；不传就不存草稿，比如一次性的快捷提问。 */
+  draftKey?: string;
 }
 
 let pictureCount = 0;
@@ -101,8 +111,11 @@ export function Composer({
   initialFiles,
   onAutoBoard,
   prefill,
+  draftKey,
 }: ComposerProps) {
-  const [text, setText] = useState("");
+  // 草稿按会话分开存：切走再回来、窗口被系统回收重开，没发出去的字都还在。
+  // ChatView 每个会话挂一个实例（key 是会话 id），所以打开时读一次就够。
+  const [text, setText] = useState(() => (draftKey ? loadDraft(draftKey) : ""));
   const [images, setImages] = useState<Picture[]>([]);
   const [phase, setPhase] = useState<RecordingPhase>("idle");
   const [seconds, setSeconds] = useState(0);
@@ -111,11 +124,37 @@ export function Composer({
   const [detailOpen, setDetailOpen] = useState(false);
   /** 还在压缩的图片数；压缩完才能发送，否则这张图会漏在这条消息外面。 */
   const [preparing, setPreparing] = useState(0);
+  /** 正在编辑的图片的 uid。 */
+  const [editing, setEditing] = useState<string>();
   const recorderRef = useRef<Recorder | null>(null);
   const startingRef = useRef(false);
   const aliveRef = useRef(true);
   const senderRef = useRef<GetRef<typeof Sender>>(null);
   const attachmentsRef = useRef<GetRef<typeof Attachments>>(null);
+  const draftWriter = useRef<ReturnType<typeof createDraftWriter>>(undefined);
+  const textRef = useRef("");
+
+  // 只有用户自己动的字才写草稿；预填和读出来的草稿走 setText，不会反过来改写存储。
+  function updateText(next: string) {
+    setText(next);
+    if (draftKey) (draftWriter.current ??= createDraftWriter()).write(draftKey, next);
+  }
+
+  useEffect(() => {
+    textRef.current = text;
+  }, [text]);
+
+  useEffect(() => {
+    // 卸载（切会话）和切后台（可能被系统直接回收，不保证卸载）时，把停手前还没写下去的那一版补上。
+    const flush = () => draftWriter.current?.flush();
+    document.addEventListener("visibilitychange", flush);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", flush);
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, []);
 
   useEffect(() => {
     aliveRef.current = true;
@@ -166,9 +205,21 @@ export function Composer({
   useEffect(() => {
     if (!prefill || prefilled.current === prefill.id) return;
     prefilled.current = prefill.id;
+    // 预填的文字优先于草稿，也不写进草稿。
     setText(prefill.text);
     void addImagesRef.current(prefill.files);
   }, [prefill]);
+
+  async function replaceImage(uid: string, file: File) {
+    setPreparing((count) => count + 1);
+    try {
+      const prepared = toPicture(await prepareImage(file));
+      setImages((current) => current.map((item) => (item.uid === uid ? prepared : item)));
+      setEditing(undefined);
+    } finally {
+      setPreparing((count) => count - 1);
+    }
+  }
 
   async function quoteBoard() {
     if (!onQuoteBoard) return;
@@ -217,7 +268,8 @@ export function Composer({
       if (!transcript) {
         setNotice("没有识别到内容，请再说一次");
       } else {
-        setText((current) => (current.trim() ? `${current.trim()} ${transcript}` : transcript));
+        const current = textRef.current;
+        updateText(current.trim() ? `${current.trim()} ${transcript}` : transcript);
       }
     } catch (error) {
       setNotice(error instanceof Error ? describeError(error) : "语音识别失败");
@@ -239,11 +291,12 @@ export function Composer({
   const canSend =
     (message !== undefined || images.length > 0) && phase === "idle" && preparing === 0;
 
+  // 生成中也能发：交给 onSend 去先停掉当前这一轮。
   async function submit() {
-    if (busy || !canSend) return;
+    if (!canSend) return;
     const parts = images.map(toPart);
     const outgoing = message ?? "";
-    setText("");
+    updateText("");
     setImages([]);
     setNotice(undefined);
     onQuoteChange(undefined);
@@ -259,10 +312,15 @@ export function Composer({
   }
 
   const toolsBusy = busy || phase !== "idle";
+  const current = images.find((picture) => picture.uid === editing);
+  const editingPicture = current?.url ? { url: current.url, name: current.name } : undefined;
   const status = [
     phase === "recording" ? `录音中 ${formatSeconds(seconds)}，点停止结束` : undefined,
     phase === "transcribing" ? "识别中…" : undefined,
     notice,
+    busy && canSend
+      ? `按 ${sendShortcut === "ctrl" ? "Ctrl+Enter" : "Enter"} 停止当前回答并发送`
+      : undefined,
   ].find((line) => line !== undefined);
 
   return (
@@ -271,7 +329,7 @@ export function Composer({
       value={text}
       onChange={(next) => {
         setNotice(undefined);
-        setText(next);
+        updateText(next);
       }}
       onSubmit={() => void submit()}
       onKeyDown={(event) => {
@@ -285,6 +343,12 @@ export function Composer({
             void submit();
             return;
           }
+          return false;
+        }
+        // Sender 在生成中不提交；有内容时回车 = 停止并追问。
+        if (busy && canSend && !event.shiftKey && !modified) {
+          event.preventDefault();
+          void submit();
           return false;
         }
       }}
@@ -365,6 +429,20 @@ export function Composer({
                 getDropContainer={() => senderRef.current?.nativeElement}
                 placeholder={{ title: "拖到这里添加图片" }}
               />
+              {images.length > 0 && (
+                <div className="composer-edit-row">
+                  {images.map((picture, index) => (
+                    <Button
+                      key={picture.uid}
+                      size="small"
+                      icon={<EditOutlined />}
+                      onClick={() => setEditing(picture.uid)}
+                    >
+                      {images.length > 1 ? `编辑第 ${index + 1} 张` : "编辑图片"}
+                    </Button>
+                  ))}
+                </div>
+              )}
             </Sender.Header>
           )}
         </>
@@ -447,11 +525,18 @@ export function Composer({
         </Flex>
       )}
       footer={
-        status && (
-          <Typography.Text type={phase === "recording" ? "danger" : "secondary"}>
-            {status}
-          </Typography.Text>
-        )
+        <>
+          {status && (
+            <Typography.Text type={phase === "recording" ? "danger" : "secondary"}>
+              {status}
+            </Typography.Text>
+          )}
+          <ImageEditor
+            picture={editingPicture}
+            onCancel={() => setEditing(undefined)}
+            onConfirm={(file) => replaceImage(editing ?? "", file)}
+          />
+        </>
       }
     />
   );

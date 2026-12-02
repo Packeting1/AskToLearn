@@ -1,0 +1,161 @@
+/* 图片编辑器：旋转 + 拖动裁剪框。手柄命中 44pt，画布以外的颜色取 App.css 的 tokens。 */
+
+.image-editor-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  min-height: 160px;
+  /* 手柄会伸到图的外面，给它留出命中的地方。 */
+  padding: 22px;
+}
+
+/* 画布按原比例显示：宽度跟着容器、高度封顶到 60vh，替换元素会自己保持长宽比，
+   裁剪框的百分比坐标因此和画布一一对应，不会因为拉伸而错位。 */
+.image-editor-stage {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  /* 图和框都由指针拖动，不能让浏览器把它当成滚动。 */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.image-editor-stage canvas {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: min(60vh, 560px);
+  border-radius: var(--radius-xs);
+}
+
+/* 框外压暗：开一个透明的「窗口」，用超大的阴影盖住其余部分。 */
+.image-editor-dim {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: var(--radius-xs);
+  pointer-events: none;
+}
+
+.image-editor-window {
+  position: absolute;
+  box-shadow: 0 0 0 9999px rgb(0 0 0 / 55%);
+}
+
+.image-editor-crop {
+  position: absolute;
+  cursor: move;
+  touch-action: none;
+  border: 2px solid var(--label-on-accent);
+}
+
+.image-editor-handle {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+}
+
+.image-editor-handle::after {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 14px;
+  height: 14px;
+  content: "";
+  background: var(--label-on-accent);
+  border-radius: var(--radius-pill);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 35%);
+}
+
+.image-editor-handle-nw {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+
+.image-editor-handle-n {
+  top: 0;
+  left: 50%;
+  cursor: ns-resize;
+}
+
+.image-editor-handle-ne {
+  top: 0;
+  left: 100%;
+  cursor: nesw-resize;
+}
+
+.image-editor-handle-e {
+  top: 50%;
+  left: 100%;
+  cursor: ew-resize;
+}
+
+.image-editor-handle-se {
+  top: 100%;
+  left: 100%;
+  cursor: nwse-resize;
+}
+
+.image-editor-handle-s {
+  top: 100%;
+  left: 50%;
+  cursor: ns-resize;
+}
+
+.image-editor-handle-sw {
+  top: 100%;
+  left: 0;
+  cursor: nesw-resize;
+}
+
+.image-editor-handle-w {
+  top: 50%;
+  left: 0;
+  cursor: ew-resize;
+}
+
+
+.image-editor-error {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-footnote);
+  color: var(--system-red);
+}
+
+.image-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.image-editor-tools {
+  display: flex;
+  gap: var(--space-2);
+}
+
+/* 输入框图片列表下面的「编辑」入口：每个附件一颗，触屏也要够大。 */
+.composer-edit-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 0 var(--space-3) var(--space-2);
+}
+
+@media (pointer: coarse) {
+  .composer-edit-row .ant-btn {
+    min-height: 36px;
+  }
+}
+
+@media (pointer: coarse) {
+  .image-editor-actions .ant-btn {
+    min-width: var(--row-min);
+    height: var(--row-min);
+  }
+}

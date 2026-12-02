@@ -528,3 +528,82 @@
   gap: 8px;
   align-items: flex-start;
 }
+
+/* 题目标记按钮和「推荐：我的薄弱点」开关：都在练习页的操作条上。 */
+.bank-mark[aria-pressed="true"] {
+  color: var(--ant-color-warning);
+}
+
+.bank-weak {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: var(--row-min);
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+/* 阅读题：宽屏两栏并排（文章钉在左栏），窄屏一次只看一块，右下角一颗胶囊切换。 */
+.bank-question {
+  container-type: inline-size;
+}
+
+.bank-reader.is-reading .bank-reader-rail {
+  display: none;
+}
+
+.bank-reader.is-reading.is-open .bank-reader-rail {
+  display: block;
+}
+
+.bank-reader.is-reading.is-open .bank-reader-article {
+  display: none;
+}
+
+.bank-reader-toggle {
+  position: fixed;
+  right: 20px;
+  bottom: calc(78px + var(--safe-bottom));
+  z-index: 4;
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--panel);
+  border: 0.5px solid var(--border);
+  border-radius: 999px;
+  box-shadow: var(--shadow-panel);
+}
+
+.bank-reader-toggle:active {
+  transform: scale(0.98);
+}
+
+@container (min-width: 760px) {
+  .bank-reader.is-reading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-4);
+    align-items: start;
+  }
+
+  .bank-reader.is-reading .bank-reader-article {
+    position: sticky;
+    top: 0;
+    display: block;
+    max-height: 66vh;
+    padding-right: var(--space-2);
+    overflow: auto;
+  }
+
+  .bank-reader.is-reading .bank-reader-rail,
+  .bank-reader.is-reading.is-open .bank-reader-rail {
+    display: block;
+  }
+
+  .bank-reader-toggle {
+    display: none;
+  }
+}

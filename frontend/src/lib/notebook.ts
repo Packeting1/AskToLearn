@@ -19,6 +19,9 @@ export interface Bookmark {
 /** 和后端备注的长度上限一致，超了后端会拒绝。 */
 export const NOTE_MAX = 500;
 
+/** 摘录正文的长度上限，和后端一致；整条回答比它长就收不进笔记本。 */
+export const BOOKMARK_TEXT_MAX = 4000;
+
 /** 一次取多少条：后端默认也是 50，上限 100。 */
 export const PAGE_SIZE = 50;
 

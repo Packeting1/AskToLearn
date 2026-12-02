@@ -696,3 +696,172 @@ describe("ChatView 的回到最新按钮", () => {
     expect(scrollIntoView).toHaveBeenCalledWith({ block: "end", behavior: "auto" });
   });
 });
+
+describe("ChatView 的出错重试、断网与追问", () => {
+  const answered: UIMessage[] = [
+    { id: "u0", role: "user", parts: [{ type: "text", text: "讲讲极限" }] },
+    { id: "a0", role: "assistant", parts: [{ type: "text", text: "极限是……" }] },
+  ];
+
+  function type(text: string) {
+    const field = host.querySelector("textarea") as HTMLTextAreaElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+    act(() => {
+      setter?.call(field, text);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    return field;
+  }
+
+  /** 等请求、流和随之而来的渲染都落地（act 里等不到流式更新的提交）。 */
+  async function pause() {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await tick();
+  }
+
+  function enter(field: HTMLTextAreaElement) {
+    act(() => {
+      field.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+    });
+  }
+
+  it("出错时保留已经写出来的正文，错误条上有「重试」，点了重新生成上一条回答", async () => {
+    replies.push(new Response('{"detail":"模型服务出错"}', { status: 500 }));
+    render({ initialMessages: answered });
+    await ask("再问一个");
+    await pause();
+
+    expect(host.textContent).toContain("极限是……");
+    expect(host.querySelector(".chat-alert")?.textContent).toContain("模型服务出错");
+
+    // antd 会在两个汉字的按钮中间插一个空格。
+    const labels = [...host.querySelectorAll(".chat-alert button")].map((button) =>
+      button.textContent?.replace(/\s/g, ""),
+    );
+    expect(labels).toEqual(expect.arrayContaining(["重试", "关闭"]));
+    const retry = [...host.querySelectorAll(".chat-alert button")].find(
+      (button) => button.textContent?.replace(/\s/g, "") === "重试",
+    ) as HTMLElement;
+    act(() => retry.click());
+    await pause();
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const sent = requests()[1] as unknown as { trigger?: string; messages: UIMessage[] };
+    expect(sent.trigger).toBe("regenerate-message");
+    expect(sent.messages[sent.messages.length - 1].role).toBe("user");
+    // 新的这一轮成功后错误条自己收起来。
+    expect(host.querySelector(".chat-alert")).toBeNull();
+  });
+
+  it("断网时输入框上方有一行提示，恢复在线后自己消失", async () => {
+    Object.defineProperty(navigator, "onLine", { configurable: true, value: false });
+    render({ initialMessages: answered });
+    await tick();
+    expect(host.querySelector(".chat-offline")?.textContent).toContain("网络已断开");
+
+    Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
+    await act(async () => {
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(host.querySelector(".chat-offline")).toBeNull();
+    delete (navigator as { onLine?: boolean }).onLine;
+  });
+
+  it("生成中在输入框里回车：先停下这一轮，再发出新的提问", async () => {
+    const live = liveStream();
+    replies.push(live.response);
+    render({ initialMessages: answered });
+    await ask("第一问");
+    await tick();
+    expect(host.querySelector(".ant-bubble-loading")).not.toBeNull();
+
+    const field = type("第二问");
+    enter(field);
+    // 收尾这一轮，stop() 才能等到 completion，新的请求随后发出。
+    live.send({ type: "text-end", id: "t" });
+    live.send({ type: "finish-step" });
+    live.send({ type: "finish" });
+    live.send("[DONE]");
+    await pause();
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const second = requests()[1];
+    const last = second.messages[second.messages.length - 1];
+    expect(last.role).toBe("user");
+    expect(last.parts[0]).toMatchObject({ type: "text", text: "第二问" });
+    expect(host.querySelector(".ant-bubble-loading")).toBeNull();
+  });
+
+  it("一键追问只挂在最后一条回答下，点了直接发出对应提问", async () => {
+    render({ initialMessages: answered, showFollowUps: true });
+    await tick();
+    const buttons = [...host.querySelectorAll(".follow-up")];
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      "再讲简单点",
+      "举个例子",
+      "考我一道题",
+    ]);
+
+    act(() => (buttons[1] as HTMLElement).click());
+    await settle(1);
+    const sent = requests()[0];
+    const last = sent.messages[sent.messages.length - 1];
+    expect(last.parts[0]).toMatchObject({ type: "text", text: "举一个具体的例子。" });
+  });
+
+  it("子会话（不给 onFollowUp）不显示一键追问", async () => {
+    render({ initialMessages: answered });
+    await tick();
+    expect(host.querySelector(".follow-up")).toBeNull();
+  });
+
+  it("编辑最后一条提问：截掉它和后面的回答，用改过的文字重发", async () => {
+    const messages: UIMessage[] = [
+      { id: "u0", role: "user", parts: [{ type: "text", text: "> 引用的原文\n\n原来的问题" }] },
+      { id: "a0", role: "assistant", parts: [{ type: "text", text: "原来的回答" }] },
+    ];
+    render({ initialMessages: messages });
+    await tick();
+
+    act(() => (host.querySelector('[aria-label="编辑提问"]') as HTMLElement).click());
+    const field = host.querySelector('textarea[aria-label="编辑提问"]') as HTMLTextAreaElement;
+    expect(field.value).toBe("原来的问题");
+    expect(host.textContent).toContain("引用和图片保持不变");
+
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+    act(() => {
+      setter?.call(field, "换个问法");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() =>
+      (
+        [...host.querySelectorAll("button")].find(
+          (button) => button.textContent === "重新发送",
+        ) as HTMLElement
+      ).click(),
+    );
+    await settle(1);
+
+    const sent = requests()[0];
+    const last = sent.messages[sent.messages.length - 1];
+    expect(last.role).toBe("user");
+    expect(last.parts[0]).toMatchObject({ type: "text", text: "> 引用的原文\n\n换个问法" });
+    expect(sent.messages).toHaveLength(1);
+  });
+
+  it("生成中不给编辑入口", async () => {
+    const live = liveStream();
+    replies.push(live.response);
+    render({ initialMessages: answered });
+    await ask("再问一个");
+    await tick();
+    expect(host.querySelector('[aria-label="编辑提问"]')).toBeNull();
+
+    live.send({ type: "finish-step" });
+    live.send({ type: "finish" });
+    live.send("[DONE]");
+    await tick();
+  });
+});

@@ -474,6 +474,85 @@ def test_a_broken_database_raises_instead_of_hiding_the_error(tmp_path: Path) ->
         build_learning_instructions(LearningStore(path), T0)
 
 
+# ---- 手动加入复习 ----
+
+
+def test_adding_a_new_concept_makes_it_due_now_without_any_attempts(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+
+    added = store.add_for_review("  极限 ", T0)
+
+    assert (added.name, added.display, added.created) == ("极限", "极限", True)
+    concept = _only(store)
+    assert (concept.attempts, concept.correct, concept.streak) == (0, 0, 0)
+    assert concept.due_at == _iso(T0)
+    assert [c.name for c in store.due(10, T0)] == ["极限"]
+    # 没做过题，不算刚答错
+    assert store.weak(10, T0) == []
+
+
+def test_adding_an_existing_concept_only_pulls_the_review_forward(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    _Quiz(store)("Taylor 公式", True, at=T0)
+    before = _only(store, "taylor 公式")
+    assert before.due_at > _iso(T0)
+
+    added = store.add_for_review("ＴＡＹＬＯＲ  公式", T0 + timedelta(hours=1))
+
+    assert (added.name, added.display, added.created) == ("taylor 公式", "Taylor 公式", False)
+    after = _only(store, "taylor 公式")
+    assert after.due_at == _iso(T0 + timedelta(hours=1))
+    assert (after.attempts, after.correct, after.streak, after.stability) == (
+        before.attempts,
+        before.correct,
+        before.streak,
+        before.stability,
+    )
+
+
+def test_adding_never_pushes_an_earlier_due_time_back(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    store.record_quiz("c1", "极限", False, at=T0)
+    due = _only(store).due_at
+
+    store.add_for_review("极限", T0 + timedelta(days=30))
+    assert _only(store).due_at == due
+
+    assert store.add_for_review("极限", T0).created is False
+    assert _only(store).due_at == min(due, _iso(T0))
+
+
+def test_adding_twice_is_idempotent_and_a_deleted_concept_can_be_added_again(
+    tmp_path: Path,
+) -> None:
+    store = _store(tmp_path)
+
+    assert store.add_for_review("极限", T0).created is True
+    assert store.add_for_review("极限", T0).created is False
+    assert store.stats().concepts == 1
+
+    assert store.delete_concept("极限") is True
+    assert store.add_for_review("极限", T0).created is True
+    assert store.stats().concepts == 1
+
+
+def test_an_added_concept_is_scheduled_by_the_next_real_answer(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    store.add_for_review("极限", T0)
+
+    store.record_quiz("c1", "极限", True, at=T0 + timedelta(days=1))
+
+    concept = _only(store)
+    assert (concept.attempts, concept.correct, concept.streak) == (1, 1, 1)
+    assert concept.due_at > _iso(T0 + timedelta(days=1))
+
+
+@pytest.mark.parametrize("name", ["", "   ", "字" * (MAX_CONCEPT_CHARS + 1)])
+def test_adding_an_unusable_name_is_rejected(tmp_path: Path, name: str) -> None:
+    with pytest.raises(ValueError):
+        _store(tmp_path).add_for_review(name, T0)
+
+
 # ---- 接口 ----
 
 
@@ -577,6 +656,38 @@ def test_a_concept_can_be_deleted_by_name(tmp_path: Path) -> None:
     assert client.delete("/learning/concepts/l'hôpital 法则/应用").status_code == 204
     assert client.delete("/learning/concepts/l'hôpital 法则/应用").status_code == 404
     assert client.get("/learning").json()["recent"] == []
+
+
+def test_a_concept_can_be_added_to_the_review_over_http(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+
+    first = client.post("/learning/concepts", json={"name": " 洛必达 法则 ", "note": "忽略"})
+    again = client.post("/learning/concepts", json={"name": "洛必达 法则"})
+
+    assert first.status_code == 201
+    assert first.json() == {"name": "洛必达 法则", "display": "洛必达 法则", "created": True}
+    assert again.status_code == 200
+    assert again.json()["created"] is False
+    body = client.get("/learning").json()
+    assert [c["name"] for c in body["due"]] == ["洛必达 法则"]
+    assert body["due_total"] == 1 and body["weak"] == []
+
+
+@pytest.mark.parametrize("name", ["", "   ", "字" * (MAX_CONCEPT_CHARS + 1)])
+def test_adding_a_bad_concept_name_over_http_is_422(tmp_path: Path, name: str) -> None:
+    assert _client(tmp_path).post("/learning/concepts", json={"name": name}).status_code == 422
+
+
+def test_adding_a_concept_needs_the_token_and_the_learning_store(tmp_path: Path) -> None:
+    guarded = _client(tmp_path, access_token="secret")
+    assert guarded.post("/learning/concepts", json={"name": "极限"}).status_code == 401
+    ok = guarded.post(
+        "/learning/concepts", json={"name": "极限"}, headers={"Authorization": "Bearer secret"}
+    )
+    assert ok.status_code == 201
+
+    off = TestClient(create_app(Settings(memory_path=tmp_path / "off.db")))
+    assert off.post("/learning/concepts", json={"name": "极限"}).status_code == 501
 
 
 def test_the_profile_can_be_set_and_cleared(tmp_path: Path) -> None:

@@ -11,6 +11,7 @@ import {
   extraImages,
   fetchPaper,
   fetchPapers,
+  fetchMarks,
   fetchQuestion,
   fetchQuestions,
   isChoice,
@@ -21,10 +22,13 @@ import {
   loadPage,
   markBlanks,
   matchedLabel,
+  pageMark,
   pagesOf,
   questionNote,
   questionTitle,
+  recommendQuestions,
   searchBank,
+  setMark,
   submitAttempt,
   verifyLabel,
 } from "./bank";
@@ -255,5 +259,50 @@ describe("拼给 AI 的提问", () => {
     expect(note).toContain("第 1 题：我选 C");
     expect(note).toContain("第 2 题：未答，参考答案 B");
     expect(askText(page, {}, results)).toContain("这组真题");
+  });
+});
+
+describe("题目标记与推荐接口", () => {
+  it("只读标记不进缓存：每次都是新请求，题目的 mark 条件进查询串", async () => {
+    const { request, calls } = respond({ marks: [{ question_id: "q1", kind: "unsure", note: null }] });
+
+    expect(await fetchMarks({}, undefined, request)).toHaveLength(1);
+    expect(await fetchMarks({ kind: "star", subject: "math2" }, undefined, request)).toHaveLength(1);
+    expect(calls[1].url).toBe("/bank/marks?kind=star&subject=math2");
+
+    await fetchQuestions({ subject: "math2", mark: "unsure" }, undefined, request);
+    expect(calls[2].url).toBe("/bank/questions?subject=math2&mark=unsure");
+  });
+
+  it("PUT 一个标记；kind 为 null 是清除", async () => {
+    const { request, calls } = respond({ question_id: "q1", kind: null, note: null });
+
+    await setMark("q1", "star", request);
+    await setMark("q1", null, request);
+
+    expect(calls[0].url).toBe("/bank/marks/q1");
+    expect(calls[0].init?.method).toBe("PUT");
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ kind: "star" });
+    expect(JSON.parse(String(calls[1].init?.body))).toEqual({ kind: null });
+  });
+
+  it("题号上的小标记按「不确定 > 收藏 > 做过」只显示一种", () => {
+    expect(pageMark(false, ["star"])).toBe("is-starred");
+    expect(pageMark(true, [undefined])).toBe("is-done");
+    expect(pageMark(true, ["star", "unsure"])).toBe("is-unsure");
+    expect(pageMark(false, [undefined, undefined])).toBeUndefined();
+  });
+
+  it("推荐带上科目、条数和要排掉的题", async () => {
+    const { request, calls } = respond({ questions: [question], topics: ["极限"], fallback: false });
+
+    const result = await recommendQuestions(
+      { subject: "politics", limit: 2, exclude: ["q1", "q2"] },
+      undefined,
+      request,
+    );
+
+    expect(result.topics).toEqual(["极限"]);
+    expect(calls[0].url).toBe("/bank/recommend?subject=politics&limit=2&exclude=q1&exclude=q2");
   });
 });

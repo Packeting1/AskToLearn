@@ -537,3 +537,121 @@ describe("学科 / 考点分组", () => {
     ]);
   });
 });
+
+function assistantMessage(id: string, text: string): UIMessage {
+  return { id, role: "assistant", parts: [{ type: "text", text }] };
+}
+
+describe("置顶", () => {
+  it("置顶的排在最前，后置顶的在上，取消后回到按时间的位置", async () => {
+    const store = freshStore();
+    await store.save(conversation("a", 100, [message("a1", "甲")]));
+    await store.save(conversation("b", 200, [message("b1", "乙")]));
+    await store.save(conversation("c", 300, [message("c1", "丙")]));
+
+    await store.setPinned("a", 10);
+    await store.setPinned("b", 20);
+    expect((await store.list()).map((item) => item.id)).toEqual(["b", "a", "c"]);
+    expect((await store.list())[0].pinned).toBe(20);
+
+    await store.setPinned("b", null);
+    const list = await store.list();
+    expect(list.map((item) => item.id)).toEqual(["a", "c", "b"]);
+    expect(list.find((item) => item.id === "b")?.pinned).toBeUndefined();
+  });
+
+  it("分页时置顶项不重复也不丢", async () => {
+    const store = freshStore();
+    for (let index = 0; index < 5; index += 1) {
+      await store.save(conversation(`c${index}`, 100 + index, [message(`m${index}`, "题")]));
+    }
+    await store.setPinned("c0", 1);
+    await store.setPinned("c1", 2);
+
+    const first = await store.list({ limit: 2 });
+    const second = await store.list({ offset: 2, limit: 2 });
+    const third = await store.list({ offset: 4, limit: 2 });
+    const ids = [...first, ...second, ...third].map((item) => item.id);
+    expect(ids).toEqual(["c1", "c0", "c4", "c3", "c2"]);
+  });
+
+  it("继续提问、重命名、分组都不会丢掉置顶，也不改排序时间", async () => {
+    const store = freshStore();
+    await store.save(conversation("a", 100, [message("a1", "甲")]));
+    await store.setPinned("a", 5);
+    await store.save(conversation("a", 400, [message("a1", "甲"), assistantMessage("a2", "答")]));
+    await store.rename("a", "新名字");
+    await store.setGroup("a", { subject: "math2", topic: "极限" }, 9);
+
+    const [item] = await store.list();
+    expect(item).toMatchObject({ id: "a", title: "新名字", pinned: 5, updatedAt: 400 });
+  });
+});
+
+describe("搜索", () => {
+  it("先标题、再正文，各自按最近更新排，正文命中带片段", async () => {
+    const store = freshStore();
+    await store.save(conversation("old", 100, [message("o1", "泰勒公式怎么展开")]));
+    await store.save(
+      conversation("mid", 200, [message("m1", "随便问问"), assistantMessage("m2", "这里用到泰勒公式的余项")]),
+    );
+    await store.save(conversation("new", 300, [message("n1", "复习泰勒公式")]));
+    await store.rename("mid", "无关标题");
+
+    const hits = await store.search("泰勒");
+    expect(hits.map((hit) => hit.id)).toEqual(["new", "old", "mid"]);
+    expect(hits[0].snippet).toBeUndefined();
+    expect(hits[2].snippet).toContain("泰勒公式的余项");
+  });
+
+  it("不区分大小写；空查询和没有命中返回空", async () => {
+    const store = freshStore();
+    await store.save(conversation("a", 1, [message("a1", "What is Taylor series")]));
+    expect((await store.search("taylor")).map((hit) => hit.id)).toEqual(["a"]);
+    expect(await store.search("   ")).toEqual([]);
+    expect(await store.search("不存在的词")).toEqual([]);
+  });
+
+  it("子会话的命中算在主会话头上，文件子会话和子会话本身都不单独出现", async () => {
+    const store = freshStore();
+    await store.save(conversation("main", 100, [message("m1", "主线问题")]));
+    await store.save({
+      id: "child",
+      updatedAt: 150,
+      messages: [message("m1", "主线问题"), message("c1", "关于洛必达法则的追问")],
+      parentId: "main",
+      anchor: { kind: "message", messageId: "m1", quote: "x" },
+      contextCount: 1,
+    });
+    await store.save({
+      id: "file-child",
+      updatedAt: 160,
+      messages: [message("f1", "洛必达也在文件里出现")],
+      anchor: FILE_ANCHOR,
+      contextCount: 0,
+    });
+
+    const hits = await store.search("洛必达");
+    expect(hits.map((hit) => hit.id)).toEqual(["main"]);
+    expect(hits[0].snippet).toContain("洛必达法则");
+  });
+
+  it("命中数有上限，已取消的搜索返回空", async () => {
+    const store = freshStore();
+    for (let index = 0; index < 6; index += 1) {
+      await store.save(conversation(`c${index}`, index + 1, [message(`m${index}`, "关键词出现")]));
+    }
+    expect(await store.search("关键词", { limit: 3 })).toHaveLength(3);
+
+    const controller = new AbortController();
+    controller.abort();
+    expect(await store.search("关键词", { signal: controller.signal })).toEqual([]);
+  });
+
+  it("置顶状态跟着命中一起返回", async () => {
+    const store = freshStore();
+    await store.save(conversation("a", 1, [message("a1", "极限")]));
+    await store.setPinned("a", 3);
+    expect((await store.search("极限"))[0].pinned).toBe(3);
+  });
+});

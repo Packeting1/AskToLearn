@@ -115,3 +115,16 @@
     transform: none;
   }
 }
+
+/* 收藏 / 不确定的小角标：一次只显示一种（不确定 > 收藏 > 做过），由页面按优先级给类名。 */
+.number-chip.is-starred::after {
+  margin-left: 2px;
+  color: var(--ant-color-warning);
+  content: "★";
+}
+
+.number-chip.is-unsure::after {
+  margin-left: 2px;
+  color: var(--muted);
+  content: "?";
+}

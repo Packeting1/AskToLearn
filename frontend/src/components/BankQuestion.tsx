@@ -1,4 +1,11 @@
-import { LeftOutlined, RightOutlined } from "@ant-design/icons";
+import {
+  EditOutlined,
+  LeftOutlined,
+  QuestionCircleOutlined,
+  RightOutlined,
+  StarFilled,
+  StarOutlined,
+} from "@ant-design/icons";
 import { Alert, Button, Input } from "antd";
 import { useEffect, useRef, useState } from "react";
 
@@ -7,6 +14,7 @@ import { useSwipe } from "../hooks/useSwipe";
 import {
   type Attempt,
   type BankQuestion,
+  type MarkKind,
   type Page,
   askText,
   blankLabel,
@@ -39,8 +47,13 @@ interface QuestionPageProps {
   vision?: boolean;
   onAsk?: (text: string) => void;
   onBookmark?: (text: string) => void;
+  /** 已有的题目标记，按题存；没有就不显示标记按钮。 */
+  marks?: Record<string, MarkKind>;
+  onMark?: (questionId: string, kind: MarkKind) => Promise<MarkKind | null>;
   onPrev?: () => void;
   onNext?: () => void;
+  /** 打开草稿纸；不传就不显示入口。 */
+  onBoard?: () => void;
   /** 页签没在前台时不要抢方向键：切到别的页签后两个页签的题都还挂载着。 */
   active?: boolean;
   /** 新页从哪边进来：下一题从右、上一题从左；第一次出现不给动效。 */
@@ -59,8 +72,11 @@ export function QuestionPage({
   vision,
   onAsk,
   onBookmark,
+  marks,
+  onMark,
   onPrev,
   onNext,
+  onBoard,
   active = true,
   enter,
   turning = false,
@@ -71,10 +87,13 @@ export function QuestionPage({
     onSwipe: (direction) => (direction === "left" ? onNext?.() : onPrev?.()),
     canSwipe: (direction) => (direction === "left" ? onNext !== undefined : onPrev !== undefined),
   });
+  /** 窄屏上阅读题一次只显示一块：文章或题目。宽屏由 CSS 摆成两栏，这个状态不起作用。 */
+  const [reader, setReader] = useState(false);
   const [picked, setPicked] = useState<Record<string, number[]>>({});
   const [texts, setTexts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string>();
+  const [notice, setNotice] = useState<string>();
   // 防双击：state 更新是异步的，同一帧里的第二次点击读到的 busy 还是 false。
   const inFlight = useRef(new Set<string>());
   // 页面挂载时开始计时，同一页的每一道题共用这个起点。
@@ -84,6 +103,7 @@ export function QuestionPage({
   const answerText = (questionId: string) =>
     texts[questionId] ?? (seed?.questionId === questionId ? seed.text : "");
 
+  const reading = page.section.kind === "reading";
   const grouped = page.questions.length > 1 || isGrouped(page.section.kind);
   const multiple = page.questions.some((question) => isMultiple(question.kind));
   const needsButton = grouped || multiple;
@@ -138,6 +158,17 @@ export function QuestionPage({
         : [...current, index].sort((a, b) => a - b);
       return { ...state, [question.id]: next };
     });
+  }
+
+  async function mark(question: BankQuestion, kind: MarkKind) {
+    if (!onMark) return;
+    setError(undefined);
+    try {
+      const next = await onMark(question.id, kind);
+      setNotice(next === kind ? `已标记为${kind === "star" ? "收藏" : "不确定"}` : "已取消标记");
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "标记没能保存，请稍后再试");
+    }
   }
 
   async function submitAll() {
@@ -199,9 +230,14 @@ export function QuestionPage({
         </div>
       </header>
 
-      {page.section.material && (
-        <MaterialBlock title={page.section.title} material={page.section.material} blanks={blanks} />
-      )}
+      {/* 阅读题的文章和题目并排放在宽屏上；窄屏改成一键切换的两块，答题不用先滑过整篇文章。 */}
+      <div className={`bank-reader${reading ? " is-reading" : ""}${reader ? " is-open" : ""}`}>
+        {page.section.material && (
+          <div className="bank-reader-article">
+            <MaterialBlock title={page.section.title} material={page.section.material} blanks={blanks} />
+          </div>
+        )}
+        <div className="bank-reader-rail">
       {page.section.instructions && <p className="bank-instructions">{page.section.instructions}</p>}
 
       {page.section.kind === "part_b" && page.questions[0]?.options.length > 0 && (
@@ -292,6 +328,13 @@ export function QuestionPage({
           </article>
         );
       })}
+        </div>
+        {reading && (
+          <button type="button" className="bank-reader-toggle" onClick={() => setReader(!reader)}>
+            {reader ? "看文章" : "去答题"}
+          </button>
+        )}
+      </div>
 
       {needsButton && (
         <div className="bank-submit">
@@ -308,6 +351,7 @@ export function QuestionPage({
       )}
 
       {error && <Alert type="error" showIcon title={error} />}
+      {notice && <p className="bank-note" role="status">{notice}</p>}
 
       <footer className="bank-actions">
         <div className="bank-nav">
@@ -319,12 +363,42 @@ export function QuestionPage({
           </Button>
         </div>
         <div className="bank-tools">
-          {onAsk && (
-            <Button onClick={() => onAsk(askText(page, picked, results))}>
-              问问 AI
-            </Button>
+          {onBoard && (
+            <Button
+              type="text"
+              className="bank-board"
+              aria-label="打开草稿纸"
+              title="草稿纸"
+              icon={<EditOutlined />}
+              onClick={onBoard}
+            />
           )}
-          {onBookmark && <Button onClick={() => onBookmark(questionNote(page, picked, results))}>收藏</Button>}
+          {onAsk && <Button onClick={() => onAsk(askText(page, picked, results))}>问问 AI</Button>}
+          {onBookmark && (
+            <Button onClick={() => onBookmark(questionNote(page, picked, results))}>存到笔记本</Button>
+          )}
+          {single && onMark && (
+            <>
+              <Button
+                type="text"
+                className="bank-mark"
+                aria-label={marks?.[single.id] === "star" ? "取消收藏这道题" : "收藏这道题"}
+                aria-pressed={marks?.[single.id] === "star"}
+                title={marks?.[single.id] === "star" ? "取消收藏" : "收藏"}
+                icon={marks?.[single.id] === "star" ? <StarFilled /> : <StarOutlined />}
+                onClick={() => void mark(single, "star")}
+              />
+              <Button
+                type="text"
+                className="bank-mark"
+                aria-label={marks?.[single.id] === "unsure" ? "取消「不确定」标记" : "标为不确定"}
+                aria-pressed={marks?.[single.id] === "unsure"}
+                title={marks?.[single.id] === "unsure" ? "取消「不确定」" : "不确定"}
+                icon={<QuestionCircleOutlined />}
+                onClick={() => void mark(single, "unsure")}
+              />
+            </>
+          )}
         </div>
       </footer>
     </section>

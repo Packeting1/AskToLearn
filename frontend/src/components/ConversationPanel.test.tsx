@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { COLLAPSED_STORAGE_KEY } from "../lib/conversationGroups";
-import type { ConversationSubject, ConversationSummary } from "../lib/history";
+import type { ConversationSubject, ConversationSummary, SearchHit } from "../lib/history";
 import { ConversationPanel } from "./ConversationPanel";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -261,5 +261,118 @@ describe("ConversationPanel 的学科 / 考点分组", () => {
   it("一条会话都没有时显示空状态", () => {
     const { container } = panel({ items: [] });
     expect(container.querySelector(".ant-empty")).not.toBeNull();
+  });
+});
+
+describe("ConversationPanel 的置顶", () => {
+  it("置顶的单独排在最前，不再出现在学科组里，带图钉", () => {
+    const items = [
+      summary("m1", 9, { subject: "math2", topic: "极限" }),
+      summary("pin", 1, { subject: "math2", topic: "极限", pinned: 5 }),
+      summary("u1", 2),
+    ];
+    const { container } = panel({ items, activeId: "m1" });
+
+    const titles = [...container.querySelectorAll(".sidebar-section-title")].map((n) => n.textContent);
+    expect(titles).toEqual(["置顶"]);
+    expect(rowText(container)).toEqual(["pin", "m1", "u1"]);
+    expect(rows(container)[0].querySelector(".pin-mark")).not.toBeNull();
+    expect(groupCounts(container)).toEqual(["1", "1"]);
+  });
+
+  it("没有分类时置顶之后接「最近」", () => {
+    const { container } = panel({ items: [summary("a", 2, { pinned: 1 }), summary("b", 1)] });
+    const titles = [...container.querySelectorAll(".sidebar-section-title")].map((n) => n.textContent);
+    expect(titles).toEqual(["置顶", "最近"]);
+    expect(rowText(container)).toEqual(["a", "b"]);
+  });
+});
+
+describe("ConversationPanel 的搜索", () => {
+  const hit = (id: string, extra: Partial<SearchHit> = {}): SearchHit => ({
+    id,
+    title: id,
+    updatedAt: 1,
+    ...extra,
+  });
+
+  async function typeQuery(container: HTMLElement, value: string) {
+    const input = container.querySelector<HTMLInputElement>(".sidebar-search input");
+    expect(input).not.toBeNull();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+      input?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+
+  async function settle() {
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("没传 onSearch 就没有搜索框", () => {
+    expect(panel().container.querySelector(".sidebar-search")).toBeNull();
+  });
+
+  it("防抖后搜索，显示标题和高亮的片段，点结果打开会话", async () => {
+    vi.useFakeTimers();
+    const onSelect = vi.fn();
+    const onSearch = vi.fn(async () => [
+      hit("t", { title: "泰勒公式", snippet: "…用泰勒公式展开…", pinned: 3 }),
+    ]);
+    const { container } = panel({ items: SAMPLES, onSearch, onSelect });
+
+    await typeQuery(container, "泰勒");
+    expect(onSearch).not.toHaveBeenCalled();
+    await settle();
+
+    expect(onSearch).toHaveBeenCalledTimes(1);
+    expect(onSearch.mock.calls[0]).toEqual(["泰勒", expect.objectContaining({ signal: expect.anything() })]);
+    // 搜索时分组和普通列表都隐藏。
+    expect(container.querySelector(".conversation-groups")).toBeNull();
+    expect(container.querySelector(".search-hit-snippet")?.textContent).toBe("…用泰勒公式展开…");
+    expect([...container.querySelectorAll("mark")].map((n) => n.textContent)).toEqual(["泰勒", "泰勒"]);
+    expect(container.querySelector(".search-hit .pin-mark")).not.toBeNull();
+
+    act(() => container.querySelector<HTMLButtonElement>(".search-hit")?.click());
+    expect(onSelect).toHaveBeenCalledWith("t");
+  });
+
+  it("没有结果给一句说明，清空后回到原列表", async () => {
+    vi.useFakeTimers();
+    const { container } = panel({ items: SAMPLES, onSearch: async () => [] });
+
+    await typeQuery(container, "没有");
+    await settle();
+    expect(container.querySelector(".search-status")?.textContent).toBe("没有找到包含“没有”的会话");
+
+    await typeQuery(container, "");
+    expect(container.querySelector(".search-status")).toBeNull();
+    expect(rowText(container)).toEqual(["m1", "m2", "m3", "p1", "u1"]);
+  });
+
+  it("过期的搜索结果被丢掉", async () => {
+    vi.useFakeTimers();
+    let resolveFirst: (hits: SearchHit[]) => void = () => {};
+    const onSearch = vi
+      .fn<NonNullable<Props["onSearch"]>>()
+      .mockImplementationOnce(() => new Promise((resolve) => (resolveFirst = resolve)))
+      .mockResolvedValueOnce([hit("second")]);
+    const { container } = panel({ items: SAMPLES, onSearch });
+
+    await typeQuery(container, "甲");
+    await settle();
+    await typeQuery(container, "乙");
+    await settle();
+    await act(async () => resolveFirst([hit("first")]));
+
+    expect([...container.querySelectorAll(".search-hit-title")].map((n) => n.textContent)).toEqual([
+      "second",
+    ]);
   });
 });

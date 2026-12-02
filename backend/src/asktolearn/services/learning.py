@@ -37,6 +37,7 @@ from asktolearn.services.concepts import (
     MAX_CONCEPT_CHARS,
     MAX_QUIZ_RESULTS,
     SLOW_MS,
+    AddedConcept,
     Concept,
     ConceptStore,
     LearningStats,
@@ -71,6 +72,7 @@ __all__ = [
     "SLOWEST_LIMIT",
     "SLOW_MS",
     "WEAKEST_LIMIT",
+    "AddedConcept",
     "AnswerRecord",
     "Concept",
     "ConceptStat",
@@ -165,6 +167,9 @@ class LearningStore:
 
     def stats(self) -> LearningStats:
         return self._concepts.stats()
+
+    def add_for_review(self, concept: str, now: datetime | None = None) -> AddedConcept:
+        return self._concepts.add_for_review(concept, now)
 
     def delete_concept(self, name: str) -> bool:
         return self._concepts.delete_concept(name)

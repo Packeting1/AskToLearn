@@ -1,0 +1,187 @@
+/* 快捷提问：浮在右下角的临时对话（试卷 / 真题里「问 AI」）。
+   关闭即毁，不写会话列表；右上角「全屏」才带着消息去主界面。
+   位置按可见视口（--vv-*）算，软键盘弹出时整块浮窗跟着往上收；
+   拖动加在最外层，浮窗自己的入场 / 退场动画用 transform，两者互不影响。 */
+.quick-chat-layer {
+  position: fixed;
+  right: calc(16px + var(--safe-right));
+  top: calc(
+    var(--vv-top-safe) + var(--vv-height-safe) - min(680px, calc(var(--vv-height-safe) - 88px)) -
+      16px - var(--safe-bottom)
+  );
+  z-index: 1250;
+  width: min(440px, calc(100vw - 32px - var(--safe-left) - var(--safe-right)));
+  height: min(680px, calc(var(--vv-height-safe) - 88px));
+}
+
+/* 最小化只是把窗藏起来：ChatView 还挂着，正在生成的回答不会断。 */
+.quick-chat-layer.is-minimized {
+  display: none;
+}
+
+.quick-chat {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--panel);
+  border: 0.5px solid var(--separator-strong);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-sheet);
+}
+
+.quick-chat.is-leaving {
+  animation: quick-chat-out var(--dur-base) var(--ease-in-out) forwards;
+  pointer-events: none;
+}
+
+.quick-chat-head {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-bottom: 0.5px solid var(--separator-hairline);
+  /* 拖拽时手指不要顺带滚页面。 */
+  touch-action: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .quick-chat-head {
+    cursor: grab;
+  }
+}
+
+.quick-chat-title {
+  font-size: var(--text-subheadline);
+  font-weight: 600;
+}
+
+.quick-chat-hint {
+  margin-right: auto;
+  font-size: var(--text-caption);
+  color: var(--muted);
+}
+
+/* 这次提问围绕的题目：默认只露两行，点开看全文（题干可能很长）。 */
+.quick-chat-context {
+  padding: var(--space-2) var(--space-4) var(--space-1);
+  border-bottom: 0.5px solid var(--separator-hairline);
+  background: var(--quote);
+}
+
+.quick-chat-context-body {
+  max-height: calc(2 * 1.55em);
+  overflow: hidden;
+  font-size: var(--text-footnote);
+  line-height: 1.55;
+}
+
+.quick-chat-context.is-open .quick-chat-context-body {
+  max-height: min(40vh, calc(var(--vv-height-safe) * 0.4));
+  overflow-y: auto;
+}
+
+.quick-chat-fold {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  min-height: 32px;
+  padding: 0;
+  font-family: inherit;
+  font-size: var(--text-caption);
+  color: var(--accent);
+  cursor: pointer;
+  background: none;
+  border: 0;
+}
+
+@media (pointer: coarse) {
+  .quick-chat-fold {
+    min-height: var(--row-min);
+  }
+}
+
+.quick-chat-body {
+  flex: 1;
+  min-height: 0;
+}
+
+.quick-chat-body .chat {
+  height: 100%;
+}
+
+/* 最小化后的胶囊：回到右下角，点一下恢复（对话还在）。 */
+.quick-chat-pill {
+  position: fixed;
+  right: calc(16px + var(--safe-right));
+  top: calc(var(--vv-top-safe) + var(--vv-height-safe) - 56px - var(--safe-bottom));
+  z-index: 1250;
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: 40px;
+  padding: 0 var(--space-4);
+  font-family: inherit;
+  font-size: var(--text-footnote);
+  color: var(--accent);
+  cursor: pointer;
+  background: var(--glass);
+  border: 0.5px solid var(--glass-edge);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(var(--material-blur)) saturate(180%);
+  backdrop-filter: blur(var(--material-blur)) saturate(180%);
+}
+
+.quick-chat-pill:active {
+  transform: scale(0.97);
+}
+
+@media (pointer: coarse) {
+  .quick-chat-pill {
+    min-height: var(--row-min);
+  }
+}
+
+/* 浮窗是异步出现的控件层，淡入 + 微微上浮；减弱动态效果下直接出现。 */
+@media (prefers-reduced-motion: no-preference) {
+  .quick-chat {
+    animation: quick-chat-in var(--dur-base) var(--ease-out);
+  }
+}
+
+@keyframes quick-chat-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.99);
+  }
+}
+
+@keyframes quick-chat-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.99);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quick-chat {
+    animation: none;
+  }
+
+  .quick-chat.is-leaving {
+    animation: quick-chat-out var(--dur-base) linear forwards;
+  }
+
+  .quick-chat-pill:active {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .quick-chat-pill {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

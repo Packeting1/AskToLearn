@@ -151,6 +151,14 @@ CREATE TABLE IF NOT EXISTS question_embeddings (
     created_at TEXT NOT NULL
 );
 
+-- 学生给题目打的标记：收藏（star）或不确定（unsure），一题一个。
+CREATE TABLE IF NOT EXISTS question_marks (
+    question_id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    note TEXT,
+    created_at TEXT NOT NULL
+);
+
 -- 人工校对的修订记录：改了什么、原来是什么。`field` 是 stem / answer / explanation /
 -- verify / retired，老值和新值都存成文本，够挂在校对页上回看。
 CREATE TABLE IF NOT EXISTS question_revisions (

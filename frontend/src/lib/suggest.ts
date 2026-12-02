@@ -7,6 +7,8 @@ import { textOf } from "./messages";
 /** 送去猜建议的对话：最近几轮、每轮截多长（和后端的上限一致）。 */
 export const SUGGEST_TURNS = 6;
 export const SUGGEST_TEXT_MAX = 1200;
+/** 输入框上方只排一行气泡，再多就挤了。 */
+export const SUGGEST_SHOWN = 3;
 
 export interface SuggestTurn {
   role: "user" | "assistant";

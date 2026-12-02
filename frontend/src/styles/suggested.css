@@ -1,32 +1,37 @@
-/* 输入框上方的追问建议：一排可以点的问句，不占输入区的高度。 */
+/* 输入框上方的一行追问建议：一颗灯泡 + 最多三颗短气泡，绝不换行。 */
 .suggested {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
+  align-items: center;
   padding: 0 var(--space-1) var(--space-2);
+  overflow: hidden;
 }
 
 .suggested-title {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  font-size: 12px;
+  flex: 0 0 auto;
+  font-size: 13px;
   color: var(--muted);
 }
 
 .suggested-list {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .suggested-chip {
-  max-width: 100%;
-  padding: 8px var(--space-3);
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 6px var(--space-3);
+  overflow: hidden;
   font: inherit;
   font-size: 14px;
   color: var(--text);
-  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   background: var(--panel);
   border: 0.5px solid var(--border);
   border-radius: var(--radius-pill);
@@ -44,9 +49,16 @@
   }
 }
 
+/* 视觉上是一行小气泡，命中区向外扩到 44pt。 */
 @media (pointer: coarse) {
   .suggested-chip {
-    min-height: var(--row-min);
+    position: relative;
+  }
+
+  .suggested-chip::after {
+    position: absolute;
+    inset: -6px -2px;
+    content: "";
   }
 }
 

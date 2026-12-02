@@ -17,7 +17,12 @@ const answered: UIMessage[] = [
 let host: HTMLElement;
 let root: Root;
 
-function Probe(props: { enabled?: boolean; status?: string; messages?: UIMessage[]; request: FetchLike }) {
+function Probe(props: {
+  enabled?: boolean;
+  status?: string;
+  messages?: UIMessage[];
+  request: FetchLike;
+}) {
   const { items, dismiss } = useSuggestions({
     enabled: props.enabled ?? true,
     conversationId: "c1",
@@ -40,6 +45,13 @@ const flush = () =>
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 
+/** 真实流程是「先空会话，回答完了才出现」；直接带着旧回答挂载会被当成历史。 */
+async function renderThenAnswer(request: FetchLike, status = "ready") {
+  await act(async () => root.render(<Probe request={request} messages={[]} />));
+  await act(async () => root.render(<Probe request={request} status={status} />));
+  await flush();
+}
+
 beforeEach(() => {
   host = document.createElement("div");
   document.body.append(host);
@@ -55,8 +67,7 @@ describe("useSuggestions", () => {
   it("回答结束后问一次，把建议挂在这条回答上", async () => {
     const request = vi.fn(async () => Response.json({ questions: ["换个讲法", "举个例子"] }));
 
-    await act(async () => root.render(<Probe request={request} />));
-    await flush();
+    await renderThenAnswer(request);
 
     expect(request).toHaveBeenCalledOnce();
     const [path, init] = request.mock.calls[0] as unknown as [string, RequestInit];
@@ -65,13 +76,30 @@ describe("useSuggestions", () => {
     expect(host.textContent).toContain("换个讲法|举个例子");
   });
 
+  it("打开历史会话时不为最后那条旧回答发请求", async () => {
+    const request = vi.fn(async () => Response.json({ questions: ["x"] }));
+
+    await act(async () => root.render(<Probe request={request} />));
+    await flush();
+
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("生成中、禁用或最后是用户消息时不问", async () => {
     const request = vi.fn(async () => Response.json({ questions: ["x"] }));
 
     await act(async () => root.render(<Probe request={request} status="streaming" />));
     await act(async () => root.render(<Probe request={request} enabled={false} />));
     await act(async () =>
-      root.render(<Probe request={request} messages={[...answered, { id: "u2", role: "user", parts: [{ type: "text", text: "再问" }] }]} />),
+      root.render(
+        <Probe
+          request={request}
+          messages={[
+            ...answered,
+            { id: "u2", role: "user", parts: [{ type: "text", text: "再问" }] },
+          ]}
+        />,
+      ),
     );
     await flush();
 
@@ -81,8 +109,7 @@ describe("useSuggestions", () => {
   it("只问一次：重渲染不重复请求，点收起后不再冒出来", async () => {
     const request = vi.fn(async () => Response.json({ questions: ["换个讲法"] }));
 
-    await act(async () => root.render(<Probe request={request} />));
-    await flush();
+    await renderThenAnswer(request);
     await act(async () => root.render(<Probe request={request} />));
     await flush();
     expect(request).toHaveBeenCalledOnce();
@@ -101,8 +128,7 @@ describe("useSuggestions", () => {
       throw new Error("503");
     });
 
-    await act(async () => root.render(<Probe request={request} />));
-    await flush();
+    await renderThenAnswer(request);
 
     expect(host.textContent).toBe("收起");
   });

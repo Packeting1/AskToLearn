@@ -29,10 +29,12 @@ export function useSuggestions({
   const [shown, setShown] = useState<{ forId: string; items: string[] }>();
   /** 每条回答只问一次：重渲染、来回切页签都不重复花 token。 */
   const asked = useRef(new Set<string>());
+  /** 挂载时已经答完的那条是历史，不该为它发请求（挂载时还在生成的照常问）。 */
+  const baseline = useRef(answeredId(messages, status));
   const here = answeredId(messages, status);
 
   useEffect(() => {
-    if (!enabled || !here || asked.current.has(here)) return;
+    if (!enabled || !here || here === baseline.current || asked.current.has(here)) return;
     asked.current.add(here);
     const controller = new AbortController();
     void fetchSuggestions(conversationId, recentTurns(messages), controller.signal, request).then(

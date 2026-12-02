@@ -244,6 +244,7 @@ Perplexity 的问题：
 - [x] **App 浮层状态机**：`hooks/useOverlays.ts` 收拢 sheet / 问卷 / 子会话 / 阅读器 / 画板 / 抽屉的互斥、Esc 次序和焦点恢复，`App.tsx` 只派发动作；新增 21 条测试，已合并（`b7563d5`）。
 - [x] **笔记本分页与题库客户端缓存**：`GET /notebook?limit=&offset=` 返回 `items/total/has_more`，前端首屏 50 条、可加载更多、搜索/增删后回到第一页；题库试卷/考点/题目详情/统计/热力图加 5 分钟 TTL + 同 key in-flight 去重，作答/搜索/考试不缓存。已合并（`2781c22`），后端 670 / 前端 749 项测试通过。
 - [~] **iOS 设计语言与动效重做**：子代理在 `stream/p5-ios-design` 上读 emilkowalski/skills 的全部 skill，统一 iOS tokens、分组列表、导航层级、触控反馈和克制的 spring/ease-out 动效，并写 `docs/DESIGN.md`；待合并。
+- [x] **题库缓存的失效**：`cachedRead` 的 key 现在带当前后端地址和令牌（令牌只进内存），换服务器 / 换令牌后不会把另一套题库的数据串过来；补了 key 隔离测试。
 
 ## 九、工作约定
 

@@ -972,6 +972,17 @@ class BankStore:
             int(embedded[0]) if embedded else 0,
         )
 
+    def embedding_indexed_at(self, *, model: str) -> str | None:
+        """这个模型最后一次写入向量的时间（ISO 文本），还没有建过就是 None。
+
+        只查一行时间，不读向量：配置页每次打开都要问一次，别把整张表搬进内存。
+        """
+        with contextlib.closing(self._connect()) as connection:
+            row = connection.execute(
+                "SELECT MAX(created_at) FROM question_embeddings WHERE model = ?", [model]
+            ).fetchone()
+        return str(row[0]) if row and row[0] else None
+
     def embedding_vectors(
         self, *, model: str, subject: str | None = None
     ) -> list[tuple[str, bytes]]:

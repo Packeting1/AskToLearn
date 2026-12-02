@@ -9,6 +9,7 @@ import io
 import time
 import uuid
 import wave
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
@@ -81,11 +82,25 @@ router = APIRouter(
 )
 
 
+class PathInfo(BaseModel):
+    """一个只能看、不能在页面上改的路径，以及它现在是否存在。不含任何密钥。"""
+
+    path: str | None
+    exists: bool
+    # 最后修改时间（ISO 8601，带本机时区偏移）；不存在或读不到时是 null。
+    modified_at: str | None
+
+
 class ConfigView(BaseModel):
     values: dict[str, Any]
     # 只告诉页面密钥是否已设置，从不返回密钥本身。
     secrets_set: dict[str, bool]
     config_file: str | None
+    # 只读信息：记忆库、摘要库、题库、素材目录和导入报告的路径与修改时间。
+    # 这些路径只能在启动前用环境变量设置（见「服务与环境」），页面只展示。
+    paths: dict[str, PathInfo]
+    # 题库就绪（导入了试卷）才看得到导入报告，页面据此决定「刷新导入报告」能不能点。
+    bank_ready: bool
 
 
 class ConfigPayload(BaseModel):
@@ -115,11 +130,32 @@ class ProbeResult(BaseModel):
     media_type: str | None = None
 
 
-def _view(settings: Settings) -> ConfigView:
+def _path_info(path: Path | None) -> PathInfo:
+    if path is None:
+        return PathInfo(path=None, exists=False, modified_at=None)
+    resolved = path.resolve()
+    try:
+        modified = resolved.stat().st_mtime
+    except OSError:
+        return PathInfo(path=str(resolved), exists=False, modified_at=None)
+    # 本机时区，和网页上看到的时间一致；精确到秒够用。
+    stamp = datetime.fromtimestamp(modified, tz=UTC).astimezone().isoformat(timespec="seconds")
+    return PathInfo(path=str(resolved), exists=True, modified_at=stamp)
+
+
+def _view(settings: Settings, *, bank_ready: bool) -> ConfigView:
     return ConfigView(
         values={name: getattr(settings, name) for name in VALUE_FIELDS},
         secrets_set={name: getattr(settings, name) is not None for name in SECRET_FIELDS},
         config_file=str(settings.config_file.resolve()) if settings.config_file else None,
+        paths={
+            "memory": _path_info(settings.memory_path),
+            "compaction": _path_info(settings.compaction_path),
+            "bank": _path_info(settings.bank_path),
+            "bank_assets": _path_info(settings.bank_assets),
+            "bank_report": _path_info(settings.bank_report),
+        },
+        bank_ready=bank_ready,
     )
 
 
@@ -152,9 +188,14 @@ def _build(candidate: Settings, request: Request) -> Services:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
 
 
+def _bank_ready(services: Services) -> bool:
+    """和 `/capabilities.bank` 同一个判据：题库文件存在且导入了试卷。"""
+    return services.bank is not None and services.bank.ready()
+
+
 @router.get("/config")
 async def read_config(services: Annotated[Services, Depends(get_services)]) -> ConfigView:
-    return _view(services.settings)
+    return _view(services.settings, bank_ready=_bank_ready(services))
 
 
 @router.put("/config")
@@ -170,7 +211,7 @@ async def save_config(
     except ConfigError as error:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, str(error)) from error
     request.app.state.services = rebuilt
-    return _view(candidate)
+    return _view(candidate, bank_ready=_bank_ready(rebuilt))
 
 
 def _silent_wav(seconds: int = 1, rate: int = 16000) -> bytes:

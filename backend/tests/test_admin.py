@@ -1,6 +1,7 @@
 import base64
 import json
 import re
+import sqlite3
 from collections.abc import Callable
 from html.parser import HTMLParser
 from pathlib import Path
@@ -15,6 +16,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 import asktolearn
 from asktolearn.app import create_app
+from asktolearn.bank.schema import SCHEMA
 from asktolearn.config import OFFLINE_MODEL, Settings
 from asktolearn.runtime import SECRET_FIELDS, VALUE_FIELDS, ConfigError
 
@@ -237,6 +239,103 @@ def test_compaction_and_the_query_instruction_are_editable() -> None:
     )
     assert rejected.status_code == 422
     assert client.get("/admin/api/config").json()["values"]["compaction_ratio"] == 0.5
+
+
+def test_memory_and_learning_settings_flip_the_capability() -> None:
+    client = _client()
+    assert client.get("/capabilities").json()["learning"] is False
+
+    saved = client.put(
+        "/admin/api/config",
+        json={"values": {"memory_enabled": True, "memory_max_notes": "120"}},
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["values"]["memory_enabled"] is True
+    assert saved.json()["values"]["memory_max_notes"] == 120
+    # 保存即重建 Services，前端下次取 /capabilities 就能看到学习入口。
+    assert client.get("/capabilities").json()["learning"] is True
+    services = cast("Any", client.app.state.services)  # type: ignore[attr-defined]
+    assert services.settings.memory_max_notes == 120
+
+    off = client.put("/admin/api/config", json={"values": {"memory_enabled": False}})
+    assert off.status_code == 200, off.text
+    # 关掉开关不改条数上限。
+    assert off.json()["values"]["memory_max_notes"] == 120
+    assert client.get("/capabilities").json()["learning"] is False
+    # 重启后仍然是关闭状态（写进了配置文件）。
+    assert json.loads(_config_file().read_text(encoding="utf-8"))["memory_enabled"] is False
+
+
+@pytest.mark.parametrize("count", ["0", "1001", "abc", "-1"])
+def test_invalid_memory_note_limits_are_rejected(count: str) -> None:
+    client = _client()
+
+    response = client.put("/admin/api/config", json={"values": {"memory_max_notes": count}})
+
+    assert response.status_code == 422
+    assert client.get("/admin/api/config").json()["values"]["memory_max_notes"] == 50
+
+
+def test_the_memory_path_is_read_only() -> None:
+    client = _client()
+
+    # 路径只能用环境变量设置：直接提交它会被拒绝，也不出现在可编辑项里。
+    response = client.put("/admin/api/config", json={"values": {"memory_path": "data/other.db"}})
+    assert response.status_code == 422
+    assert "memory_path" in response.json()["detail"]
+    assert "memory_path" not in client.get("/admin/api/config").json()["values"]
+
+
+def test_enabling_memory_without_a_path_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ASKTOLEARN_MEMORY_PATH", "")
+    client = _client()
+
+    response = client.put("/admin/api/config", json={"values": {"memory_enabled": True}})
+
+    assert response.status_code == 422
+    assert "memory_path" in response.json()["detail"]
+    assert client.get("/capabilities").json()["learning"] is False
+
+
+def test_the_config_view_lists_read_only_paths_and_file_times() -> None:
+    client = _client()
+
+    view = client.get("/admin/api/config").json()
+    assert set(view["paths"]) == {"memory", "compaction", "bank", "bank_assets", "bank_report"}
+    memory = view["paths"]["memory"]
+    assert memory["path"] == str(Path("data/memory.db").resolve())
+    assert memory["exists"] is False
+    assert memory["modified_at"] is None
+    # 没导入题库时题库不就绪，配置页据此禁用「刷新导入报告」。
+    assert view["bank_ready"] is False
+    # 只读信息里不能有密钥。
+    assert SECRET not in json.dumps(view)
+
+    report = Path("data/bank-report.json")
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text('{"totals": {"questions": 5}}', encoding="utf-8")
+    info = client.get("/admin/api/config").json()["paths"]["bank_report"]
+    assert info["path"] == str(report.resolve())
+    assert info["exists"] is True
+    assert info["modified_at"] is not None
+
+
+def test_the_config_view_reports_a_ready_bank() -> None:
+    # 只为了让 bank.ready() 为真：库里有行，接口才认为导入过。
+    Path("data").mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect("data/bank.db") as connection:
+        connection.executescript(SCHEMA)
+        connection.execute(
+            "INSERT INTO papers (id, subject, year, title, imported_at)"
+            " VALUES ('math2-2016', 'math2', 2016, 'fixture', '2026-01-01T00:00:00+00:00')"
+        )
+
+    view = _client().get("/admin/api/config").json()
+
+    assert view["bank_ready"] is True
+    assert view["paths"]["bank"]["exists"] is True
 
 
 @pytest.mark.parametrize(
@@ -618,12 +717,60 @@ def test_the_admin_page_is_split_into_navigation_groups() -> None:
     page = _admin_page()
 
     assert page.has_nav_element
-    assert len(page.sections) >= 5
+    # 七个分组：概览、模型与回答、语音、题库、语义检索、记忆与学习、服务与环境。
+    assert page.nav == [
+        "overview",
+        "model",
+        "speech",
+        "bank",
+        "embedding",
+        "learning",
+        "service",
+    ]
     # 导航和分组一一对应，顺序也一致；漏一个分组就是永远看不到的卡片。
     assert page.nav == page.sections
     for key in page.sections:
         assert page.nav_labels[key], f"导航项 {key} 没有文字"
+    assert page.nav_labels["learning"] == "记忆与学习"
     assert len(set(page.ids)) == len(page.ids), "页面里有重复 id"
+
+
+def test_the_learning_group_has_the_switch_and_a_read_only_path() -> None:
+    page = _admin_page()
+    fields = dict(page.fields)
+    html = (Path(asktolearn.__file__).parent / "static" / "admin.html").read_text(encoding="utf-8")
+
+    assert fields["memory_enabled"] == "learning"
+    assert fields["memory_max_notes"] == "learning"
+    # 记忆库路径故意不是可编辑字段：只能通过环境变量设置。
+    assert "memory_path" not in fields
+    assert 'id="memory-path"' in html
+    assert 'id="memory-path-state"' in html
+    assert "ASKTOLEARN_MEMORY_PATH" in html
+    # 条数上限 1–1000，和 config.py 的 Field 一致。
+    assert re.search(r'<input[^>]*min="1"[^>]*max="1000"[^>]*data-field="memory_max_notes"', html)
+
+
+def test_the_bank_and_embedding_groups_show_read_only_state() -> None:
+    html = (Path(asktolearn.__file__).parent / "static" / "admin.html").read_text(encoding="utf-8")
+
+    # 题库：报告文件时间、「刷新导入报告」，不提供上传（几百 MB 走命令行更稳）。
+    assert 'id="bank-refresh"' in html
+    assert "刷新导入报告" in html
+    assert 'id="bank-report-info"' in html
+    assert 'type="file"' not in html
+    # 语义检索：覆盖率、模型、维度、最后建索引时间和强制重建按钮。
+    assert 'id="embedding-progress"' in html
+    assert "data-embedding-model" in html
+    assert "data-embedding-dimensions" in html
+    assert "data-embedding-coverage" in html
+    assert "data-embedding-last" in html
+    assert 'data-force="1"' in html
+    assert "强制重建索引" in html
+    # 新控件同样只用同源脚本和样式：没有内联 script / style，CSP 不用放宽。
+    assert re.search(r"<script(?![^>]*\bsrc=)", html) is None
+    assert re.search(r"<style\b", html) is None
+    assert ' style="' not in html
 
 
 def test_every_group_has_a_landing_section_with_a_matching_id() -> None:

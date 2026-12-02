@@ -69,6 +69,10 @@ VALUE_FIELDS = (
     "llm_context_tokens",
     "compaction_ratio",
     "compaction_timeout",
+    # 长期记忆和学习记录（掌握度、错题本、笔记本、计划、问卷、学习分析）共用一个开关。
+    # 记忆库路径 memory_path 故意不在这里：把它改成镜像层里的路径，重启一次笔记就全丢了。
+    "memory_enabled",
+    "memory_max_notes",
 )
 EDITABLE_FIELDS = (*VALUE_FIELDS, *SECRET_FIELDS)
 

@@ -40,9 +40,11 @@ body {
 h1 { font-size: 22px; margin: 0 0 4px; }
 h2 { font-size: 19px; margin: 0; }
 h3 { font-size: 16px; margin: 0 0 12px; }
+h4 { font-size: 15px; margin: 18px 0 8px; }
 code { font: 13px ui-monospace, Consolas, monospace; word-break: break-all; }
 
 .hint, small { color: var(--muted); font-size: 13px; }
+.hint.fail { color: var(--fail); }
 small { display: block; margin-top: 2px; }
 
 /* ── 外壳：顶部标题 + 左侧导航 + 内容 ── */
@@ -176,6 +178,24 @@ button:disabled { opacity: 0.5; cursor: progress; }
 
 .summary dt { color: var(--muted); font-weight: 600; }
 .summary dd { margin: 0; word-break: break-word; }
+.summary dd.fail { color: var(--fail); }
+
+/* 索引覆盖率：原生 progress，CSP 不用为它放开内联样式。 */
+progress {
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin: 14px 0 0;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--line);
+  accent-color: var(--accent);
+  appearance: none;
+}
+progress::-webkit-progress-bar { background: var(--line); border-radius: 4px; }
+progress::-webkit-progress-value { background: var(--accent); border-radius: 4px; }
+progress::-moz-progress-bar { background: var(--accent); border-radius: 4px; }
 
 .env-list { margin: 0; padding-left: 18px; display: grid; gap: 8px; }
 .env-list li { word-break: break-word; }

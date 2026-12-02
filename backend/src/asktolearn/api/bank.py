@@ -792,6 +792,12 @@ class EmbeddingStatus(BaseModel):
     # 非作废的题数，和这个模型下已经嵌好的题数。
     questions: int
     embedded: int
+    # 当前配置的向量维度，0 表示用嵌入服务的默认维度。
+    dimensions: int = 0
+    # 这个模型最后一次写入向量的时间（ISO 8601）；还没建过索引时是 null。
+    last_indexed_at: str | None = None
+    # 覆盖率 0–1：已嵌 / 总题数，一道题都没有时是 0。
+    coverage: float = 0.0
 
 
 class IndexPayload(BaseModel):
@@ -829,7 +835,13 @@ class SearchOut(BaseModel):
 def embedding_status(bank: Bank, embedder: Embed) -> EmbeddingStatus:
     questions, embedded = bank.embedding_counts(model=embedder.model)
     return EmbeddingStatus(
-        configured=True, model=embedder.model, questions=questions, embedded=embedded
+        configured=True,
+        model=embedder.model,
+        questions=questions,
+        embedded=embedded,
+        dimensions=embedder.dimensions,
+        last_indexed_at=bank.embedding_indexed_at(model=embedder.model),
+        coverage=round(embedded / questions, 4) if questions else 0.0,
     )
 
 

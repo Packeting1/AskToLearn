@@ -122,6 +122,10 @@ function renderOverview(view) {
     ],
     ["网页抓取", values.web_fetch ? "允许" : "关闭"],
     ["长对话压缩", values.compaction_enabled ? "开启" : "关闭"],
+    [
+      "记忆与学习",
+      values.memory_enabled ? "开启（笔记上限 " + values.memory_max_notes + " 条）" : "关闭",
+    ],
     ["语义检索", both(values.embedding_base_url, values.embedding_model) ? "已启用" : "未启用"],
   ];
   overviewSummary.replaceChildren();
@@ -132,6 +136,73 @@ function renderOverview(view) {
     dd.textContent = value;
     overviewSummary.append(dt, dd);
   }
+}
+
+/* 只读信息：记忆库、摘要库、题库和导入报告的路径与文件时间。全部来自 GET /admin/api/config
+   新增的 paths / bank_ready 字段，页面上不给改（路径只能用环境变量设置）。 */
+let readOnly = null;
+
+function formatTime(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleString();
+}
+
+function setText(el, text) {
+  if (el) el.textContent = text;
+}
+
+function bankReady() {
+  return Boolean(readOnly && readOnly.bank_ready);
+}
+
+function pathOf(name) {
+  return (readOnly && readOnly.paths && readOnly.paths[name]) || null;
+}
+
+function renderMemoryPath() {
+  const pathEl = document.getElementById("memory-path");
+  const stateEl = document.getElementById("memory-path-state");
+  if (!pathEl || !stateEl) return;
+  const info = pathOf("memory");
+  if (!info || !info.path) {
+    pathEl.textContent = "（没有配置路径）";
+    stateEl.className = "fail";
+    stateEl.textContent =
+      "没有记忆库路径，开启会失败：先在启动环境里设置 ASKTOLEARN_MEMORY_PATH，再打开开关。";
+    return;
+  }
+  pathEl.textContent = info.path;
+  stateEl.className = "";
+  stateEl.textContent = info.exists
+    ? "文件已存在，最后修改 " + formatTime(info.modified_at)
+    : "还没有这个文件：开启后第一次用到时新建。";
+}
+
+function renderReportPath() {
+  const el = document.getElementById("bank-report-info");
+  const button = document.getElementById("bank-refresh");
+  if (el) {
+    const info = pathOf("bank_report");
+    if (!info || !info.path) {
+      el.textContent = "报告文件：没有配置路径（ASKTOLEARN_BANK_REPORT），没法读导入报告。";
+    } else if (!info.exists) {
+      el.textContent = "报告文件：" + info.path + " · 还没有生成";
+    } else {
+      el.textContent = "报告文件：" + info.path + " · 更新时间 " + formatTime(info.modified_at);
+    }
+    if (readOnly && !readOnly.bank_ready) {
+      el.textContent += "（还没导入题库：先在后端跑导入命令）";
+    }
+  }
+  if (button) button.disabled = !bankReady();
+}
+
+function renderReadOnly(view) {
+  readOnly = view;
+  renderMemoryPath();
+  renderReportPath();
 }
 
 function authHeaders() {
@@ -191,6 +262,7 @@ function fill(view) {
   }
   document.getElementById("config-file").textContent = view.config_file || "（未配置保存位置，无法保存）";
   renderOverview(view);
+  renderReadOnly(view);
 }
 
 function collect() {
@@ -269,52 +341,139 @@ async function runTest(button) {
 }
 
 const embeddingStatus = document.querySelector("[data-embedding-status]");
+const embeddingProgress = document.getElementById("embedding-progress");
+
+function percentOf(ratio) {
+  const value = typeof ratio === "number" && Number.isFinite(ratio) ? ratio : 0;
+  return Math.round(Math.max(0, Math.min(1, value)) * 100);
+}
+
+function showEmbeddingStatus(status) {
+  const ratio = percentOf(status.coverage);
+  setText(document.querySelector("[data-embedding-model]"), status.model || "未配置");
+  setText(
+    document.querySelector("[data-embedding-dimensions]"),
+    status.dimensions ? String(status.dimensions) : "服务端默认",
+  );
+  setText(
+    document.querySelector("[data-embedding-coverage]"),
+    "已嵌入 " + status.embedded + " / 共 " + status.questions + " 题（" + ratio + "%）",
+  );
+  setText(
+    document.querySelector("[data-embedding-last]"),
+    status.last_indexed_at ? formatTime(status.last_indexed_at) : "还没有建过",
+  );
+  if (embeddingProgress) {
+    embeddingProgress.value = ratio;
+    embeddingProgress.textContent = ratio + "%";
+  }
+  embeddingStatus.className = "hint";
+  embeddingStatus.textContent =
+    "嵌入状态：模型 " + status.model + "，已嵌 " + status.embedded + " / 共 " + status.questions + " 题";
+}
 
 async function loadEmbeddingStatus() {
   if (!embeddingStatus) return;
   try {
-    const status = await bankRequest("GET", "/embeddings/status");
-    embeddingStatus.textContent =
-      "嵌入状态：" +
-      status.model +
-      "，已嵌 " +
-      status.embedded +
-      " / 共 " +
-      status.questions +
-      " 题";
+    showEmbeddingStatus(await bankRequest("GET", "/embeddings/status"));
   } catch (error) {
+    setText(document.querySelector("[data-embedding-model]"), "—");
+    setText(document.querySelector("[data-embedding-dimensions]"), "—");
+    setText(document.querySelector("[data-embedding-coverage]"), "—");
+    setText(document.querySelector("[data-embedding-last]"), "—");
+    if (embeddingProgress) embeddingProgress.value = 0;
+    embeddingStatus.className = "hint fail";
     embeddingStatus.textContent = "嵌入状态：" + error.message;
   }
 }
 
+/* 建索引的分批循环。
+
+   后端一次只做 `limit` 道题（真正嵌了多少才算数），要循环到 remaining 为 0。
+   强制重建（force）也一样收敛，但每批都从最前面扫起、每道题都重嵌，所以比普通建索引贵。
+   两道保险，防止任何一边写错时页面一直转：
+   - 最多 MAX_INDEX_ROUNDS 批（200 批 × 200 题 = 4 万题，现在题库只有 1710 题）；
+   - 最多 MAX_INDEX_MS 毫秒（半小时）。
+   另外只要某一批「已嵌 0 题」且 remaining 没有减少，就当没有进展停下，不再假装在跑。 */
+const INDEX_BATCH = 200;
+const MAX_INDEX_ROUNDS = 200;
+const MAX_INDEX_MS = 30 * 60 * 1000;
+
+function setIndexButtons(disabled) {
+  for (const el of form.querySelectorAll("[data-index]")) el.disabled = disabled;
+}
+
 async function runEmbeddingIndex(button) {
+  const force = button.dataset.force === "1";
+  if (
+    force &&
+    !confirm(
+      "强制重建会重新嵌入全部题目：耗时更长，并按题数再消耗一次嵌入服务的额度（可能产生费用）。继续？",
+    )
+  ) {
+    return;
+  }
   const out = form.querySelector('[data-result="embedding-index"]');
-  button.disabled = true;
-  show(out, true, "建索引中…", []);
-  out.className = "result";
+  const started = Date.now();
+  const elapsed = () => Math.round((Date.now() - started) / 1000);
+  const title = force ? "强制重建中…" : "建索引中…";
+  let embedded = 0;
+  let rounds = 0;
+  let remaining = null;
+
+  const progress = (done, note) => {
+    const lines = [
+      "本次已嵌 " +
+        embedded +
+        " 题 · " +
+        (remaining === null ? "剩余数未知" : "剩余 " + remaining + " 题"),
+      "已用 " + elapsed() + " 秒（第 " + rounds + " 批）",
+    ];
+    if (note) lines.push(note);
+    show(out, done, done ? title : "先停下了", lines);
+  };
+
+  setIndexButtons(true);
+  progress(true);
   try {
     for (;;) {
-      const result = await bankRequest("POST", "/embeddings/index", { limit: 200 });
-      show(out, true, "建索引中…", [
-        "已嵌 " +
-          result.embedded +
-          "，跳过 " +
-          result.skipped +
-          "，失败 " +
-          result.failed +
-          "，还剩 " +
-          result.remaining,
-      ]);
-      if (result.remaining <= 0) {
-        show(out, result.failed === 0, "索引完成", ["这一轮有 " + result.failed + " 题没嵌上"]);
+      if (rounds >= MAX_INDEX_ROUNDS) {
+        progress(false, "到了批数上限（" + MAX_INDEX_ROUNDS + " 批）：已嵌的计数保留，再点一次会接着做。");
         break;
       }
+      if (Date.now() - started > MAX_INDEX_MS) {
+        progress(false, "到了时间上限（30 分钟）：已嵌的计数保留，再点一次会接着做。");
+        break;
+      }
+      rounds += 1;
+      const body = { limit: INDEX_BATCH };
+      if (force) body.force = true;
+      const result = await bankRequest("POST", "/embeddings/index", body);
+      const stuck = remaining !== null && result.remaining >= remaining && result.embedded === 0;
+      embedded += result.embedded;
+      remaining = result.remaining;
+      if (result.remaining <= 0) {
+        show(out, result.failed === 0, force ? "强制重建完成" : "索引完成", [
+          "本次共嵌 " + embedded + " 题，失败 " + result.failed + " 题",
+          "已用 " + elapsed() + " 秒",
+          result.failed === 0 ? "" : "没嵌上的题下次再点会重试；先确认嵌入服务正常。",
+        ].filter((line) => line));
+        break;
+      }
+      if (stuck) {
+        progress(false, "这一批没有任何进展：检查嵌入服务，然后重试。已嵌的计数保留。");
+        break;
+      }
+      progress(true);
     }
   } catch (error) {
-    show(out, false, error.message, []);
+    show(out, false, error.message, [
+      "已嵌 " + embedded + " 题后出错，计数保留；再点一次会接着做",
+      "已用 " + elapsed() + " 秒",
+    ]);
   } finally {
-    button.disabled = false;
-    loadEmbeddingStatus();
+    setIndexButtons(false);
+    await loadEmbeddingStatus();
   }
 }
 
@@ -377,8 +536,8 @@ form.addEventListener("submit", save);
 document.getElementById("token-use").addEventListener("click", () => {
   sessionStorage.setItem(TOKEN_KEY, tokenInput.value.trim());
   tokenInput.value = "";
-  load();
-  loadBank();
+  // 先读配置（拿只读路径和「题库是否就绪」），再决定要不要读导入报告。
+  load().then(loadBank);
 });
 // 令牌框现在在表单里，回车默认会提交整份配置；让它回车等于点「使用」。
 tokenInput.addEventListener("keydown", (event) => {
@@ -482,18 +641,39 @@ function renderBank(report) {
 }
 
 async function loadBank() {
+  if (readOnly && !readOnly.bank_ready) {
+    bankStatus.className = "hint";
+    bankStatus.textContent =
+      "还没导入题库或没有导入报告：用后端命令行导入后，再点「刷新导入报告」。";
+    return;
+  }
   bankStatus.className = "hint";
   bankStatus.textContent = "读取中…";
   try {
     renderBank(await bankRequest("GET", "/report"));
     bankStatus.textContent = "";
   } catch (error) {
-    bankSummary.replaceChildren();
-    document.getElementById("bank-warnings").hidden = true;
-    document.getElementById("bank-raw").hidden = true;
+    // 读失败时保留上一次已经渲染的报告，只把错误写在状态行里。
     bankStatus.className = "fail";
     bankStatus.textContent = error.message;
   }
+}
+
+/* 「刷新导入报告」：重新读一遍只读信息（报告文件时间会变）和报告本身。
+   不在网页里上传题库：源文件和图片有几百 MB，走命令行导入更稳。 */
+async function refreshBankReport() {
+  const button = document.getElementById("bank-refresh");
+  const previous = button.disabled;
+  button.disabled = true;
+  try {
+    renderReadOnly(await request("GET", "/config"));
+  } catch (error) {
+    bankStatus.className = "fail";
+    bankStatus.textContent = error.message;
+  }
+  await loadBank();
+  // 配置没读到时沿用上一次的题库就绪状态，不要把按钮永久禁用。
+  button.disabled = readOnly ? !bankReady() : previous;
 }
 
 function answerText(question) {
@@ -667,7 +847,7 @@ async function loadReview() {
   }
 }
 
-document.getElementById("bank-refresh").addEventListener("click", loadBank);
+document.getElementById("bank-refresh").addEventListener("click", refreshBankReport);
 document.getElementById("bank-load-review").addEventListener("click", loadReview);
 
 const rubricStatus = document.getElementById("rubric-status");
@@ -738,6 +918,6 @@ document.getElementById("rubric-regenerate").addEventListener("click", () => {
 
 // 导航不依赖网络：先按 URL hash 定好分组，再去读配置。
 initNavigation();
-loadBank();
-load();
+// 配置里带着只读路径和「题库是否就绪」，读完再决定要不要读导入报告。
+load().then(loadBank);
 

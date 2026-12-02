@@ -1,8 +1,6 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 
-function inTauri(): boolean {
-  return "__TAURI_INTERNALS__" in window;
-}
+import { inTauri } from "./platform";
 
 /**
  * 桌面应用的窗口不会处理 `target="_blank"`：回答里的链接和参考来源点了没反应。

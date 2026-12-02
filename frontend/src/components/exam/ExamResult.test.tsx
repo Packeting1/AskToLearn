@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { App as AntApp } from "antd";
 import { act } from "react";
 import { type Root, createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +9,20 @@ import type { ExamDetail, ExamResult as ResultData } from "../../lib/bankExam";
 import { ExamResult } from "./ExamResult";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+const nativeSave = vi.hoisted(() => vi.fn());
+const nativeWrite = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/plugin-dialog", () => ({ save: nativeSave }));
+vi.mock("@tauri-apps/plugin-fs", () => ({
+  writeFile: nativeWrite,
+  stat: async () => ({ size: 4 }),
+  BaseDirectory: { Document: 1 },
+}));
+
+function stubObjectUrls() {
+  Object.defineProperty(URL, "createObjectURL", { value: vi.fn(() => "blob:x"), configurable: true });
+  Object.defineProperty(URL, "revokeObjectURL", { value: vi.fn(), configurable: true });
+}
 
 const section: BankSection = {
   id: "s1",
@@ -124,6 +139,8 @@ function json(body: unknown, status = 200) {
 beforeEach(() => {
   calls = [];
   payload = result;
+  nativeSave.mockReset().mockResolvedValue("/picked/exam-e1.docx");
+  nativeWrite.mockReset().mockResolvedValue(undefined);
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     calls.push({ url, method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined });
@@ -139,7 +156,10 @@ beforeEach(() => {
     if (url.includes("export.docx")) return Promise.resolve(new Response("docx"));
     return Promise.resolve(json({}));
   });
-  vi.stubGlobal("print", vi.fn());
+  vi.stubGlobal(
+    "print",
+    vi.fn(() => window.dispatchEvent(new Event("beforeprint"))),
+  );
   vi.stubGlobal("open", vi.fn());
   host = document.createElement("div");
   document.body.append(host);
@@ -157,7 +177,11 @@ const button = (label: string) =>
 
 async function render(onExit = vi.fn(), onRestart = vi.fn()) {
   await act(async () => {
-    root.render(<ExamResult detail={detail} onExit={onExit} onRestart={onRestart} />);
+    root.render(
+      <AntApp>
+        <ExamResult detail={detail} onExit={onExit} onRestart={onRestart} />
+      </AntApp>,
+    );
   });
   return { onExit, onRestart };
 }
@@ -215,11 +239,9 @@ describe("成绩页", () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 900));
     });
-    expect(vi.mocked(globalThis.print)).toHaveBeenCalled();
+    expect(vi.mocked(globalThis.print)).toHaveBeenCalledTimes(1);
     await act(async () => {
-      [...document.body.querySelectorAll("button")]
-        .find((item) => item.textContent?.replace(/\s+/g, "") === "关闭")
-        ?.click();
+      window.dispatchEvent(new Event("afterprint"));
     });
     expect(document.body.querySelector(".exam-print")).toBeNull();
 
@@ -244,16 +266,70 @@ describe("成绩页", () => {
     15000,
   );
 
-  it("导出 Word 带答案时请求 answers=1", async () => {
-    Object.defineProperty(URL, "createObjectURL", {
-      value: vi.fn(() => "blob:x"),
-      configurable: true,
+  it("点打印后先有「正在准备」的提示，设备打不开系统打印时改为导出 Word 并说明", async () => {
+    vi.stubGlobal("print", vi.fn());
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    stubObjectUrls();
+    await render();
+    await act(async () => button("打印试卷")?.click());
+    expect(document.body.textContent).toContain("正在准备打印");
+    await act(async () => {
+      await vi.waitFor(() => expect(calls.some((call) => call.url.includes("export.docx?answers=0"))).toBe(true), {
+        timeout: 5000,
+        interval: 50,
+      });
     });
-    Object.defineProperty(URL, "revokeObjectURL", { value: vi.fn(), configurable: true });
+    await vi.waitFor(() => expect(document.body.textContent).toContain("这台设备打不开系统打印"));
+    expect(click).toHaveBeenCalled();
+  });
+
+  it("导出 Word 带答案时请求 answers=1，并提示已开始下载", async () => {
+    stubObjectUrls();
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     await render();
     await act(async () => button("导出Word（含答案）")?.click());
     expect(calls.some((call) => call.url.includes("export.docx?answers=1"))).toBe(true);
+    await vi.waitFor(() => expect(document.body.textContent).toContain("已开始下载 exam-e1-answers.docx"));
+  });
+
+  it("Tauri 里导出走原生保存对话框和文件写入", async () => {
+    Object.assign(window, { __TAURI_INTERNALS__: {} });
+    try {
+      await render();
+      await act(async () => button("导出Word（试卷）")?.click());
+      await vi.waitFor(() => expect(nativeSave).toHaveBeenCalled());
+      expect(nativeSave.mock.calls[0][0]).toMatchObject({ defaultPath: "exam-e1.docx" });
+      expect(nativeWrite).toHaveBeenCalledWith("/picked/exam-e1.docx", expect.any(Uint8Array));
+      await vi.waitFor(() => expect(document.body.textContent).toContain("已保存 exam-e1.docx 到你选的位置"));
+    } finally {
+      delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+    }
+  });
+
+  it("Tauri 里用户取消保存只提示已取消，不报错", async () => {
+    Object.assign(window, { __TAURI_INTERNALS__: {} });
+    nativeSave.mockResolvedValueOnce(null);
+    try {
+      await render();
+      await act(async () => button("导出Word（试卷）")?.click());
+      await vi.waitFor(() => expect(document.body.textContent).toContain("已取消保存"));
+      expect(nativeWrite).not.toHaveBeenCalled();
+      expect(document.body.querySelector(".ant-message-error")).toBeNull();
+    } finally {
+      delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+    }
+  });
+
+  it("保存失败时弹出带原因的错误提示", async () => {
+    Object.assign(window, { __TAURI_INTERNALS__: {} });
+    nativeSave.mockRejectedValueOnce("dialog.save not allowed");
+    try {
+      await render();
+      await act(async () => button("导出Word（试卷）")?.click());
+      await vi.waitFor(() => expect(document.body.textContent).toContain("没能保存文件：dialog.save not allowed"));
+    } finally {
+      delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+    }
   });
 
   it("再考一次按同样的卷种和科目组新卷", async () => {

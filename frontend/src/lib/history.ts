@@ -2,6 +2,9 @@ import type { UIMessage } from "ai";
 
 import { forStorage, imagesOf, textOf } from "./messages";
 
+/** 侧栏分组的学科（`/classify` 认的四个；它回的 `other` 不在这里，按未分类处理）。 */
+export type ConversationSubject = "politics" | "math2" | "english2" | "cs408";
+
 export interface ConversationSummary {
   id: string;
   title: string;
@@ -16,6 +19,18 @@ export interface ConversationSummary {
   turns?: number;
   /** 子会话开始时从主会话继承了几条消息当上下文，抽屉里不显示它们。 */
   contextCount?: number;
+  /**
+   * 学科分组：后台问一次 `/classify` 判出来的，只属于主会话（子会话不进侧栏，没有这一项）。
+   * 没有就是"未分类"——旧记录、旧后端、判成 other 都是这种情况。
+   */
+  subject?: ConversationSubject;
+  /** 学科下面的考点分组（后端给的考点名，可能为空串）。 */
+  topic?: string;
+  /**
+   * 什么时候试着分过组（判断成功、判成 other、后端不支持都算）。
+   * 有这一项就不再自动重试，免得同一条会话反复打模型、在分组之间来回跳。
+   */
+  classifiedAt?: number;
 }
 
 export type ChildAnchor =
@@ -43,6 +58,13 @@ export interface ConversationInput {
   parentId?: string;
   anchor?: ChildAnchor;
   contextCount?: number;
+}
+
+/** 一条会话的分组结果。`null` 表示问过了但分不出来（other / 后端没给学科）。 */
+export interface ConversationGroup {
+  subject: ConversationSubject;
+  /** 考点名，后端没给就是空串。 */
+  topic: string;
 }
 
 const TITLE_MAX_CHARS = 30;
@@ -185,11 +207,18 @@ export interface HistoryStore {
   byFile(fileId: string): Promise<ConversationSummary[]>;
   /** 本机有没有这个会话（主会话或子会话），不读消息内容。 */
   has(id: string): Promise<boolean>;
+  /** 只读元数据（不含消息）：判断这条会话要不要补分类、标题是什么。 */
+  get(id: string): Promise<ConversationSummary | undefined>;
   load(id: string): Promise<StoredConversation | undefined>;
   /** 首次保存用第一条提问当标题；之后只更新内容和时间，用户改过的标题不会被覆盖。 */
   save(conversation: ConversationInput): Promise<void>;
   /** 只改标题，不动消息和排序。 */
   rename(id: string, title: string): Promise<void>;
+  /**
+   * 只改分组，不动消息、标题和排序。`group` 传 null 表示试过了但分不出来，
+   * 只写下 `classifiedAt`（以后不再自动重试），不写 subject / topic。
+   */
+  setGroup(id: string, group: ConversationGroup | null, at?: number): Promise<void>;
   /** 删主会话时连它直接挂着的子会话一起删（子会话不再嵌套）。 */
   remove(id: string): Promise<void>;
   clear(): Promise<void>;
@@ -249,7 +278,15 @@ export function openHistory(
             cursor.continue();
             return;
           }
-          items.push({ id: meta.id, title: meta.title, updatedAt: meta.updatedAt });
+          items.push({
+            id: meta.id,
+            title: meta.title,
+            updatedAt: meta.updatedAt,
+            // 分组字段要跟着列表一起给，侧栏才能直接按学科 / 考点排（旧记录没有，就是未分类）。
+            ...(meta.subject ? { subject: meta.subject } : {}),
+            ...(meta.topic ? { topic: meta.topic } : {}),
+            ...(meta.classifiedAt !== undefined ? { classifiedAt: meta.classifiedAt } : {}),
+          });
           cursor.continue();
         };
         request.onerror = () => reject(request.error ?? new Error("读取会话列表失败"));
@@ -270,6 +307,17 @@ export function openHistory(
       const key = await promisifyRequest(transaction.objectStore(META_STORE).getKey(id));
       await done;
       return key !== undefined;
+    },
+
+    async get(id) {
+      const db = await database;
+      const transaction = db.transaction(META_STORE, "readonly");
+      const done = transactionDone(transaction);
+      const meta = (await promisifyRequest(
+        transaction.objectStore(META_STORE).get(id),
+      )) as ConversationSummary | undefined;
+      await done;
+      return meta;
     },
 
     async load(id) {
@@ -320,6 +368,12 @@ export function openHistory(
         anchor: existing?.anchor ?? conversation.anchor,
         turns: own.filter((message) => message.role === "user").length,
         contextCount,
+        // 分类只由 setGroup 写：后面的保存不能把已经分好的组抹掉。
+        ...(existing?.subject ? { subject: existing.subject } : {}),
+        ...(existing?.topic ? { topic: existing.topic } : {}),
+        ...(existing?.classifiedAt !== undefined
+          ? { classifiedAt: existing.classifiedAt }
+          : {}),
       } satisfies ConversationSummary);
       contents.put({
         id: conversation.id,
@@ -336,6 +390,26 @@ export function openHistory(
       const metas = transaction.objectStore(META_STORE);
       const existing = (await promisifyRequest(metas.get(id))) as ConversationSummary | undefined;
       if (existing) metas.put({ ...existing, title });
+      await done;
+    },
+
+    async setGroup(id, group, at = Date.now()) {
+      const db = await database;
+      const transaction = db.transaction(META_STORE, "readwrite");
+      const done = transactionDone(transaction);
+      const metas = transaction.objectStore(META_STORE);
+      const existing = (await promisifyRequest(metas.get(id))) as ConversationSummary | undefined;
+      if (existing) {
+        // 整个对象写回去：updatedAt 不动，列表顺序和滚动位置都不会跳。
+        const next: ConversationSummary = { ...existing, classifiedAt: at };
+        delete next.subject;
+        delete next.topic;
+        if (group) {
+          next.subject = group.subject;
+          next.topic = group.topic;
+        }
+        metas.put(next);
+      }
       await done;
     },
 

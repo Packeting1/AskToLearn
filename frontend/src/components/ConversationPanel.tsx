@@ -10,8 +10,18 @@ import {
 } from "@ant-design/icons";
 import { Conversations, type ConversationItemType } from "@ant-design/x";
 import { App as AntApp, Badge, Button, Empty, Input, Spin } from "antd";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import {
+  UNCLASSIFIED_KEY,
+  UNCLASSIFIED_LABEL,
+  groupConversations,
+  groupKeysOf,
+  loadCollapsed,
+  saveCollapsed,
+  subjectKey,
+  topicKey,
+} from "../lib/conversationGroups";
 import type { ConversationSummary } from "../lib/history";
 
 interface ConversationPanelProps {
@@ -53,6 +63,40 @@ export function ConversationPanel({
 }: ConversationPanelProps) {
   const { modal } = AntApp.useApp();
   const listRef = useRef<HTMLDivElement>(null);
+
+  // 分组：已经加载出来的会话按「学科 → 考点」拆开；一条都没分类时退回原来的「最近」列表。
+  const groups = useMemo(() => groupConversations(items), [items]);
+  // 折叠状态只记"收起了哪些组"，存 localStorage，不引入额外依赖。
+  const [collapsed, setCollapsed] = useState<string[]>(() => loadCollapsed());
+  const collapsedSet = useMemo(() => new Set(collapsed), [collapsed]);
+  const expandedOnce = useRef<string | null>(null);
+
+  const toggle = useCallback((key: string) => {
+    setCollapsed((current) => {
+      const next = current.includes(key)
+        ? current.filter((entry) => entry !== key)
+        : [...current, key];
+      saveCollapsed(next);
+      return next;
+    });
+  }, []);
+
+  // 当前会话所在的学科 / 考点一定展开——切会话或分类刚到达时都适用；
+  // 但用户自己收起之后不再强行掰开（同一个位置只自动展开一次）。
+  useEffect(() => {
+    const item = items.find((entry) => entry.id === activeId);
+    const keys = groupKeysOf(item);
+    if (keys.length === 0) return;
+    const stamp = `${activeId}|${keys.join("|")}`;
+    if (expandedOnce.current === stamp) return;
+    expandedOnce.current = stamp;
+    setCollapsed((current) => {
+      const next = current.filter((key) => !keys.includes(key));
+      if (next.length === current.length) return current;
+      saveCollapsed(next);
+      return next;
+    });
+  }, [activeId, items]);
 
   // 一页没撑满侧栏时没有滚动条，用户没法上拉，先补到能滚为止。
   // 不依赖 loadingMore：读失败后它会变回 false，依赖它就会没完没了地重试（onLoadMore 自己防重入）。
@@ -97,6 +141,57 @@ export function ConversationPanel({
     });
   }
 
+  /** 一屏会话行；点击、当前选中、重命名和删除都和原来一模一样。 */
+  function conversationList(list: ConversationSummary[]) {
+    return (
+      <Conversations
+        activeKey={activeId}
+        items={list.map((item) => ({ key: item.id, label: item.title }))}
+        onActiveChange={(key) => onSelect(String(key))}
+        menu={(item) => ({
+          items: [
+            { key: "rename", label: "重命名", icon: <EditOutlined /> },
+            { key: "delete", label: "删除", icon: <DeleteOutlined />, danger: true },
+          ],
+          onClick: ({ key, domEvent }) => {
+            domEvent.stopPropagation();
+            if (key === "rename") askRename(item);
+            else if (key === "delete") askDelete(item);
+          },
+        })}
+      />
+    );
+  }
+
+  /** 分组头：整行一个按钮，键盘可达、44pt 命中，`aria-expanded` 跟着展开状态走。 */
+  function groupHeader(options: {
+    text: string;
+    count: number;
+    open: boolean;
+    onToggle: () => void;
+    kind: "subject" | "topic";
+  }) {
+    return (
+      <button
+        type="button"
+        className={options.kind === "subject" ? "group-header" : "topic-header"}
+        aria-expanded={options.open}
+        onClick={options.onToggle}
+      >
+        <span className={`group-chevron${options.open ? " open" : ""}`} aria-hidden="true">
+          ›
+        </span>
+        <span className="group-label">{options.text}</span>
+        {options.kind === "topic" ? (
+          // 考点标题写成「考点 · N」，跟着名字走而不是靠右，和学科头上的数量区分开。
+          <span className="topic-count">· {options.count}</span>
+        ) : (
+          <span className="group-count">{options.count}</span>
+        )}
+      </button>
+    );
+  }
+
   return (
     <div className="sidebar-inner">
       <div className="brand">
@@ -127,23 +222,63 @@ export function ConversationPanel({
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有历史会话" />
         ) : (
           <>
-            <p className="sidebar-section-title">最近</p>
-            <Conversations
-              activeKey={activeId}
-              items={items.map((item) => ({ key: item.id, label: item.title }))}
-              onActiveChange={(key) => onSelect(String(key))}
-              menu={(item) => ({
-                items: [
-                  { key: "rename", label: "重命名", icon: <EditOutlined /> },
-                  { key: "delete", label: "删除", icon: <DeleteOutlined />, danger: true },
-                ],
-                onClick: ({ key, domEvent }) => {
-                  domEvent.stopPropagation();
-                  if (key === "rename") askRename(item);
-                  else if (key === "delete") askDelete(item);
-                },
-              })}
-            />
+            {groups.classified ? (
+              <div className="conversation-groups">
+                {groups.subjects.map((group) => {
+                  const key = subjectKey(group.subject);
+                  const open = !collapsedSet.has(key);
+                  return (
+                    <div className="conversation-group" key={key}>
+                      {groupHeader({
+                        text: group.label,
+                        count: group.count,
+                        open,
+                        onToggle: () => toggle(key),
+                        kind: "subject",
+                      })}
+                      {open && (
+                        <div className="group-body">
+                          {group.topics.map((topic) => {
+                            const topicOpen = !collapsedSet.has(
+                              topicKey(group.subject, topic.topic),
+                            );
+                            return (
+                              <div className="topic-group" key={topicKey(group.subject, topic.topic)}>
+                                {groupHeader({
+                                  text: topic.label,
+                                  count: topic.items.length,
+                                  open: topicOpen,
+                                  onToggle: () => toggle(topicKey(group.subject, topic.topic)),
+                                  kind: "topic",
+                                })}
+                                {topicOpen && conversationList(topic.items)}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {groups.unclassified.length > 0 && (
+                  <div className="conversation-group">
+                    {groupHeader({
+                      text: UNCLASSIFIED_LABEL,
+                      count: groups.unclassified.length,
+                      open: !collapsedSet.has(UNCLASSIFIED_KEY),
+                      onToggle: () => toggle(UNCLASSIFIED_KEY),
+                      kind: "subject",
+                    })}
+                    {!collapsedSet.has(UNCLASSIFIED_KEY) && conversationList(groups.unclassified)}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                <p className="sidebar-section-title">最近</p>
+                {conversationList(items)}
+              </>
+            )}
             {(hasMore || loadingMore) && (
               <div className="load-more">
                 {loadingMore ? (

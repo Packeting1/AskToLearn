@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
 import { IDBFactory } from "fake-indexeddb";
+import type { UIMessage } from "ai";
 import { act } from "react";
 import { type Root, createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "./App";
+import { openHistory } from "./lib/history";
 import { getPreferences, updatePreferences } from "./lib/prefs";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -26,13 +28,15 @@ function json(body: unknown): Response {
 interface Backend {
   /** 问卷状态：`none` 会让首启问卷自己弹出来。 */
   survey?: unknown;
+  /** `/classify` 的返回；不传就是 404（旧后端）。 */
+  classify?: unknown;
 }
 
 let host: HTMLElement;
 let root: Root;
 
 /** 后端只认下面这几个接口，别的一律 404（界面按「没有这个功能」处理）。 */
-function stubBackend({ survey }: Backend = {}) {
+function stubBackend({ survey, classify }: Backend = {}) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url.endsWith("/health")) return new Response("ok");
@@ -43,6 +47,7 @@ function stubBackend({ survey }: Backend = {}) {
     if (url.endsWith("/learning")) return json(LEARNING);
     if (url.endsWith("/memory")) return json({ notes: [] });
     if (url.includes("/plan?")) return json({ items: [], today: "2026-01-01", exam_days_left: null });
+    if (url.endsWith("/classify") && classify !== undefined) return json(classify);
     return new Response(null, { status: 404 });
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -55,7 +60,7 @@ const flush = () =>
   });
 
 async function mount(options: Backend = {}) {
-  stubBackend(options);
+  const fetchMock = stubBackend(options);
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -63,7 +68,30 @@ async function mount(options: Backend = {}) {
   // 健康检查 → 能力 → 学习摘要 / 问卷，串着来的，多等两轮。
   await flush();
   await flush();
+  return fetchMock;
 }
+
+/** 等真实计时器（补分类的定时器是 800ms）。 */
+const sleep = (ms: number) =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
+
+/** 轮询等一个条件成立，不去猜后台请求和 IndexedDB 花多久。 */
+async function waitFor(check: () => boolean, timeout = 5000): Promise<void> {
+  const started = Date.now();
+  while (Date.now() - started < timeout) {
+    if (check()) return;
+    await sleep(50);
+  }
+  throw new Error("超时：条件一直没有成立");
+}
+
+const historyMessages = (question: string) =>
+  [
+    { id: "u1", role: "user", parts: [{ type: "text", text: question }] },
+    { id: "a1", role: "assistant", parts: [{ type: "text", text: "先看定义", state: "done" }] },
+  ] as UIMessage[];
 
 const text = () => document.body.textContent ?? "";
 const sheetTitle = () => document.querySelector(".sheet-title")?.textContent;
@@ -176,5 +204,56 @@ describe("浮层的开关", () => {
 
     escape();
     expect(document.querySelector(".board-panel")).toBeNull();
+  });
+});
+
+describe("侧栏的会话分组", () => {
+  it("本机已分组的会话按学科 / 考点显示", async () => {
+    const store = openHistory();
+    await store.save({ id: "c1", updatedAt: 2, messages: historyMessages("求这个极限") });
+    await store.setGroup("c1", { subject: "math2", topic: "极限" });
+
+    await mount();
+    await waitFor(() => document.querySelector(".group-label") !== null);
+
+    expect(document.querySelectorAll(".conversation-group").length).toBe(1);
+    expect(document.querySelector(".group-label")?.textContent).toBe("数学二");
+    expect(text()).toContain("极限");
+  });
+
+  it("旧会话在后台补一次分类，侧栏自己归组", async () => {
+    const store = openHistory();
+    await store.save({ id: "old", updatedAt: 5, messages: historyMessages("求这个极限") });
+
+    const fetchMock = await mount({
+      classify: { subject: "math2", topic: "极限", confidence: 0.9, source: "ai" },
+    });
+    await waitFor(() => text().includes("数学二"));
+
+    const calls = fetchMock.mock.calls.map(([input]) => String(input));
+    expect(calls.some((url) => url.endsWith("/classify"))).toBe(true);
+    expect(text()).not.toContain("未分类");
+
+    const [saved] = await openHistory().list();
+    expect(saved).toMatchObject({ id: "old", subject: "math2", topic: "极限" });
+    expect(saved.classifiedAt).toBeTypeOf("number");
+  });
+
+  it("旧后端没有 /classify 时保持原来的「最近」列表，不报错也不丢会话", async () => {
+    const store = openHistory();
+    await store.save({ id: "old", updatedAt: 5, messages: historyMessages("随便聊聊") });
+
+    const fetchMock = await mount();
+    await waitFor(() =>
+      fetchMock.mock.calls.some(([input]) => String(input).endsWith("/classify")),
+    );
+    expect(document.querySelector(".ant-conversations-item")?.textContent).toContain("随便聊聊");
+    expect(document.querySelector(".sidebar-section-title")?.textContent).toBe("最近");
+    expect(document.querySelectorAll(".group-header").length).toBe(0);
+    // 分不出来也不会被记成已分类，下次打开还会再试。
+    const [saved] = await openHistory().list();
+    expect(saved).toMatchObject({ id: "old" });
+    expect(saved.subject).toBeUndefined();
+    expect(saved.classifiedAt).toBeUndefined();
   });
 });

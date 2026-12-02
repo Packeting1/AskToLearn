@@ -349,6 +349,102 @@ body {
   color: var(--muted);
 }
 
+/* 会话按「学科 → 考点」分组：分组头是整行按钮（键盘可达、44pt 命中、aria-expanded），
+   会话行还在原来的左缘，不跟着嵌套往里缩——iPhone 宽度下多缩一级就读不下了。 */
+.conversation-groups {
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--space-1);
+}
+
+.conversation-group + .conversation-group {
+  margin-top: 2px;
+}
+
+.group-header,
+.topic-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-footnote);
+  font-weight: 600;
+  text-align: start;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  transition: background-color var(--dur-press) var(--ease-out);
+}
+
+.topic-header {
+  min-height: 28px;
+  /* 只缩进考点头，会话行保持原样。 */
+  padding-inline-start: calc(var(--space-2) + 12px);
+  font-weight: 500;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .group-header:hover,
+  .topic-header:hover {
+    background: var(--fill);
+  }
+}
+
+.group-header:active,
+.topic-header:active {
+  background: var(--fill);
+}
+
+@media (pointer: coarse) {
+  .group-header {
+    min-height: var(--row-min);
+  }
+
+  .topic-header {
+    min-height: 36px;
+  }
+}
+
+/* 折叠箭头：收起时朝右，展开时转 90° 朝下。 */
+.group-chevron {
+  display: inline-block;
+  width: 12px;
+  font-size: 12px;
+  line-height: 1;
+  transition: transform var(--dur-press) var(--ease-out);
+}
+
+.group-chevron.open {
+  transform: rotate(90deg);
+}
+
+.group-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-count {
+  margin-inline-start: auto;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.topic-count {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 分组里的会话列表不要再多一层内边距，否则整列会比侧栏其它行窄一截。 */
+.group-body .ant-conversations,
+.group-body .ant-conversations-list {
+  padding-inline: 0;
+}
+
 /* 新对话：iOS 侧栏里那种"淡色填充"的主要动作按钮 —— 蓝字 + 一层很淡的蓝底，
    不是描边按钮（描边在 iPad 的侧栏里看起来像网页的表单控件）。 */
 .sidebar-new.ant-btn {
@@ -2176,6 +2272,13 @@ h4.learning-subhead {
   .survey-chip:active,
   .survey-option:active {
     transform: none;
+  }
+
+  /* 折叠箭头不转、分组头不渐变：减弱动态效果时位置变化一律去掉。 */
+  .group-chevron,
+  .group-header,
+  .topic-header {
+    transition: none;
   }
 }
 

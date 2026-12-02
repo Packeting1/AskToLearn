@@ -2,6 +2,7 @@ import base64
 import json
 import re
 from collections.abc import Callable
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, cast
 
@@ -544,3 +545,128 @@ def test_the_admin_page_has_an_input_for_every_editable_field() -> None:
     assert secrets == set(SECRET_FIELDS)
     for name in SECRET_FIELDS:
         assert f'data-clear="{name}"' in html
+
+
+class _AdminPage(HTMLParser):
+    """配置页的结构盘点：分组、导航、字段各自落在哪个分组里。
+
+    约定（和 admin.html / admin.js 顶部注释一致）：
+    - 分组是 <section data-section="键">，导航项是 <a data-nav="键" href="#键">；
+    - 可编辑字段用 data-field / data-secret，并且必须落在某个分组里。
+    """
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.ids: list[str] = []
+        self.sections: list[str] = []
+        self.section_hidden: dict[str, bool] = {}
+        self.nav: list[str] = []
+        self.nav_labels: dict[str, str] = {}
+        self.nav_mode: str | None = None
+        self.has_nav_element = False
+        self.fields: list[tuple[str, str | None]] = []
+        self._section_stack: list[str | None] = []
+        self._nav_text: list[str] | None = None
+        self._nav_key: str | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        values = dict(attrs)
+        if "id" in values:
+            self.ids.append(str(values["id"]))
+        if tag == "nav":
+            self.has_nav_element = True
+            if values.get("data-nav-narrow"):
+                self.nav_mode = values["data-nav-narrow"]
+        if tag == "section":
+            key = values.get("data-section")
+            self._section_stack.append(key)
+            if key:
+                self.sections.append(key)
+                self.section_hidden[key] = "hidden" in values
+        if tag == "a":
+            key = values.get("data-nav")
+            if key:
+                self.nav.append(key)
+                self._nav_key = key
+                self._nav_text = []
+        for attribute in ("data-field", "data-secret"):
+            if attribute in values:
+                group = next((key for key in reversed(self._section_stack) if key), None)
+                self.fields.append((str(values[attribute]), group))
+
+    def handle_data(self, data: str) -> None:
+        if self._nav_text is not None:
+            self._nav_text.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "section" and self._section_stack:
+            self._section_stack.pop()
+        if tag == "a" and self._nav_key is not None:
+            self.nav_labels[self._nav_key] = "".join(self._nav_text or []).strip()
+            self._nav_key = None
+            self._nav_text = None
+
+
+def _admin_page() -> _AdminPage:
+    static = Path(asktolearn.__file__).parent / "static" / "admin.html"
+    page = _AdminPage()
+    page.feed(static.read_text(encoding="utf-8"))
+    return page
+
+
+def test_the_admin_page_is_split_into_navigation_groups() -> None:
+    page = _admin_page()
+
+    assert page.has_nav_element
+    assert len(page.sections) >= 5
+    # 导航和分组一一对应，顺序也一致；漏一个分组就是永远看不到的卡片。
+    assert page.nav == page.sections
+    for key in page.sections:
+        assert page.nav_labels[key], f"导航项 {key} 没有文字"
+    assert len(set(page.ids)) == len(page.ids), "页面里有重复 id"
+
+
+def test_every_group_has_a_landing_section_with_a_matching_id() -> None:
+    page = _admin_page()
+    html = (Path(asktolearn.__file__).parent / "static" / "admin.html").read_text(encoding="utf-8")
+
+    for key in page.nav:
+        assert f'id="section-{key}"' in html
+        assert f'href="#{key}"' in html
+        assert f'data-section="{key}"' in html
+    # 起始只展开一个分组，其余靠导航切换（字段仍在 DOM 里）。
+    assert sum(1 for hidden in page.section_hidden.values() if not hidden) == 1
+    assert next(key for key, hidden in page.section_hidden.items() if not hidden) == page.nav[0]
+
+
+def test_every_editable_field_lives_in_a_declared_group() -> None:
+    page = _admin_page()
+
+    assert page.fields
+    orphans = [name for name, group in page.fields if group is None]
+    assert orphans == [], "这些字段不在任何 data-section 里"
+    for _, group in page.fields:
+        assert group in page.sections
+
+
+def test_the_page_keeps_a_save_button_and_a_global_status_area() -> None:
+    html = (Path(asktolearn.__file__).parent / "static" / "admin.html").read_text(encoding="utf-8")
+    page = _admin_page()
+
+    assert 'type="submit" id="save"' in html
+    assert 'id="save-status" role="status"' in html
+    # 保存条在分组之外，切换分组后仍然看得见。
+    assert 'class="savebar"' in html
+    assert "save" in page.ids
+    assert "save-status" in page.ids
+
+
+def test_the_navigation_has_a_narrow_screen_scroll_mode() -> None:
+    html = (Path(asktolearn.__file__).parent / "static" / "admin.html").read_text(encoding="utf-8")
+    page = _admin_page()
+
+    # 窄屏 / iPad 竖屏用顶部横向滚动的 tab，桌面用左侧导航（判断在 admin.css 里）。
+    assert page.nav_mode == "scroll"
+    assert 'aria-label="配置分类"' in html
+    assert "nav-link" in html
+    assert "aria-current=" not in html  # 初始不带，由 admin.js 按 hash 设置

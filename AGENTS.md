@@ -403,6 +403,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 ## 配置页与运行时配置
 
 - 配置来源有两层：环境变量 / `backend/.env` 是基线；配置页保存时把**可编辑项整份**写入 `ASKTOLEARN_CONFIG_FILE`（默认启动目录下的 `data/config.json`，和 `.env` 一样相对启动目录），启动时叠加在基线上。保存过一次后，这些项以配置文件为准；想回到 `.env`，删掉该文件。
+- 配置页按使用场景分组导航：概览（连接状态与访问令牌）、模型与回答（LLM、联网工具、长对话压缩）、语音（STT / TTS）、题库（导入报告、待校对、主观题评分表）、语义检索、服务与环境（只能用环境变量的项、访问与安全说明）。导航项是 `<a data-nav="键" href="#键">`，分组是 `<section data-section="键">`；`admin.js` 只切 `hidden` 和 `aria-current`，以 URL hash 为状态（刷新、前进后退都回到同一组），**所有字段始终留在 DOM 里**，所以保存仍是整份提交、切分组不丢未保存的输入。桌面（≥ 900px）是左侧导航，窄屏 / iPad 竖屏是顶部横向滚动的 tab（`data-nav-narrow="scroll"`，标签不截断，当前项自动滚进可见范围）；保存按钮和状态固定在底部，切分组后仍然可见。新增设置项时放进 `<section data-section>` 里的某张卡片即可，字段同步测试会检查每个 `data-field` / `data-secret` 都落在已声明的分组里。
 - 可编辑项见 `runtime.py` 的 `VALUE_FIELDS` 和 `SECRET_FIELDS`：LLM（接口类型、模型、地址、密钥、思考强度、User-Agent、会话头、是否支持图片）、STT、TTS（含声音克隆的 `ref_audio` / `ref_text`）、联网工具（搜索引擎及其密钥、是否允许抓取网页）、语义检索（嵌入接口的地址、模型、密钥、维度、查询侧 instruction）、长对话压缩（开关、`llm_context_tokens`、`compaction_ratio`、`compaction_timeout`）。监听地址、端口、访问令牌、跨域来源、体积上限**只能用环境变量**：运行中改它们可能把自己锁在外面或暴露服务。长期记忆的开关只有环境变量（`ASKTOLEARN_MEMORY_*`），长对话压缩的摘要文件路径 `ASKTOLEARN_COMPACTION_PATH` 也只能用环境变量；其余见 `.env.example`。
 - 思考强度（`llm_thinking`）只是默认值：前端可以为每条消息另选一次，值随 `/chat` 请求体的 `thinking` 发来，`chat.py` 校验后交给 `build_model_settings`，比配置里的默认值优先。其他方言收到这个字段返回 400（不让前端以为已经生效），不认识的值返回 422。
 - 保存流程：先在候选设置上完整校验并构建 `Services`（失败返回 422，配置文件和运行中的服务都不变），再原子写文件（临时文件 + 替换，尽量 0600），最后整体替换 `app.state.services`。请求读取服务的地方都通过 `api/deps.py` 的 `get_services`，不要缓存 `app.state` 里的对象。进行中的请求继续用旧对象。

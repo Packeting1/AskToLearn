@@ -40,6 +40,100 @@ const tokenInput = document.getElementById("token");
 const fields = () => form.querySelectorAll("[data-field]");
 const secrets = () => form.querySelectorAll("[data-secret]");
 
+/* ── 导航：URL hash 是唯一的状态来源 ──
+
+   约定：
+   - 每个分组是一段 <section data-section="键">，键同时是导航项的 href 目标（#键）。
+   - 导航项是 <a data-nav="键" href="#键">，当前分组带 aria-current="page"。
+   - 切换分组只改 hidden 属性和 aria-current，不会增删 DOM：所有字段始终留在表单里，
+     所以「保存」仍然整份提交，切分组也不会丢未保存的输入。
+   - 页面刷新、浏览器前进 / 后退都读 location.hash 恢复分组；未知或空的 hash 落到第一个分组。
+   - 分组段的 id 是 section-<键>，故意不和 #键 相同，免得浏览器自己滚动到隐藏的段落。 */
+
+const navLinks = Array.from(document.querySelectorAll("[data-nav]"));
+const sections = Array.from(document.querySelectorAll("[data-section]"));
+const DEFAULT_SECTION = sections.length ? sections[0].dataset.section : "";
+
+function sectionKeyFromHash() {
+  const key = location.hash.replace(/^#/, "");
+  return sections.some((section) => section.dataset.section === key) ? key : DEFAULT_SECTION;
+}
+
+function applySection(key, { focus = false, scroll = false } = {}) {
+  let current = null;
+  for (const section of sections) {
+    const active = section.dataset.section === key;
+    section.hidden = !active;
+    if (active) current = section;
+  }
+  for (const link of navLinks) {
+    const active = link.dataset.nav === key;
+    if (active) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+    // 窄屏的导航是横向滚动条，深链接进来时要把当前项滚进可见范围。
+    if (active) link.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+  if (!current) return;
+  if (scroll) window.scrollTo(0, 0);
+  if (focus) current.focus({ preventScroll: true });
+}
+
+function openSection(key, options) {
+  applySection(key, options);
+  if (location.hash !== "#" + key) location.hash = key;
+}
+
+function initNavigation() {
+  const nav = document.getElementById("admin-nav");
+  if (nav) {
+    nav.addEventListener("click", (event) => {
+      const link = event.target.closest("[data-nav]");
+      if (!link) return;
+      event.preventDefault();
+      openSection(link.dataset.nav, { focus: true, scroll: true });
+    });
+  }
+  // hashchange 和 popstate 都监听：pushState / 手改地址 / 前进后退的触发方式并不一致。
+  window.addEventListener("hashchange", () => applySection(sectionKeyFromHash()));
+  window.addEventListener("popstate", () => applySection(sectionKeyFromHash()));
+  applySection(sectionKeyFromHash());
+}
+
+/* 概览里的只读摘要：只读已经保存在后端的值（fill 之后调用），不额外请求。 */
+const overviewSummary = document.getElementById("overview-summary");
+
+function renderOverview(view) {
+  if (!overviewSummary) return;
+  const values = view.values;
+  const both = (first, second) => Boolean(first && second);
+  const rows = [
+    ["模型", values.llm_model || "未设置"],
+    ["接口类型", values.llm_provider === "deepseek" ? "deepseek（可设思考强度）" : "openai 兼容"],
+    ["思考强度", values.llm_thinking || "模型默认"],
+    ["语音识别", both(values.stt_base_url, values.stt_model) ? "已配置" : "未配置"],
+    ["语音合成", both(values.tts_base_url, values.tts_model) ? "已配置" : "未配置"],
+    [
+      "联网搜索",
+      values.web_search === "tavily"
+        ? "Tavily"
+        : values.web_search === "duckduckgo"
+          ? "DuckDuckGo"
+          : "关闭",
+    ],
+    ["网页抓取", values.web_fetch ? "允许" : "关闭"],
+    ["长对话压缩", values.compaction_enabled ? "开启" : "关闭"],
+    ["语义检索", both(values.embedding_base_url, values.embedding_model) ? "已启用" : "未启用"],
+  ];
+  overviewSummary.replaceChildren();
+  for (const [term, value] of rows) {
+    const dt = document.createElement("dt");
+    dt.textContent = term;
+    const dd = document.createElement("dd");
+    dd.textContent = value;
+    overviewSummary.append(dt, dd);
+  }
+}
+
 function authHeaders() {
   const headers = { "Content-Type": "application/json" };
   const token = sessionStorage.getItem(TOKEN_KEY);
@@ -67,7 +161,10 @@ async function request(method, path, body, base = "/admin/api") {
   }
   const data = await response.json().catch(() => null);
   if (response.status === 401) {
+    // 令牌框在「概览」里，被拒时把那个分组调出来，否则用户看不到该填哪里。
     tokenBox.hidden = false;
+    openSection("overview");
+    tokenInput.focus();
     throw new Error("需要有效的访问令牌");
   }
   if (!response.ok) throw new Error(describe(data, response.status));
@@ -93,6 +190,7 @@ function fill(view) {
     }
   }
   document.getElementById("config-file").textContent = view.config_file || "（未配置保存位置，无法保存）";
+  renderOverview(view);
 }
 
 function collect() {
@@ -241,10 +339,19 @@ async function load() {
   try {
     fill(await request("GET", "/config"));
     tokenBox.hidden = true;
-    saveStatus.textContent = "";
+    saveStatus.className = "";
+    saveStatus.textContent = "所有分组里的改动会一起保存。";
   } catch (error) {
     saveStatus.className = "fail";
     saveStatus.textContent = error.message;
+    if (overviewSummary) {
+      overviewSummary.replaceChildren();
+      const dt = document.createElement("dt");
+      dt.textContent = "连接";
+      const dd = document.createElement("dd");
+      dd.textContent = error.message;
+      overviewSummary.append(dt, dd);
+    }
   }
   loadEmbeddingStatus();
 }
@@ -272,6 +379,12 @@ document.getElementById("token-use").addEventListener("click", () => {
   tokenInput.value = "";
   load();
   loadBank();
+});
+// 令牌框现在在表单里，回车默认会提交整份配置；让它回车等于点「使用」。
+tokenInput.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  document.getElementById("token-use").click();
 });
 
 /* ── 题库 ── */
@@ -612,11 +725,19 @@ async function saveRubric(regenerate) {
 }
 
 document.getElementById("rubric-load").addEventListener("click", loadRubric);
+// 题库区也在表单里：回车读评分表，不要顺手把配置一起保存了。
+rubricQuestion.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  loadRubric();
+});
 document.getElementById("rubric-save").addEventListener("click", () => saveRubric(false));
 document.getElementById("rubric-regenerate").addEventListener("click", () => {
   if (confirm("重新生成会用模型覆盖当前评分表（人工改过的也会被覆盖），继续？")) saveRubric(true);
 });
 
+// 导航不依赖网络：先按 URL hash 定好分组，再去读配置。
+initNavigation();
 loadBank();
 load();
 

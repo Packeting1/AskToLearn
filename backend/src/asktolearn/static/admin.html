@@ -8,326 +8,440 @@
   <script src="/admin/assets/admin.js" defer></script>
 </head>
 <body>
-  <main>
-    <header>
+  <!--
+    配置页按使用场景分组：每个分组是一段 <section data-section="键">，导航项是
+    <a data-nav="键" href="#键">。切换分组只改 hidden 和 aria-current，所有字段始终留在 DOM 里，
+    所以表单仍然整份提交、字段同步测试也不用改。约定写在 admin.js 顶部的「导航」注释里。
+  -->
+  <header class="topbar">
+    <div class="topbar-inner">
       <h1>AskToLearn 后端配置</h1>
       <p class="hint">
         保存后立即生效，无需重启。设置保存在 <code id="config-file">…</code>，
-        文件里有 API Key，不要提交到 Git。保存过一次后，下面这些项以本页为准，不再读 <code>.env</code>。
+        文件里有 API Key，不要提交到 Git。保存过一次后，这些项以本页为准，不再读 <code>.env</code>。
       </p>
-    </header>
+    </div>
+  </header>
 
-    <section id="token-box" class="card" hidden>
-      <h2>访问令牌</h2>
-      <p class="hint">后端设置了访问令牌（ASKTOLEARN_ACCESS_TOKEN）。令牌只保存在这个标签页里。</p>
-      <div class="row">
-        <input id="token" type="password" autocomplete="off" placeholder="访问令牌">
-        <button type="button" id="token-use">使用</button>
-      </div>
-    </section>
+  <div class="layout">
+    <nav id="admin-nav" class="nav" data-nav-narrow="scroll" aria-label="配置分类">
+      <a class="nav-link" href="#overview" data-nav="overview">概览</a>
+      <a class="nav-link" href="#model" data-nav="model">模型与回答</a>
+      <a class="nav-link" href="#speech" data-nav="speech">语音</a>
+      <a class="nav-link" href="#bank" data-nav="bank">题库</a>
+      <a class="nav-link" href="#embedding" data-nav="embedding">语义检索</a>
+      <a class="nav-link" href="#service" data-nav="service">服务与环境</a>
+    </nav>
 
-    <form id="form" autocomplete="off" novalidate>
-      <section class="card" id="llm">
-        <h2>大语言模型</h2>
-        <label class="field">
-          <span>预设</span>
-          <select id="preset">
-            <option value="">选择后会填入下面的非密钥项…</option>
-            <option value="opencode-go">OpenCode Go · DeepSeek V4.1 Flash</option>
-            <option value="opencode-zen">OpenCode Zen（按量付费）· DeepSeek V4.1 Flash</option>
-            <option value="offline">离线测试模型（不连接任何模型）</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>接口类型</span>
-          <select data-field="llm_provider">
-            <option value="openai">openai：通用 OpenAI 兼容接口</option>
-            <option value="deepseek">deepseek：DeepSeek 系列（读取思考内容，可设思考强度）</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>模型</span>
-          <input data-field="llm_model" placeholder="deepseek-v4.1-flash">
-          <small>填 test 表示离线测试模型。</small>
-        </label>
-        <label class="field">
-          <span>接口地址</span>
-          <input data-field="llm_base_url" placeholder="https://opencode.ai/inference/go/openai/v1">
-        </label>
-        <div class="field">
-          <label class="name" for="llm-api-key">API Key</label>
-          <input id="llm-api-key" data-secret="llm_api_key" type="password" autocomplete="new-password">
-          <label class="inline clear"><input type="checkbox" data-clear="llm_api_key">清除已保存的密钥</label>
-        </div>
-        <label class="field">
-          <span>思考强度</span>
-          <select data-field="llm_thinking">
-            <option value="">模型默认（V4.1 Flash 默认开启思考）</option>
-            <option value="low">low</option>
-            <option value="high">high</option>
-            <option value="max">max</option>
-            <option value="off">关闭思考（不推荐，部分网关不接受）</option>
-          </select>
-          <small>只在接口类型为 deepseek 时有效。越深越准，但出第一个字越慢。</small>
-        </label>
-        <label class="field inline">
-          <input type="checkbox" data-field="llm_vision">
-          <span>模型支持图片输入（关闭后带图片的提问会被拒绝）</span>
-        </label>
-        <details>
-          <summary>网关要求的请求头（OpenCode Go 需要）</summary>
-          <label class="field">
-            <span>User-Agent</span>
-            <input data-field="llm_user_agent" placeholder="AskToLearn/0.1">
-            <small>必须是自己的名字，不能是通用 HTTP 库的名字。</small>
-          </label>
-          <label class="field">
-            <span>会话头名称</span>
-            <input data-field="llm_session_header" placeholder="x-opencode-session">
-            <small>设置后，每个对话会带一个稳定的会话 ID。</small>
-          </label>
-        </details>
-        <div class="row">
-          <button type="button" data-test="llm">测试模型</button>
-        </div>
-        <div class="result" data-result="llm" hidden></div>
-      </section>
+    <main id="admin-main">
+      <form id="form" autocomplete="off" novalidate>
+        <section class="section" id="section-overview" data-section="overview" tabindex="-1" aria-labelledby="section-overview-title">
+          <div class="section-head">
+            <h2 id="section-overview-title">概览</h2>
+            <p class="hint">先确认后端连得上、哪些功能已开启，再按分组改设置。这里只列已保存的值，不能直接编辑。</p>
+          </div>
 
-      <section class="card" id="stt">
-        <h2>语音识别（STT）</h2>
-        <p class="hint">地址和模型都填才启用；都留空则客户端不显示麦克风按钮。</p>
-        <label class="field">
-          <span>接口地址</span>
-          <input data-field="stt_base_url" placeholder="http://主机:端口/v1">
-        </label>
-        <label class="field">
-          <span>模型</span>
-          <input data-field="stt_model" placeholder="mlx-community/Qwen3-ASR-1.7B-8bit">
-        </label>
-        <div class="field">
-          <label class="name" for="stt-api-key">API Key</label>
-          <input id="stt-api-key" data-secret="stt_api_key" type="password" autocomplete="new-password">
-          <label class="inline clear"><input type="checkbox" data-clear="stt_api_key">清除已保存的密钥</label>
-        </div>
-        <label class="field">
-          <span>语言（可选）</span>
-          <input data-field="stt_language" placeholder="留空由模型自动判断，如 Chinese">
-        </label>
-        <div class="row">
-          <button type="button" data-test="stt">测试语音识别</button>
-        </div>
-        <div class="result" data-result="stt" hidden></div>
-      </section>
+          <section class="card" id="token-box" hidden>
+            <h3>访问令牌</h3>
+            <p class="hint">后端设置了访问令牌（ASKTOLEARN_ACCESS_TOKEN）。令牌只保存在这个标签页里。</p>
+            <div class="row">
+              <input id="token" type="password" autocomplete="off" placeholder="访问令牌">
+              <button type="button" id="token-use">使用</button>
+            </div>
+          </section>
 
-      <section class="card" id="tts">
-        <h2>语音合成（TTS）</h2>
-        <p class="hint">地址和模型都填才启用；都留空则客户端不显示“朗读”按钮。下面的可选项留空就不会发给服务端。</p>
-        <label class="field">
-          <span>接口地址</span>
-          <input data-field="tts_base_url" placeholder="http://主机:端口/v1">
-        </label>
-        <label class="field">
-          <span>模型</span>
-          <input data-field="tts_model" placeholder="mlx-community/fish-audio-drama-3-4bit">
-        </label>
-        <div class="field">
-          <label class="name" for="tts-api-key">API Key</label>
-          <input id="tts-api-key" data-secret="tts_api_key" type="password" autocomplete="new-password">
-          <label class="inline clear"><input type="checkbox" data-clear="tts_api_key">清除已保存的密钥</label>
-        </div>
-        <label class="field">
-          <span>声音克隆：参考音频路径</span>
-          <input data-field="tts_ref_audio" placeholder="/Users/xxx/.mlx-audio/voices/voice.wav">
-          <small>这是语音服务所在机器上的路径，不是本机路径；文件不存在时服务端会返回 400。</small>
-        </label>
-        <label class="field">
-          <span>声音克隆：参考文本</span>
-          <textarea data-field="tts_ref_text" rows="3" placeholder="参考音频里说的原话"></textarea>
-        </label>
-        <label class="field">
-          <span>音色（voice，可选）</span>
-          <input data-field="tts_voice" placeholder="如 Vivian；使用声音克隆时通常不填">
-        </label>
-        <label class="field">
-          <span>语言代码（lang_code，可选）</span>
-          <input data-field="tts_lang_code" placeholder="如 chinese">
-        </label>
-        <label class="field">
-          <span>语速（speed，可选）</span>
-          <input data-field="tts_speed" inputmode="decimal" placeholder="1.0">
-        </label>
-        <label class="field">
-          <span>风格描述（instruct，可选）</span>
-          <input data-field="tts_instruct">
-        </label>
-        <label class="field">
-          <span>测试文字</span>
-          <input id="tts-text" placeholder="你好，这是一次语音合成测试。">
-        </label>
-        <div class="row">
-          <button type="button" data-test="tts">测试并试听</button>
-        </div>
-        <div class="result" data-result="tts" hidden></div>
-      </section>
+          <section class="card">
+            <h3>当前状态</h3>
+            <dl class="summary" id="overview-summary">
+              <dt>连接</dt>
+              <dd>读取中…</dd>
+            </dl>
+          </section>
+        </section>
 
-      <section class="card" id="compaction">
-        <h2>长对话压缩</h2>
-        <p class="hint">
-          历史估算超过「模型上下文窗口 × 触发比例」时，把较早的轮次总结成一段「前情提要」；
-          摘要会丢掉早期细节，默认关闭，先用真实的长对话试过再打开。摘要保存路径仍用环境变量
-          <code>ASKTOLEARN_COMPACTION_PATH</code>，不在这里改。
-        </p>
-        <label class="field inline">
-          <input type="checkbox" data-field="compaction_enabled">
-          <span>开启长对话压缩</span>
-        </label>
-        <label class="field">
-          <span>模型上下文窗口（tokens）</span>
-          <input type="number" min="1000" step="1000" data-field="llm_context_tokens">
-          <small>按实际模型填：估小了会在压缩前就超长报错，估大了压得太晚、太频繁。</small>
-        </label>
-        <label class="field">
-          <span>触发比例（0–1）</span>
-          <input type="number" min="0.1" max="1" step="0.05" data-field="compaction_ratio">
-          <small>估算用量超过窗口的这个比例时压缩，默认 0.6。</small>
-        </label>
-        <label class="field">
-          <span>摘要超时（秒）</span>
-          <input type="number" min="1" step="1" data-field="compaction_timeout">
-          <small>摘要发生在响应头之前，要小于反向代理的读超时（nginx 默认 60 秒）。</small>
-        </label>
-      </section>
+        <section class="section" id="section-model" data-section="model" tabindex="-1" hidden aria-labelledby="section-model-title">
+          <div class="section-head">
+            <h2 id="section-model-title">模型与回答</h2>
+            <p class="hint">模型决定回答怎么来；联网和压缩决定答案能不能查资料、长对话会不会超长。</p>
+          </div>
 
-      <section class="card" id="web">
-        <h2>联网工具</h2>
-        <p class="hint">
-          让模型在需要最新信息或具体出处时自己上网查，回答下方会列出来源。
-          模型自带联网能力时（如 OpenAI Responses、Anthropic、Google）优先用模型自带的；
-          其他模型（包括 OpenCode 上的 DeepSeek）用这里配置的搜索引擎。
-        </p>
-        <label class="field">
-          <span>搜索引擎</span>
-          <select data-field="web_search">
-            <option value="off">关闭</option>
-            <option value="duckduckgo">DuckDuckGo（免费，不需要 Key，国内可能连不上）</option>
-            <option value="tavily">Tavily（需要 API Key，有免费额度）</option>
-          </select>
-        </label>
-        <div class="field">
-          <label class="name" for="web-api-key">Tavily API Key</label>
-          <input id="web-api-key" data-secret="web_search_api_key" type="password" autocomplete="new-password">
-          <label class="inline clear"><input type="checkbox" data-clear="web_search_api_key">清除已保存的密钥</label>
-        </div>
-        <label class="field inline">
-          <input type="checkbox" data-field="web_fetch">
-          <span>允许读取网页（模型可以打开题目里或搜索结果里的链接，读取正文）</span>
-        </label>
-        <div class="row">
-          <button type="button" data-test="web">测试搜索</button>
-        </div>
-        <div class="result" data-result="web" hidden></div>
-      </section>
+          <section class="card" id="card-llm">
+            <h3>大语言模型</h3>
+            <label class="field">
+              <span>预设</span>
+              <select id="preset">
+                <option value="">选择后会填入下面的非密钥项…</option>
+                <option value="opencode-go">OpenCode Go · DeepSeek V4.1 Flash</option>
+                <option value="opencode-zen">OpenCode Zen（按量付费）· DeepSeek V4.1 Flash</option>
+                <option value="offline">离线测试模型（不连接任何模型）</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>接口类型</span>
+              <select data-field="llm_provider">
+                <option value="openai">openai：通用 OpenAI 兼容接口</option>
+                <option value="deepseek">deepseek：DeepSeek 系列（读取思考内容，可设思考强度）</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>模型</span>
+              <input data-field="llm_model" placeholder="deepseek-v4.1-flash">
+              <small>填 test 表示离线测试模型。</small>
+            </label>
+            <label class="field">
+              <span>接口地址</span>
+              <input data-field="llm_base_url" placeholder="https://opencode.ai/inference/go/openai/v1">
+            </label>
+            <div class="field">
+              <label class="name" for="llm-api-key">API Key</label>
+              <input id="llm-api-key" data-secret="llm_api_key" type="password" autocomplete="new-password">
+              <label class="inline clear"><input type="checkbox" data-clear="llm_api_key">清除已保存的密钥</label>
+            </div>
+            <label class="field">
+              <span>思考强度</span>
+              <select data-field="llm_thinking">
+                <option value="">模型默认（V4.1 Flash 默认开启思考）</option>
+                <option value="low">low</option>
+                <option value="high">high</option>
+                <option value="max">max</option>
+                <option value="off">关闭思考（不推荐，部分网关不接受）</option>
+              </select>
+              <small>只在接口类型为 deepseek 时有效。越深越准，但出第一个字越慢。</small>
+            </label>
+            <label class="field inline">
+              <input type="checkbox" data-field="llm_vision">
+              <span>模型支持图片输入（关闭后带图片的提问会被拒绝）</span>
+            </label>
+            <details>
+              <summary>网关要求的请求头（OpenCode Go 需要）</summary>
+              <label class="field">
+                <span>User-Agent</span>
+                <input data-field="llm_user_agent" placeholder="AskToLearn/0.1">
+                <small>必须是自己的名字，不能是通用 HTTP 库的名字。</small>
+              </label>
+              <label class="field">
+                <span>会话头名称</span>
+                <input data-field="llm_session_header" placeholder="x-opencode-session">
+                <small>设置后，每个对话会带一个稳定的会话 ID。</small>
+              </label>
+            </details>
+            <div class="row">
+              <button type="button" data-test="llm">测试模型</button>
+            </div>
+            <div class="result" data-result="llm" hidden></div>
+          </section>
 
-      <section class="card" id="embedding">
-        <h2>语义检索</h2>
-        <p class="hint">
-          用 OpenAI 兼容的嵌入接口给题库的题算向量，学生用一句话描述题意时按意思找题（和关键词一起排序）。
-          <strong>题目文本会发到这个服务</strong>，用第三方接口前先确认能不能接受。
-          地址和模型都填才启用；只填一半按未配置处理，真题检索退回关键词。
-        </p>
-        <label class="field">
-          <span>接口地址</span>
-          <input data-field="embedding_base_url" placeholder="https://api.openai.com/v1">
-        </label>
-        <label class="field">
-          <span>模型</span>
-          <input data-field="embedding_model" placeholder="text-embedding-3-small">
-        </label>
-        <div class="field">
-          <label class="name" for="embedding-api-key">API Key</label>
-          <input id="embedding-api-key" data-secret="embedding_api_key" type="password" autocomplete="new-password">
-          <label class="inline clear"><input type="checkbox" data-clear="embedding_api_key">清除已保存的密钥</label>
-        </div>
-        <label class="field">
-          <span>向量维度（可选）</span>
-          <input data-field="embedding_dimensions" inputmode="numeric" placeholder="0">
-          <small>0 表示不传 dimensions，用服务端的默认维度；换了维度就要重新建索引。</small>
-        </label>
-        <label class="field">
-          <span>查询侧 instruction（可选）</span>
-          <input data-field="embedding_query_instruction" placeholder="例如：为这个句子生成表示以用于检索相关文章：">
-          <small>只拼在检索的查询向量前（Instruct: … Query: …），不进题面、不进索引指纹；留空关闭。</small>
-        </label>
-        <p class="hint">
-          填好并保存后点「建索引」（部署在容器里也能用），或在题库命令行里跑
-          <code>uv run --no-sync python -m asktolearn.bank.cli embed</code>。
-          改了题面或换了模型，再跑一次就会只补变过的题（命令加 <code>--force</code> 全部重嵌）。
-        </p>
-        <p class="hint" data-embedding-status>嵌入状态：读取中…</p>
-        <div class="row">
-          <button type="button" data-index="embedding">建索引</button>
-          <button type="button" data-test="embedding">测试嵌入服务</button>
-        </div>
-        <div class="result" data-result="embedding" hidden></div>
-        <div class="result" data-result="embedding-index" hidden></div>
-      </section>
+          <section class="card" id="card-web">
+            <h3>联网工具</h3>
+            <p class="hint">
+              让模型在需要最新信息或具体出处时自己上网查，回答下方会列出来源。
+              模型自带联网能力时（如 OpenAI Responses、Anthropic、Google）优先用模型自带的；
+              其他模型（包括 OpenCode 上的 DeepSeek）用这里配置的搜索引擎。
+            </p>
+            <label class="field">
+              <span>搜索引擎</span>
+              <select data-field="web_search">
+                <option value="off">关闭</option>
+                <option value="duckduckgo">DuckDuckGo（免费，不需要 Key，国内可能连不上）</option>
+                <option value="tavily">Tavily（需要 API Key，有免费额度）</option>
+              </select>
+            </label>
+            <div class="field">
+              <label class="name" for="web-api-key">Tavily API Key</label>
+              <input id="web-api-key" data-secret="web_search_api_key" type="password" autocomplete="new-password">
+              <label class="inline clear"><input type="checkbox" data-clear="web_search_api_key">清除已保存的密钥</label>
+            </div>
+            <label class="field inline">
+              <input type="checkbox" data-field="web_fetch">
+              <span>允许读取网页（模型可以打开题目里或搜索结果里的链接，读取正文）</span>
+            </label>
+            <div class="row">
+              <button type="button" data-test="web">测试搜索</button>
+            </div>
+            <div class="result" data-result="web" hidden></div>
+          </section>
 
-      <div class="savebar">
-        <button type="submit" id="save">保存并生效</button>
-        <span id="save-status" role="status"></span>
-      </div>
-    </form>
+          <section class="card" id="card-compaction">
+            <h3>长对话压缩</h3>
+            <p class="hint">
+              历史估算超过「模型上下文窗口 × 触发比例」时，把较早的轮次总结成一段「前情提要」；
+              摘要会丢掉早期细节，默认关闭，先用真实的长对话试过再打开。摘要保存路径仍用环境变量
+              <code>ASKTOLEARN_COMPACTION_PATH</code>，不在这里改（见「服务与环境」）。
+            </p>
+            <label class="field inline">
+              <input type="checkbox" data-field="compaction_enabled">
+              <span>开启长对话压缩</span>
+            </label>
+            <label class="field">
+              <span>模型上下文窗口（tokens）</span>
+              <input type="number" min="1000" step="1000" data-field="llm_context_tokens">
+              <small>按实际模型填：估小了会在压缩前就超长报错，估大了压得太晚、太频繁。</small>
+            </label>
+            <label class="field">
+              <span>触发比例（0–1）</span>
+              <input type="number" min="0.1" max="1" step="0.05" data-field="compaction_ratio">
+              <small>估算用量超过窗口的这个比例时压缩，默认 0.6。</small>
+            </label>
+            <label class="field">
+              <span>摘要超时（秒）</span>
+              <input type="number" min="1" step="1" data-field="compaction_timeout">
+              <small>摘要发生在响应头之前，要小于反向代理的读超时（nginx 默认 60 秒）。</small>
+            </label>
+          </section>
+        </section>
 
-    <section class="card" id="bank">
-      <h2>题库（历年真题）</h2>
-      <p class="hint">
-        题库由导入命令写进后端数据目录，这里只看导入结果和校对答案。题目列表和练习接口不会带出答案，
-        只有这里和作答接口能看。图片按后端访问令牌读取，点“图”会在下面展开缩略图。
-      </p>
-      <div class="row">
-        <button type="button" id="bank-refresh">刷新</button>
-        <span id="bank-status" class="hint" role="status"></span>
-      </div>
-      <div id="bank-summary"></div>
-      <details id="bank-warnings" hidden>
-        <summary>导入告警（前 10 条）</summary>
-        <ul id="bank-warning-list"></ul>
-      </details>
-      <h3>待校对</h3>
-      <p class="hint">只显示所选状态的题；改答案会自动标成「人工改过」，重新导入时不会被覆盖。</p>
-      <div class="row">
-        <select id="bank-verify">
-          <option value="missing_answer">缺答案</option>
-          <option value="single_source">只有一个来源</option>
-          <option value="ok">已核对</option>
-          <option value="manual">人工改过</option>
-        </select>
-        <button type="button" id="bank-load-review">读取</button>
-      </div>
-      <div id="bank-review"></div>
-      <h3>主观题评分表</h3>
-      <p class="hint">
-        评分表是一串采分点，批改时模型逐点判「命中 / 部分命中 / 未命中」，分数由服务端换算。
-        保存会标成「人工」，重新导入和重新生成都不会悄悄改掉人工那份；「重新生成」会覆盖，需确认。
-      </p>
-      <div class="row">
-        <input id="rubric-question" type="text" placeholder="题目 id，如 politics-2021-34" />
-        <button type="button" id="rubric-load">读取</button>
-        <button type="button" id="rubric-save">保存</button>
-        <button type="button" id="rubric-regenerate">重新生成</button>
-        <span id="rubric-status" class="hint" role="status"></span>
-      </div>
-      <textarea
-        id="rubric-json"
-        rows="10"
-        spellcheck="false"
-        placeholder='读取后在这里编辑评分表：{"steps": [{"title": "原理名称", "max": 2, "criteria": "答到什么算命中"}], "total": 10, "notes": ""}'
-      ></textarea>
-      <details id="bank-raw" hidden>
-        <summary>导入报告原始 JSON</summary>
-        <pre id="bank-raw-json"></pre>
-      </details>
-    </section>
-  </main>
+        <section class="section" id="section-speech" data-section="speech" tabindex="-1" hidden aria-labelledby="section-speech-title">
+          <div class="section-head">
+            <h2 id="section-speech-title">语音</h2>
+            <p class="hint">语音识别把录音变成文字，语音合成把回答读出来；两项都指向同一个 OpenAI 兼容服务。</p>
+          </div>
+
+          <section class="card" id="card-stt">
+            <h3>语音识别（STT）</h3>
+            <p class="hint">地址和模型都填才启用；都留空则客户端不显示麦克风按钮。</p>
+            <label class="field">
+              <span>接口地址</span>
+              <input data-field="stt_base_url" placeholder="http://主机:端口/v1">
+            </label>
+            <label class="field">
+              <span>模型</span>
+              <input data-field="stt_model" placeholder="mlx-community/Qwen3-ASR-1.7B-8bit">
+            </label>
+            <div class="field">
+              <label class="name" for="stt-api-key">API Key</label>
+              <input id="stt-api-key" data-secret="stt_api_key" type="password" autocomplete="new-password">
+              <label class="inline clear"><input type="checkbox" data-clear="stt_api_key">清除已保存的密钥</label>
+            </div>
+            <label class="field">
+              <span>语言（可选）</span>
+              <input data-field="stt_language" placeholder="留空由模型自动判断，如 Chinese">
+            </label>
+            <div class="row">
+              <button type="button" data-test="stt">测试语音识别</button>
+            </div>
+            <div class="result" data-result="stt" hidden></div>
+          </section>
+
+          <section class="card" id="card-tts">
+            <h3>语音合成（TTS）</h3>
+            <p class="hint">地址和模型都填才启用；都留空则客户端不显示“朗读”按钮。下面的可选项留空就不会发给服务端。</p>
+            <label class="field">
+              <span>接口地址</span>
+              <input data-field="tts_base_url" placeholder="http://主机:端口/v1">
+            </label>
+            <label class="field">
+              <span>模型</span>
+              <input data-field="tts_model" placeholder="mlx-community/fish-audio-drama-3-4bit">
+            </label>
+            <div class="field">
+              <label class="name" for="tts-api-key">API Key</label>
+              <input id="tts-api-key" data-secret="tts_api_key" type="password" autocomplete="new-password">
+              <label class="inline clear"><input type="checkbox" data-clear="tts_api_key">清除已保存的密钥</label>
+            </div>
+            <label class="field">
+              <span>声音克隆：参考音频路径</span>
+              <input data-field="tts_ref_audio" placeholder="/Users/xxx/.mlx-audio/voices/voice.wav">
+              <small>这是语音服务所在机器上的路径，不是本机路径；文件不存在时服务端会返回 400。</small>
+            </label>
+            <label class="field">
+              <span>声音克隆：参考文本</span>
+              <textarea data-field="tts_ref_text" rows="3" placeholder="参考音频里说的原话"></textarea>
+            </label>
+            <label class="field">
+              <span>音色（voice，可选）</span>
+              <input data-field="tts_voice" placeholder="如 Vivian；使用声音克隆时通常不填">
+            </label>
+            <label class="field">
+              <span>语言代码（lang_code，可选）</span>
+              <input data-field="tts_lang_code" placeholder="如 chinese">
+            </label>
+            <label class="field">
+              <span>语速（speed，可选）</span>
+              <input data-field="tts_speed" inputmode="decimal" placeholder="1.0">
+            </label>
+            <label class="field">
+              <span>风格描述（instruct，可选）</span>
+              <input data-field="tts_instruct">
+            </label>
+            <label class="field">
+              <span>测试文字</span>
+              <input id="tts-text" placeholder="你好，这是一次语音合成测试。">
+            </label>
+            <div class="row">
+              <button type="button" data-test="tts">测试并试听</button>
+            </div>
+            <div class="result" data-result="tts" hidden></div>
+          </section>
+        </section>
+
+        <section class="section" id="section-bank" data-section="bank" tabindex="-1" hidden aria-labelledby="section-bank-title">
+          <div class="section-head">
+            <h2 id="section-bank-title">题库</h2>
+            <p class="hint">
+              题库由导入命令写进后端数据目录，这里只看导入结果和校对答案。题目列表和练习接口不会带出答案，
+              只有这里和作答接口能看。图片按后端访问令牌读取，点“图”会在下面展开缩略图。
+            </p>
+          </div>
+
+          <section class="card" id="card-bank-report">
+            <h3>导入报告</h3>
+            <div class="row">
+              <button type="button" id="bank-refresh">刷新</button>
+              <span id="bank-status" class="hint" role="status"></span>
+            </div>
+            <div id="bank-summary"></div>
+            <details id="bank-warnings" hidden>
+              <summary>导入告警（前 10 条）</summary>
+              <ul id="bank-warning-list"></ul>
+            </details>
+            <details id="bank-raw" hidden>
+              <summary>导入报告原始 JSON</summary>
+              <pre id="bank-raw-json"></pre>
+            </details>
+          </section>
+
+          <section class="card">
+            <h3>待校对</h3>
+            <p class="hint">只显示所选状态的题；改答案会自动标成「人工改过」，重新导入时不会被覆盖。</p>
+            <label class="field">
+              <span>状态</span>
+              <select id="bank-verify">
+                <option value="missing_answer">缺答案</option>
+                <option value="single_source">只有一个来源</option>
+                <option value="ok">已核对</option>
+                <option value="manual">人工改过</option>
+              </select>
+            </label>
+            <div class="row">
+              <button type="button" id="bank-load-review">读取</button>
+            </div>
+            <div id="bank-review"></div>
+          </section>
+
+          <section class="card">
+            <h3>主观题评分表</h3>
+            <p class="hint">
+              评分表是一串采分点，批改时模型逐点判「命中 / 部分命中 / 未命中」，分数由服务端换算。
+              保存会标成「人工」，重新导入和重新生成都不会悄悄改掉人工那份；「重新生成」会覆盖，需确认。
+            </p>
+            <label class="field">
+              <span>题目 id</span>
+              <input id="rubric-question" type="text" placeholder="如 politics-2021-34">
+              <small>回车等于点「读取」；评分表按题目 id 存在题库里。</small>
+            </label>
+            <div class="row">
+              <button type="button" id="rubric-load">读取</button>
+              <button type="button" id="rubric-save">保存</button>
+              <button type="button" id="rubric-regenerate">重新生成</button>
+              <span id="rubric-status" class="hint" role="status"></span>
+            </div>
+            <textarea
+              id="rubric-json"
+              rows="10"
+              spellcheck="false"
+              placeholder='读取后在这里编辑评分表：{"steps": [{"title": "原理名称", "max": 2, "criteria": "答到什么算命中"}], "total": 10, "notes": ""}'
+            ></textarea>
+          </section>
+        </section>
+
+        <section class="section" id="section-embedding" data-section="embedding" tabindex="-1" hidden aria-labelledby="section-embedding-title">
+          <div class="section-head">
+            <h2 id="section-embedding-title">语义检索</h2>
+            <p class="hint">给题库的题算向量，学生用一句话描述题意时按意思找题，和关键词结果一起排序。</p>
+          </div>
+
+          <section class="card" id="card-embedding">
+            <h3>嵌入服务</h3>
+            <p class="hint">
+              用 OpenAI 兼容的嵌入接口给题库的题算向量。
+              <strong>题目文本会发到这个服务</strong>，用第三方接口前先确认能不能接受。
+              地址和模型都填才启用；只填一半按未配置处理，真题检索退回关键词。
+            </p>
+            <label class="field">
+              <span>接口地址</span>
+              <input data-field="embedding_base_url" placeholder="https://api.openai.com/v1">
+            </label>
+            <label class="field">
+              <span>模型</span>
+              <input data-field="embedding_model" placeholder="text-embedding-3-small">
+            </label>
+            <div class="field">
+              <label class="name" for="embedding-api-key">API Key</label>
+              <input id="embedding-api-key" data-secret="embedding_api_key" type="password" autocomplete="new-password">
+              <label class="inline clear"><input type="checkbox" data-clear="embedding_api_key">清除已保存的密钥</label>
+            </div>
+            <label class="field">
+              <span>向量维度（可选）</span>
+              <input data-field="embedding_dimensions" inputmode="numeric" placeholder="0">
+              <small>0 表示不传 dimensions，用服务端的默认维度；换了维度就要重新建索引。</small>
+            </label>
+            <label class="field">
+              <span>查询侧 instruction（可选）</span>
+              <input data-field="embedding_query_instruction" placeholder="例如：为这个句子生成表示以用于检索相关文章：">
+              <small>只拼在检索的查询向量前（Instruct: … Query: …），不进题面、不进索引指纹；留空关闭。</small>
+            </label>
+            <p class="hint">
+              填好并保存后点「建索引」（部署在容器里也能用），或在题库命令行里跑
+              <code>uv run --no-sync python -m asktolearn.bank.cli embed</code>。
+              改了题面或换了模型，再跑一次就会只补变过的题（命令加 <code>--force</code> 全部重嵌）。
+            </p>
+            <p class="hint" data-embedding-status>嵌入状态：读取中…</p>
+            <div class="row">
+              <button type="button" data-index="embedding">建索引</button>
+              <button type="button" data-test="embedding">测试嵌入服务</button>
+            </div>
+            <div class="result" data-result="embedding" hidden></div>
+            <div class="result" data-result="embedding-index" hidden></div>
+          </section>
+        </section>
+
+        <section class="section" id="section-service" data-section="service" tabindex="-1" hidden aria-labelledby="section-service-title">
+          <div class="section-head">
+            <h2 id="section-service-title">服务与环境</h2>
+            <p class="hint">这些项不能在页面上改，只能在启动前用环境变量设置；改完要重启后端。</p>
+          </div>
+
+          <section class="card">
+            <h3>数据文件与环境变量</h3>
+            <ul class="env-list">
+              <li>
+                <code>ASKTOLEARN_CONFIG_FILE</code>：本页保存的设置与 API Key（默认相对启动目录的
+                <code>data/config.json</code>），也是上面「设置保存在」那里显示的路径。
+              </li>
+              <li><code>ASKTOLEARN_ACCESS_TOKEN</code>：访问令牌。监听地址不是回环地址时后端会强制要求设置。</li>
+              <li>
+                <code>ASKTOLEARN_MEMORY_PATH</code>：长期记忆、学习记录、问卷与计划的 SQLite
+                （默认 <code>data/memory.db</code>）。
+              </li>
+              <li><code>ASKTOLEARN_COMPACTION_PATH</code>：长对话压缩的摘要库（默认 <code>data/compaction.db</code>）。</li>
+              <li>
+                <code>ASKTOLEARN_BANK_PATH</code>、<code>ASKTOLEARN_BANK_ASSETS</code>、
+                <code>ASKTOLEARN_BANK_REPORT</code>：题库、素材目录和导入报告（默认在 <code>data/</code> 下）。
+              </li>
+              <li><code>ASKTOLEARN_HOST</code>、<code>ASKTOLEARN_PORT</code>、跨域来源、体积上限：也只能在启动前设置。</li>
+            </ul>
+          </section>
+
+          <section class="card">
+            <h3>访问与安全</h3>
+            <ul class="env-list">
+              <li>本页只加载同源的脚本和样式（严格 CSP），不允许被其他网页嵌入，表单也不会真正提交到别处。</li>
+              <li>访问令牌只存在这个标签页的 <code>sessionStorage</code> 里，关掉标签页就没了；密钥只写不读。</li>
+              <li>健康检查是 <code>/health</code>，不需要令牌；其他接口（含 <code>/admin/api</code> 和题库图片）都要令牌。</li>
+              <li>放在反向代理后面时要保留原始 <code>Host</code> 头，否则跨站检查会拒绝保存和请求。</li>
+              <li>部署在容器里时，<code>/data</code> 要挂成持久卷并且对 uid 10001 可写，否则保存会失败。</li>
+            </ul>
+          </section>
+        </section>
+
+        <div class="savebar">
+          <div class="savebar-inner">
+            <button type="submit" id="save">保存并生效</button>
+            <span id="save-status" role="status">所有分组里的改动会一起保存。</span>
+          </div>
+        </div>
+      </form>
+    </main>
+  </div>
 </body>
 </html>

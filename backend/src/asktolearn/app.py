@@ -24,6 +24,7 @@ from asktolearn.api import (
     notebook,
     plan,
     speech,
+    suggest,
     survey,
 )
 from asktolearn.bank import grading
@@ -83,6 +84,7 @@ def create_app(
     app.include_router(notebook.router)
     app.include_router(plan.router)
     app.include_router(survey.router)
+    app.include_router(suggest.router)
     app.include_router(board.router)
     app.include_router(bank.router)
     app.include_router(bank_exams.router)

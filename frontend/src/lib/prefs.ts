@@ -74,6 +74,8 @@ export interface Preferences {
   glanceMinGapSeconds: number;
   /** 首启问卷点过「以后再说」：不再自动弹，只能从设置或个人资料进。 */
   surveyDismissed: boolean;
+  /** 回答结束后在输入框上方猜几条接下来想问的。 */
+  suggest: boolean;
 }
 
 export const SPEECH_RATE_MIN = 0.5;
@@ -102,6 +104,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   glanceQuietSeconds: GLANCE_QUIET_DEFAULT,
   glanceMinGapSeconds: GLANCE_GAP_DEFAULT,
   surveyDismissed: false,
+  suggest: true,
 };
 
 const STORAGE_KEY = "asktolearn.preferences";
@@ -167,6 +170,7 @@ export function loadPreferences(storage: ReadableStorage): Preferences {
         GLANCE_GAP_DEFAULT,
       ),
       surveyDismissed: value.surveyDismissed === true,
+      suggest: value.suggest !== false,
     };
   } catch {
     return DEFAULT_PREFERENCES;
@@ -200,6 +204,7 @@ export function savePreferences(storage: WritableStorage, preferences: Preferenc
       GLANCE_GAP_DEFAULT,
     ),
     surveyDismissed: preferences.surveyDismissed === true,
+    suggest: preferences.suggest !== false,
   };
   try {
     storage.setItem(STORAGE_KEY, JSON.stringify(normalized));

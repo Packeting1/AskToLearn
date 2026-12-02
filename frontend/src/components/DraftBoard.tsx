@@ -1,4 +1,10 @@
-import { ClearOutlined, CloseOutlined, UndoOutlined } from "@ant-design/icons";
+import {
+  ClearOutlined,
+  CloseOutlined,
+  FullscreenExitOutlined,
+  FullscreenOutlined,
+  UndoOutlined,
+} from "@ant-design/icons";
 import { Button } from "antd";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
@@ -26,6 +32,8 @@ export function DraftBoard({ title, strokes, onChange, onClose }: DraftBoardProp
   const drawingPointer = useRef<number | null>(null);
   const pressedAt = useRef(0);
   const [count, setCount] = useState(strokes.length);
+  // 默认半屏：题目还露在上面，边看题边算；要写大块推导再展开全屏。
+  const [full, setFull] = useState(false);
 
   const commit = useCallback(() => {
     setCount(ink.current.length);
@@ -133,7 +141,12 @@ export function DraftBoard({ title, strokes, onChange, onClose }: DraftBoardProp
   }
 
   return createPortal(
-    <section className="draft-board" role="dialog" aria-modal="true" aria-label="草稿画板">
+    <section
+      className={`draft-board${full ? " is-full" : ""}`}
+      role="dialog"
+      aria-modal={full || undefined}
+      aria-label="草稿画板"
+    >
       <header className="draft-board-top">
         <strong>{title}</strong>
         <div className="draft-board-actions">
@@ -142,6 +155,13 @@ export function DraftBoard({ title, strokes, onChange, onClose }: DraftBoardProp
           </Button>
           <Button icon={<ClearOutlined />} disabled={count === 0} onClick={clear}>
             清空
+          </Button>
+          <Button
+            icon={full ? <FullscreenExitOutlined /> : <FullscreenOutlined />}
+            aria-label={full ? "缩回半屏" : "展开全屏"}
+            onClick={() => setFull(!full)}
+          >
+            {full ? "半屏" : "全屏"}
           </Button>
           <Button type="primary" icon={<CloseOutlined />} onClick={onClose}>
             收起

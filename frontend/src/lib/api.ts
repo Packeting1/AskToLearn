@@ -23,6 +23,8 @@ export interface Capabilities {
   bank: boolean;
   /** 后端配置了嵌入服务，真题可以按意思搜（否则只有关键词）。 */
   embedding: boolean;
+  /** 后端能在回答结束后猜几个追问（输入框上方的建议）。 */
+  suggest: boolean;
 }
 
 export const NO_CAPABILITIES: Capabilities = {
@@ -38,6 +40,7 @@ export const NO_CAPABILITIES: Capabilities = {
   boardGlance: false,
   bank: false,
   embedding: false,
+  suggest: false,
 };
 
 const backendRequest = backendFetch(getConfig);
@@ -79,6 +82,7 @@ export async function fetchCapabilities(
       boardGlance: body.board_glance === true,
       bank: body.bank === true,
       embedding: body.embedding === true,
+      suggest: body.suggest === true,
     };
   } catch {
     return NO_CAPABILITIES;

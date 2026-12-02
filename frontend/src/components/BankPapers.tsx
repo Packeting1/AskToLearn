@@ -1,5 +1,5 @@
 import { Alert, Button, Empty } from "antd";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   type Attempt,
@@ -51,6 +51,8 @@ export function BankPapers({
   const [busy, setBusy] = useState(false);
   const [paper, setPaper] = useState<{ detail: PaperDetail; at: number }>();
   const [enter, setEnter] = useState<"next" | "prev">();
+  /** 每份卷看到第几题：回列表再进来接着上次那页，不用从头翻。 */
+  const positions = useRef<Record<string, number>>({});
 
   useEffect(() => {
     if (!active) return;
@@ -71,7 +73,9 @@ export function BankPapers({
     setNotice(undefined);
     try {
       setEnter(undefined);
-      setPaper({ detail: await fetchPaper(id), at: 0 });
+      const detail = await fetchPaper(id);
+      const last = Math.max(0, pagesOf(detail).length - 1);
+      setPaper({ detail, at: Math.min(positions.current[id] ?? 0, last) });
     } catch (failure) {
       setNotice(failure instanceof Error ? failure.message : "试卷打不开，检查后端是否已导入题库。");
     } finally {
@@ -82,6 +86,7 @@ export function BankPapers({
   function go(index: number) {
     if (!paper) return;
     setEnter(index > paper.at ? "next" : "prev");
+    positions.current[paper.detail.paper.id] = index;
     setPaper({ detail: paper.detail, at: index });
   }
 

@@ -6,6 +6,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { useOnline } from "../hooks/useOnline";
 import { useSelectionQuote } from "../hooks/useSelectionQuote";
+import { useSuggestions } from "../hooks/useSuggestions";
 import { useSpeaker } from "../hooks/useSpeaker";
 import type { Capabilities } from "../lib/api";
 import type { UiAction } from "../lib/actions";
@@ -44,6 +45,7 @@ import { MessageList } from "./MessageList";
 import { type OrganizeAction, OrganizeMenu } from "./OrganizeMenu";
 import { SelectionHandles } from "./SelectionHandles";
 import { SelectionToolbar } from "./SelectionToolbar";
+import { SuggestedQuestions } from "./SuggestedQuestions";
 
 import "../styles/chat-extras.css";
 
@@ -81,6 +83,8 @@ interface ChatViewProps {
   onBookmark?: (text: string, messageId?: string) => void | Promise<boolean | void>;
   /** 最后一条回答下面显示一键追问；子会话和快捷提问不要开。 */
   showFollowUps?: boolean;
+  /** 回答结束后在输入框上方猜几条下一步想问的；主会话且后端支持时才开。 */
+  suggest?: boolean;
   /** 回答操作栏里额外放的按钮（加入复习等）。 */
   answerExtra?: (message: UIMessage) => ReactNode;
   /** 空会话时是否显示欢迎语；子会话里不显示。 */
@@ -132,6 +136,7 @@ export function ChatView({
   onQuoteChild,
   onBookmark,
   showFollowUps = false,
+  suggest = false,
   answerExtra,
   showWelcome = true,
   onQuoteBoard,
@@ -562,6 +567,13 @@ export function ChatView({
   const branchTarget = pending?.messageId;
   // 子会话里前 contextCount 条是继承来的上下文，不在抽屉里显示。
   const visible = contextCount > 0 ? messages.slice(contextCount) : messages;
+  /** 回答完在后台猜下一步想问什么；猜不出来就什么都不显示。 */
+  const suggestions = useSuggestions({
+    enabled: suggest,
+    conversationId: sessionId,
+    messages: visible,
+    status,
+  });
   const asking = pendingAskStudent(visible);
 
   const hasAnswer = visible.some((message) => message.role === "assistant");
@@ -697,6 +709,13 @@ export function ChatView({
               onAnswer={(output) => answerTool(asking.name, asking.key, output)}
             />
           )}
+          <SuggestedQuestions
+            items={suggestions.items}
+            onPick={(text) => {
+              suggestions.dismiss();
+              void send(text);
+            }}
+          />
           <Composer
             busy={busy}
             capabilities={capabilities}

@@ -41,6 +41,20 @@ describe("DraftBoard", () => {
     }
   });
 
+  it("默认半屏，点全屏展开、再点缩回半屏", () => {
+    render();
+    const board = () => document.body.querySelector(".draft-board");
+    expect(board()?.classList.contains("is-full")).toBe(false);
+
+    const toggle = (label: string) =>
+      document.body.querySelector<HTMLButtonElement>(`.draft-board [aria-label="${label}"]`);
+    act(() => toggle("展开全屏")?.click());
+    expect(board()?.classList.contains("is-full")).toBe(true);
+
+    act(() => toggle("缩回半屏")?.click());
+    expect(board()?.classList.contains("is-full")).toBe(false);
+  });
+
   it("点收起和按 Esc 都关掉，Esc 不会传出去连抽屉一起关", () => {
     const { onClose } = render();
     act(() => [...document.body.querySelectorAll("button")].find((item) => item.textContent?.includes("收起"))?.click());

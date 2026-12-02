@@ -67,6 +67,8 @@ describe("阅读题的版式", () => {
     const reader = host.querySelector(".bank-reader");
     expect(reader?.className).toContain("is-reading");
     expect(reader?.className).not.toContain("is-open");
+    // 只看文章时提交条也跟着题目一起藏起来，不会孤零零露在下面。
+    expect(host.querySelector(".bank-reader-rail .bank-submit")).not.toBeNull();
 
     const toggle = () => host.querySelector<HTMLButtonElement>(".bank-reader-toggle");
     expect(toggle()?.textContent).toBe("去答题");

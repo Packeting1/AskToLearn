@@ -328,6 +328,20 @@ export function QuestionPage({
           </article>
         );
       })}
+        {/* 提交条也在题目那一块里：只看文章时它不该孤零零露出来。 */}
+        {needsButton && (
+          <div className="bank-submit">
+            <Button type="primary" disabled={pending.length === 0} onClick={() => void submitAll()}>
+              提交这一组
+            </Button>
+            {answered.length > 0 && (
+              <span className="bank-score-summary">
+                已答 {answered.length}/{page.questions.length} · 答对 {rightCount}
+                {totalScore > 0 && ` · 得 ${Math.round(score * 10) / 10}/${totalScore} 分`}
+              </span>
+            )}
+          </div>
+        )}
         </div>
         {reading && (
           <button type="button" className="bank-reader-toggle" onClick={() => setReader(!reader)}>
@@ -335,20 +349,6 @@ export function QuestionPage({
           </button>
         )}
       </div>
-
-      {needsButton && (
-        <div className="bank-submit">
-          <Button type="primary" disabled={pending.length === 0} onClick={() => void submitAll()}>
-            提交这一组
-          </Button>
-          {answered.length > 0 && (
-            <span className="bank-score-summary">
-              已答 {answered.length}/{page.questions.length} · 答对 {rightCount}
-              {totalScore > 0 && ` · 得 ${Math.round(score * 10) / 10}/${totalScore} 分`}
-            </span>
-          )}
-        </div>
-      )}
 
       {error && <Alert type="error" showIcon title={error} />}
       {notice && <p className="bank-note" role="status">{notice}</p>}

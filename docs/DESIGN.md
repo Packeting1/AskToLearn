@@ -156,6 +156,10 @@ antd 的 `ConfigProvider` token（`App.tsx`）和这里对齐：同一个主色�
 | 计划进度条 | `scaleX`（不动 width），评价展开淡入 | 只走合成层 |
 | 按下、开关、选中 | 120ms 底色 / 缩放 | 反馈 |
 | 欢迎页起手按钮、选区操作条 | 淡入（起手按钮另加 6px 上浮）240 / 180ms，仅 `prefers-reduced-motion: no-preference` | 它们是异步出现的，防止凭空弹出 |
+| 真题：滑动翻页 | 新页从翻页方向位移 + 淡入 180ms；手指拖动时页面跟手 | 说明前后关系 |
+| 真题：页签切换 | 新页签从下方 8px 升起 + 淡入 240ms | 防止突兀出现 |
+| 真题：全屏 / 侧边切换 | 内容淡入 + `scale(0.985)` 240ms（抽屉宽度本身瞬间变） | 说明摆法变了 |
+| 真题：选项揭晓、采分点出现 | 对的弹 1.5%、错的晃 4px（240ms）；采分点逐条淡入，错开 50ms | 对错反馈、批改过程感 |
 
 **不做**：
 - 消息出现、流式文字、思考过程不做入场动画（内容在动，不能再叠加动效）。
@@ -232,3 +236,13 @@ antd 的 `ConfigProvider` token（`App.tsx`）和这里对齐：同一个主色�
 - **antd 的抽屉曲线靠覆盖内部 motion class**（`.ant-drawer-panel-motion-*`）：升级 antd 后要回来确认类名没变。
 - 光标、选区、打印样式（`ExamPrint`）不在设计语言范围内。
 - **聊天区只有一个浮动入口**：往上翻记录后右下角的「回到最新」。它是控件层（玻璃胶囊），只淡入 180ms，不做循环动画；`prefers-reduced-motion` 下直接出现，点击后的滚动也改用 `auto` 而不是平滑滚动。这一块不再加别的悬浮按钮或未读角标，新消息提示就是按钮上的一行文字 / 一个小圆点。
+
+---
+
+## 10. 加载、底部面板、贴底条、滑动翻页（真题区域起头，可复用）
+
+- **加载占位**（`components/Loading.tsx`、`styles/loading.css`）：`Loading`（12 根辐条的菊花，颜色跟文字色，reduced-motion 下改成缓慢明暗呼吸）、`LoadingBlock`（容器里居中）、`LoadingCover`（盖在旧内容上，转圈钉在可见区域中部，内容不闪白）、`LoadingInline`（按钮旁一行）、`Skeleton` / `SkeletonGroup`（首次加载的骨架，流光只动 `transform`，容器标 `aria-busy`）。**首次进入用骨架，换条件重新取数用 `LoadingCover` 盖住旧内容**，不要清空再转圈。新界面不要再直接用 antd `Spin`（别的区域已有的先不动）。
+- **底部面板**（`components/BottomSheet.tsx`）：手机上的选择（科目、年份、题型、考点、年份范围、完整题号）一律用底部面板里的 `ChipGroup` 胶囊，不用下拉——下拉在触屏上难点。`size="auto"` 按内容高度，最高 `--vv-height` 的 82%，软键盘弹出时跟着可见视口；不叠加抽屉的推挤（`push={false}`）。
+- **贴底条**（题号条 `NumberStrip`、练习页操作条 `.bank-actions`）：抽屉正文是 flex 列，内容区自己滚，条用 `position: sticky; bottom: 0` + 半透明 `--bank-dock-bg` + 模糊 + 顶部发丝线，底部加 `--safe-bottom`。同一页底部有两条时，只有最底下那条留安全区。题号 ≥ 20 个时只露一行横滑 + 「全部」按钮开底部面板里的网格。
+- **滑动翻页**（`hooks/useSwipe.ts`、`lib/swipe.ts`、`styles/swipe.css`）：手势意图判定在纯函数里（横向为主且距离或甩动速度过阈值才算；文本框、可横向滚动的元素、带 `data-no-swipe` 的图片区或调用方 `ignore` 命中的不触发），触屏用 Pointer Events，页面跟手 `translateX`，松手超过阈值或速度够就翻页、否则回弹；翻页后吞掉随后的 click；边界上只做阻尼不翻。进入动画由调用方给 `page-turn-next / page-turn-prev` 类，reduced-motion 下只淡入。
+- **真题全屏**：宽窗口（≥768）抽屉头有切换按钮（偏好 `bankMode`，沿用上次）；全屏铺满，内容居中到 820px 的阅读宽度（`--bank-pad-x`）；窄窗口本来就铺满，不显示切换。

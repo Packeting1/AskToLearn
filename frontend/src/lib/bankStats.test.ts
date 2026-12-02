@@ -162,6 +162,21 @@ describe("考点 × 年份", () => {
     expect(decodeURIComponent(calls[0])).toContain("topic=极限");
   });
 
+  it("限定年份范围时裁剪热力图的列，裁完没有的考点整行去掉", async () => {
+    const request = (input: RequestInfo | URL) => {
+      const topic = new URL(`http://x${String(input)}`).searchParams.get("topic");
+      const questions =
+        topic === "极限" ? [{ year: 2016 }, { year: 2018 }, { year: 2020 }] : [{ year: 2016 }];
+      return Promise.resolve(new Response(JSON.stringify({ questions, total: questions.length })));
+    };
+    const group = (key: string) => ({ key, questions: 1, score: 1, choice: 1, text: 0 });
+    const rows = await fetchHeatmap("math2", [group("极限"), group("旧考点")], undefined, request, {
+      since: 2018,
+      until: 2020,
+    });
+    expect(rows).toEqual([{ topic: "极限", total: 2, byYear: { 2018: 1, 2020: 1 } }]);
+  });
+
   it("一题都没有的考点不出空行", async () => {
     const { request } = respond({ questions: [], total: 0 });
     expect(

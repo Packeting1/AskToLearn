@@ -22,7 +22,8 @@ from pydantic_ai.models import Model
 from asktolearn.api.auth import require_access_token
 from asktolearn.api.chat import quick_model_settings, require_inline_image, session_id_for
 from asktolearn.api.deps import get_services
-from asktolearn.bank import grading
+from asktolearn.bank import embeddings, grading
+from asktolearn.bank.embeddings import Embedder, EmbeddingUnavailable
 from asktolearn.bank.models import (
     Attempt,
     BankStats,
@@ -922,3 +923,101 @@ def get_report(bank: Bank) -> dict[str, Any]:
     if report is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "还没有导入过题库")
     return report
+
+
+# ---- 语义检索 ----
+
+
+def get_embedder(services: Annotated[Services, Depends(get_services)]) -> Embedder:
+    if services.embedder is None:
+        raise HTTPException(
+            status.HTTP_501_NOT_IMPLEMENTED, "没有配置嵌入服务（语义检索），只能用关键词搜索"
+        )
+    return services.embedder
+
+
+Embed = Annotated[Embedder, Depends(get_embedder)]
+
+
+class EmbeddingStatus(BaseModel):
+    configured: bool
+    model: str
+    # 非作废的题数，和这个模型下已经嵌好的题数。
+    questions: int
+    embedded: int
+
+
+class IndexPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    subject: BankSubject | None = None
+    # 题面或模型没变也重嵌一遍。
+    force: bool = False
+    # 一次最多看多少道题：首次建索引要调很多次，别让一个请求跑十几分钟。
+    limit: int = Field(default=200, ge=1, le=2000)
+
+
+class IndexResult(BaseModel):
+    embedded: int
+    skipped: int
+    failed: int
+    remaining: int
+
+
+class SearchHitOut(BaseModel):
+    question: QuestionOut
+    # RRF 合并分，只用来排序，不是相似度。
+    score: float
+    matched: Literal["keyword", "semantic", "both"]
+
+
+class SearchOut(BaseModel):
+    results: list[SearchHitOut]
+    total: int
+    # 这一次有没有用上语义（没配嵌入或嵌入服务出错时是 false，只有关键词结果）。
+    semantic: bool
+
+
+@router.get("/embeddings/status")
+def embedding_status(bank: Bank, embedder: Embed) -> EmbeddingStatus:
+    questions, embedded = bank.embedding_counts(model=embedder.model)
+    return EmbeddingStatus(
+        configured=True, model=embedder.model, questions=questions, embedded=embedded
+    )
+
+
+@router.post("/embeddings/index")
+async def index_embeddings(body: IndexPayload, bank: Bank, embedder: Embed) -> IndexResult:
+    """建一批索引。首次建索引用 CLI 循环调用它，见 `bank/cli.py` 的 embed 命令。"""
+    try:
+        stats = await embeddings.index_questions(
+            bank, embedder, subject=body.subject, force=body.force, limit=body.limit
+        )
+    except EmbeddingUnavailable as error:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from error
+    return IndexResult(
+        embedded=stats.embedded,
+        skipped=stats.skipped,
+        failed=stats.failed,
+        remaining=stats.remaining,
+    )
+
+
+@router.get("/search")
+async def search_bank(
+    bank: Bank,
+    services: Annotated[Services, Depends(get_services)],
+    q: Annotated[str, Query(min_length=1, max_length=200)],
+    subject: BankSubject | None = None,
+    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = 10,
+) -> SearchOut:
+    """关键词 + 语义混合检索。嵌入没配或出错时只返回关键词结果，`semantic` 标 false。"""
+    result = await embeddings.search(bank, services.embedder, q, subject=subject, limit=limit)
+    return SearchOut(
+        results=[
+            SearchHitOut(question=_question_out(hit.question), score=hit.score, matched=hit.matched)
+            for hit in result.hits
+        ],
+        total=result.total,
+        semantic=result.semantic,
+    )

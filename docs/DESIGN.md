@@ -193,6 +193,7 @@ antd 的 `ConfigProvider` token（`App.tsx`）和这里对齐：同一个主色�
 ## 7. iPad 约束（真机注意事项）
 
 - **安全区**：`viewport-fit=cover` + `--safe-*`（来自 `env(safe-area-inset-*)`）。顶栏、输入条、抽屉、面板都要自己躲。
+- **iPadOS 26 的窗口按钮**：tao 原本固定返回 `minimal`（按钮占一条安全区）；现在 Rust 壳把窗口控件样式换成 `unified`，系统按钮改成**浮在窗口左上角、不计入安全区**。`hooks/useWindowControls` 判断「iOS 26+、iPad、窗口比屏幕小」时给 `<html>` 加 `data-window-controls`，`App.css` 里的 `--window-controls-top`（44px）把外壳和所有整屏浮层往下让一条；全屏后自动收回。**新做整屏浮层时，摆放读 `--vv-top-safe` / `--vv-height-safe`，不要直接读 `--vv-top` / `--vv-height`**，否则窗口化时会钻到系统按钮底下。
 - **可见视口**：外壳和所有浮层按 `--vv-top` / `--vv-height` 摆放（`hooks/useViewportFit`）。
   - 软键盘（占掉 120px 以上）缩外壳，`<html data-keyboard="open">` 让 `--safe-bottom` 归零；
   - iPadOS 输入辅助条只占底部几十像素，**不缩外壳**，只让底部控件往上让（写进 `--safe-bottom`）；

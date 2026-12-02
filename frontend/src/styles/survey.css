@@ -2,14 +2,14 @@
 
 .survey-backdrop {
   position: fixed;
-  top: var(--vv-top, 0px);
+  top: var(--vv-top-safe);
   right: 0;
   left: 0;
   z-index: 300;
   display: flex;
   align-items: center;
   justify-content: center;
-  height: var(--vv-height, 100%);
+  height: var(--vv-height-safe);
   padding: var(--space-6);
   background: var(--bg);
   animation: sheet-fade-in var(--dur-base) var(--ease-out);

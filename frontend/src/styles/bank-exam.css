@@ -2,13 +2,13 @@
 
 .exam-overlay {
   position: fixed;
-  top: var(--vv-top, 0px);
+  top: var(--vv-top-safe);
   left: 0;
   z-index: 1100;
   display: flex;
   flex-direction: column;
   width: 100vw;
-  height: var(--vv-height, 100%);
+  height: var(--vv-height-safe);
   padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
   background: var(--bg);
 }
@@ -225,13 +225,13 @@
 
 .exam-board {
   position: fixed;
-  top: var(--vv-top, 0px);
+  top: var(--vv-top-safe);
   left: 0;
   z-index: 1150;
   display: flex;
   flex-direction: column;
   width: 100vw;
-  height: var(--vv-height, 100%);
+  height: var(--vv-height-safe);
   padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
   background: var(--bg);
 }

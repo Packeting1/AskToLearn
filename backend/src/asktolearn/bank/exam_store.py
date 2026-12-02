@@ -17,7 +17,7 @@ from typing import Any
 from asktolearn.bank.exams import UNKNOWN_TOPIC, ExamItem, PoolQuestion
 from asktolearn.bank.models import PublicQuestion, as_int, as_list, as_object, as_str
 from asktolearn.bank.schema import SCHEMA
-from asktolearn.bank.store import BankMissing, BankStore
+from asktolearn.bank.store import BankMissing, BankStore, migrate_chapter
 from asktolearn.services.database import Database
 
 
@@ -57,6 +57,7 @@ class ExamQuestion:
     images: tuple[str, ...]
     tags: tuple[str, ...]
     topic: str
+    chapter: str | None
     verify: str
     retired: bool
 
@@ -126,7 +127,7 @@ _EXAM_COLUMNS = (
 
 _QUESTION_SQL = """
 SELECT eq.question_id, eq.number, eq.score, q.paper_id, q.section_id, p.subject, p.year,
-       q.kind, q.stem, q.options, q.images, q.tags, q.topic, q.verify, q.retired
+       q.kind, q.stem, q.options, q.images, q.tags, q.topic, q.chapter, q.verify, q.retired
 FROM exam_questions eq
 JOIN questions q ON q.id = eq.question_id
 JOIN papers p ON p.id = q.paper_id
@@ -140,7 +141,7 @@ class ExamStore:
         self.bank = bank
         self.path = bank.path
         self.assets = bank.assets
-        self._db = Database(bank.path, SCHEMA)
+        self._db = Database(bank.path, SCHEMA, migrate_chapter)
 
     def _connect(self) -> sqlite3.Connection:
         if not self.path.exists():
@@ -272,8 +273,9 @@ class ExamStore:
                 images=_texts(row[10]),
                 tags=_texts(row[11]),
                 topic=str(row[12]),
-                verify=str(row[13]),
-                retired=bool(row[14]),
+                chapter=row[13],
+                verify=str(row[14]),
+                retired=bool(row[15]),
             )
             for row in rows
         ]
@@ -434,6 +436,7 @@ def public_of(question: ExamQuestion) -> PublicQuestion:
         images=question.images,
         tags=question.tags,
         topic=question.topic,
+        chapter=question.chapter,
         verify=question.verify,
         retired=question.retired,
     )

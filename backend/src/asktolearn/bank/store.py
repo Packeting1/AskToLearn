@@ -17,6 +17,7 @@ from asktolearn.bank.models import (
     AnswerShare,
     Attempt,
     BankStats,
+    ChapterTopics,
     ImportedPaper,
     ImportedQuestion,
     PaperCounts,
@@ -29,6 +30,7 @@ from asktolearn.bank.models import (
     StatGroup,
     StatSample,
     SubjectCoverage,
+    TopicCount,
     Verify,
     as_int,
     as_list,
@@ -48,7 +50,7 @@ _PAPER_COUNT = (
 )
 _PUBLIC_COLUMNS = (
     "q.id, q.paper_id, q.section_id, p.subject, p.year, q.number, q.kind, q.score, q.stem,"
-    " q.options, q.images, q.tags, q.topic, q.verify, q.retired"
+    " q.options, q.images, q.tags, q.topic, q.chapter, q.verify, q.retired"
 )
 _FULL_COLUMNS = f"{_PUBLIC_COLUMNS}, q.answer, q.explanation, q.solution, q.source"
 _SECTION_COLUMNS = "id, idx, title, kind, score, material, instructions"
@@ -66,6 +68,8 @@ _COUNT_COLUMNS = (
 )
 # 考点按标签匹配：标签里除了细的考点，还有「高数」「马原」这样的大类，学生和模型都按它们问。
 _TOPIC_MATCH = "EXISTS (SELECT 1 FROM json_each(q.tags) WHERE value = ?)"
+# 408 的章原来也只是一个标签（tags[1]），所以按章筛选同样走标签，老库不用回填。
+_CHAPTER_MATCH = _TOPIC_MATCH
 _ANSWER_KEY = (
     "CASE WHEN json_type(q.answer, '$.choices') = 'array' THEN"
     " (SELECT group_concat(char(65 + value), '') FROM"
@@ -141,8 +145,9 @@ def _public(row: tuple[Any, ...]) -> PublicQuestion:
         images=_texts(row[10]),
         tags=_texts(row[11]),
         topic=str(row[12]),
-        verify=str(row[13]),
-        retired=bool(row[14]),
+        chapter=row[13],
+        verify=str(row[14]),
+        retired=bool(row[15]),
     )
 
 
@@ -161,12 +166,13 @@ def _question(row: tuple[Any, ...]) -> Question:
         images=_texts(row[10]),
         tags=_texts(row[11]),
         topic=str(row[12]),
-        verify=str(row[13]),
-        retired=bool(row[14]),
-        answer=_answer(row[15]),
-        explanation=row[16],
-        solution=row[17],
-        source=row[18],
+        chapter=row[13],
+        verify=str(row[14]),
+        retired=bool(row[15]),
+        answer=_answer(row[16]),
+        explanation=row[17],
+        solution=row[18],
+        source=row[19],
     )
 
 
@@ -181,6 +187,31 @@ def _stat_group(row: tuple[Any, ...]) -> StatGroup:
     )
 
 
+def migrate_chapter(connection: sqlite3.Connection) -> None:
+    """老库的 `questions` 没有 `chapter` 列，补上；它可空，老题读到 None。
+
+    先拿写锁再查列：同时迁移时后到的看到的已是新表。顺带补一次词表：升级后没重新导入的
+    科目也能有考点可选（数出来的是当下题库里的题，和重新导入的结果一样）。
+    """
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(questions)")}
+        if "chapter" not in columns:
+            connection.execute("ALTER TABLE questions ADD COLUMN chapter TEXT")
+        connection.execute(
+            "INSERT INTO topics (subject, chapter, topic, questions)"
+            " SELECT p.subject, COALESCE(q.chapter, ''), q.topic, COUNT(*)"
+            " FROM questions q JOIN papers p ON p.id = q.paper_id"
+            " WHERE q.retired = 0 AND q.topic <> ''"
+            " AND p.subject NOT IN (SELECT subject FROM topics)"
+            " GROUP BY p.subject, COALESCE(q.chapter, ''), q.topic"
+        )
+        connection.commit()
+    except sqlite3.Error:
+        connection.rollback()
+        raise
+
+
 def _like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
@@ -191,6 +222,7 @@ def _filters(
     year: int | None = None,
     kind: str | None = None,
     topic: str | None = None,
+    chapter: str | None = None,
     query: str | None = None,
     since: int | None = None,
     until: int | None = None,
@@ -216,6 +248,9 @@ def _filters(
     if topic is not None:
         where.append(_TOPIC_MATCH)
         params.append(topic)
+    if chapter is not None:
+        where.append(_CHAPTER_MATCH)
+        params.append(chapter)
     if query:
         where.append("q.stem LIKE ? ESCAPE '\\'")
         params.append(f"%{_like(query)}%")
@@ -231,7 +266,7 @@ class BankStore:
         self.path = path
         self.assets = assets
         self.report_path = report_path
-        self._db = Database(path, SCHEMA)
+        self._db = Database(path, SCHEMA, migrate_chapter)
 
     # ---- 可用性与导入 ----
 
@@ -295,6 +330,23 @@ class BankStore:
                 )
                 for item in section.questions:
                     self._save_question(connection, paper, section_id, item, now)
+            self._rebuild_topics(connection, paper.subject)
+
+    @staticmethod
+    def _rebuild_topics(connection: sqlite3.Connection, subject: str) -> None:
+        """按这一科现有的题重算词表：导入可能新增题、改考点，也可能把题标成作废。
+
+        只动这一科，别的科不受影响；同一事务里做，导入失败时词表和题一起回滚。
+        """
+        connection.execute("DELETE FROM topics WHERE subject = ?", (subject,))
+        connection.execute(
+            "INSERT INTO topics (subject, chapter, topic, questions)"
+            " SELECT p.subject, COALESCE(q.chapter, ''), q.topic, COUNT(*)"
+            " FROM questions q JOIN papers p ON p.id = q.paper_id"
+            " WHERE p.subject = ? AND q.retired = 0 AND q.topic <> ''"
+            " GROUP BY p.subject, COALESCE(q.chapter, ''), q.topic",
+            (subject,),
+        )
 
     @staticmethod
     def _save_question(
@@ -312,14 +364,15 @@ class BankStore:
             return
         connection.execute(
             "INSERT INTO questions (id, paper_id, section_id, number, kind, score, stem, options,"
-            " answer, explanation, solution, images, tags, topic, source, verify, retired,"
-            " created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)"
+            " answer, explanation, solution, images, tags, topic, chapter, source, verify,"
+            " retired, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)"
             " ON CONFLICT (id) DO UPDATE SET paper_id = excluded.paper_id,"
             " section_id = excluded.section_id, number = excluded.number, kind = excluded.kind,"
             " score = excluded.score, stem = excluded.stem, options = excluded.options,"
             " answer = excluded.answer, explanation = excluded.explanation,"
             " solution = excluded.solution, images = excluded.images, tags = excluded.tags,"
-            " topic = excluded.topic, source = excluded.source, verify = excluded.verify",
+            " topic = excluded.topic, chapter = excluded.chapter, source = excluded.source,"
+            " verify = excluded.verify",
             (
                 question_id,
                 paper.id,
@@ -335,6 +388,7 @@ class BankStore:
                 json.dumps(list(item.images), ensure_ascii=False),
                 json.dumps(list(item.tags), ensure_ascii=False),
                 item.topic,
+                item.chapter,
                 item.source,
                 item.verify,
                 now,
@@ -382,6 +436,22 @@ class BankStore:
             ),
         )
 
+    def topics(self, subject: str) -> list[ChapterTopics]:
+        """该科的考点受控词表：408 有章分组，其它科只有一章（空名字）。
+
+        导入时按该科的题重算；老库由 `migrate_chapter` 补一次，之后没导入过也不会是空的。
+        """
+        with contextlib.closing(self._connect()) as connection:
+            rows = connection.execute(
+                "SELECT chapter, topic, questions FROM topics WHERE subject = ?"
+                " ORDER BY chapter, questions DESC, topic",
+                (subject,),
+            ).fetchall()
+        grouped: dict[str, list[TopicCount]] = {}
+        for row in rows:
+            grouped.setdefault(str(row[0]), []).append(TopicCount(str(row[1]), int(row[2])))
+        return [ChapterTopics(chapter, tuple(topics)) for chapter, topics in grouped.items()]
+
     def questions(
         self,
         *,
@@ -389,11 +459,14 @@ class BankStore:
         year: int | None = None,
         kind: str | None = None,
         topic: str | None = None,
+        chapter: str | None = None,
         query: str | None = None,
         limit: int = 20,
         offset: int = 0,
     ) -> tuple[list[PublicQuestion], int]:
-        clause, params = _filters(subject=subject, year=year, kind=kind, topic=topic, query=query)
+        clause, params = _filters(
+            subject=subject, year=year, kind=kind, topic=topic, chapter=chapter, query=query
+        )
         source = f" FROM questions q JOIN papers p ON p.id = q.paper_id WHERE {clause}"
         with contextlib.closing(self._connect()) as connection:
             total = connection.execute(f"SELECT COUNT(*){source}", params).fetchone()
@@ -411,12 +484,15 @@ class BankStore:
         year: int | None = None,
         kind: str | None = None,
         topic: str | None = None,
+        chapter: str | None = None,
         query: str | None = None,
         limit: int = 5,
         offset: int = 0,
     ) -> tuple[list[Question], int]:
         """带答案的题，给 agent 取真题讲解用；客户端拿不到这条路径。"""
-        clause, params = _filters(subject=subject, year=year, kind=kind, topic=topic, query=query)
+        clause, params = _filters(
+            subject=subject, year=year, kind=kind, topic=topic, chapter=chapter, query=query
+        )
         source = f" FROM questions q JOIN papers p ON p.id = q.paper_id WHERE {clause}"
         with contextlib.closing(self._connect()) as connection:
             total = connection.execute(f"SELECT COUNT(*){source}", params).fetchone()
@@ -608,6 +684,9 @@ class BankStore:
                     for name, (before, after) in changed.items()
                 ],
             )
+            if "retired" in fields:
+                # 作废的题不进词表，改完之后马上重算，省得等下一个人重新导入才准。
+                self._rebuild_topics(connection, current.subject)
         return self.question(question_id)
 
     def revisions(self, question_id: str) -> list[tuple[str, str, str, str]]:

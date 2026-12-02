@@ -100,6 +100,8 @@ class ImportedQuestion:
     images: tuple[str, ...] = ()
     tags: tuple[str, ...] = ()
     topic: str = ""
+    # 408 的章；其它科没有章节，留空。
+    chapter: str | None = None
     source: str | None = None
     verify: str = "single_source"
 
@@ -165,6 +167,7 @@ class PublicQuestion:
     images: tuple[str, ...]
     tags: tuple[str, ...]
     topic: str
+    chapter: str | None
     verify: str
     retired: bool
 
@@ -215,6 +218,22 @@ class SubjectCoverage:
     subject: str
     years: tuple[int, ...]
     questions: int
+
+
+@dataclass(frozen=True)
+class TopicCount:
+    """词表里一个考点和它的题数。"""
+
+    topic: str
+    questions: int
+
+
+@dataclass(frozen=True)
+class ChapterTopics:
+    """词表里的一章；`chapter` 是空串表示这一科没有章节（平铺）。"""
+
+    chapter: str
+    topics: tuple[TopicCount, ...]
 
 
 @dataclass(frozen=True)

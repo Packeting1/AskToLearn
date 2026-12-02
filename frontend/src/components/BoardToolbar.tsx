@@ -10,8 +10,9 @@ import {
   SettingOutlined,
   UndoOutlined,
 } from "@ant-design/icons";
-import { Button, Flex, Popover, Segmented, Switch, Tooltip } from "antd";
+import { Button, Flex, Switch, Tooltip } from "antd";
 
+import { usePress } from "../hooks/usePress";
 import type { BoardTool } from "../lib/board";
 
 const TOOLS: { value: BoardTool; label: string }[] = [
@@ -48,17 +49,26 @@ export interface BoardOptionsProps {
 }
 
 function ToolPicker({ tool, onTool }: ToolProps) {
+  const press = usePress();
   return (
-    <Segmented
-      size="small"
-      value={tool}
-      options={TOOLS}
-      onChange={(value) => onTool(value as BoardTool)}
-    />
+    <Flex gap={2} className="board-tools" role="group" aria-label="画笔工具">
+      {TOOLS.map((item) => (
+        <Button
+          key={item.value}
+          size="small"
+          type={item.value === tool ? "primary" : "text"}
+          aria-pressed={item.value === tool}
+          {...press(() => onTool(item.value))}
+        >
+          {item.label}
+        </Button>
+      ))}
+    </Flex>
   );
 }
 
 function HistoryButtons({ canUndo, canRedo, hasStrokes, onUndo, onRedo, onClear }: HistoryProps) {
+  const press = usePress();
   return (
     <Flex gap={2} className="board-history">
       <Tooltip title="撤销">
@@ -68,7 +78,7 @@ function HistoryButtons({ canUndo, canRedo, hasStrokes, onUndo, onRedo, onClear 
           aria-label="撤销"
           icon={<UndoOutlined />}
           disabled={!canUndo}
-          onClick={onUndo}
+          {...press(onUndo, !canUndo)}
         />
       </Tooltip>
       <Tooltip title="重做">
@@ -78,7 +88,7 @@ function HistoryButtons({ canUndo, canRedo, hasStrokes, onUndo, onRedo, onClear 
           aria-label="重做"
           icon={<RedoOutlined />}
           disabled={!canRedo}
-          onClick={onRedo}
+          {...press(onRedo, !canRedo)}
         />
       </Tooltip>
       <Tooltip title="清空画板（可撤销）">
@@ -88,13 +98,14 @@ function HistoryButtons({ canUndo, canRedo, hasStrokes, onUndo, onRedo, onClear 
           aria-label="清空画板"
           icon={<ClearOutlined />}
           disabled={!hasStrokes}
-          onClick={onClear}
+          {...press(onClear, !hasStrokes)}
         />
       </Tooltip>
     </Flex>
   );
 }
 
+/** 两个开关和「现在看看」排一行：开关在左，按钮紧跟右边，窄了才换行。 */
 function Options({
   attachBoard,
   onAttachBoard,
@@ -105,8 +116,9 @@ function Options({
   canLook,
   onLookNow,
 }: BoardOptionsProps) {
+  const press = usePress();
   return (
-    <Flex vertical gap={8} className="board-options-list">
+    <Flex align="center" wrap gap={12} className="board-options-list">
       <Tooltip title="画板有新内容时，发送消息会自动附上这块画板">
         <label>
           <Switch size="small" checked={attachBoard} onChange={onAttachBoard} />
@@ -128,7 +140,7 @@ function Options({
             icon={<EyeOutlined />}
             loading={looking}
             disabled={!canLook}
-            onClick={onLookNow}
+            {...press(onLookNow, !canLook)}
           >
             现在看看
           </Button>
@@ -165,6 +177,7 @@ export function BoardSideHeader({
   onToggleMode,
   onClose,
 }: SideHeaderProps) {
+  const press = usePress();
   return (
     <header className="board-head">
       <ToolPicker tool={tool} onTool={onTool} />
@@ -184,7 +197,7 @@ export function BoardSideHeader({
               size="small"
               aria-label="全屏"
               icon={<FullscreenOutlined />}
-              onClick={onToggleMode}
+              {...press(onToggleMode)}
             />
           </Tooltip>
         )}
@@ -194,7 +207,7 @@ export function BoardSideHeader({
             size="small"
             aria-label="收起画板"
             icon={<CloseOutlined />}
-            onClick={onClose}
+            {...press(onClose)}
           />
         </Tooltip>
       </Flex>
@@ -202,7 +215,7 @@ export function BoardSideHeader({
   );
 }
 
-interface FullHeaderProps extends ToolProps, HistoryProps, BoardOptionsProps {
+interface FullHeaderProps extends ToolProps, HistoryProps {
   canToggle: boolean;
   onToggleMode: () => void;
   onClose: () => void;
@@ -210,6 +223,13 @@ interface FullHeaderProps extends ToolProps, HistoryProps, BoardOptionsProps {
   onAsk: () => void;
   referenceOpen: boolean;
   onReference: () => void;
+  /** 「选项」展开的那一行开关。 */
+  optionsOpen: boolean;
+  onOptions: () => void;
+  canWatch: boolean;
+  looking: boolean;
+  canLook: boolean;
+  onLookNow: () => void;
 }
 
 export function BoardFullHeader({
@@ -228,12 +248,14 @@ export function BoardFullHeader({
   onAsk,
   referenceOpen,
   onReference,
+  optionsOpen,
+  onOptions,
   canWatch,
   looking,
   canLook,
   onLookNow,
-  ...options
 }: FullHeaderProps) {
+  const press = usePress();
   return (
     <header className="board-head board-full-bar">
       <ToolPicker tool={tool} onTool={onTool} />
@@ -254,7 +276,7 @@ export function BoardFullHeader({
               icon={<EyeOutlined />}
               loading={looking}
               disabled={!canLook}
-              onClick={onLookNow}
+              {...press(onLookNow, !canLook)}
             />
           </Tooltip>
         )}
@@ -263,7 +285,7 @@ export function BoardFullHeader({
             type={referenceOpen ? "default" : "text"}
             aria-label="题目"
             icon={<ReadOutlined />}
-            onClick={onReference}
+            {...press(onReference)}
           >
             题目
           </Button>
@@ -273,41 +295,38 @@ export function BoardFullHeader({
             type={askOpen ? "primary" : "text"}
             aria-label="问 AI"
             icon={<MessageOutlined />}
-            onClick={onAsk}
+            {...press(onAsk)}
           >
             问 AI
           </Button>
         </Tooltip>
-        <Popover
-          trigger="click"
-          placement="bottomRight"
-          content={
-            <Options
-              {...options}
-              canWatch={canWatch}
-              looking={looking}
-              canLook={canLook}
-              onLookNow={onLookNow}
-            />
-          }
-          title="画板选项"
+        {/* 开关行直接展开在头下面，不用弹出层：iPad 上弹出层的第一次点击也常常被吞掉。 */}
+        <Button
+          type={optionsOpen ? "default" : "text"}
+          aria-label="选项"
+          aria-expanded={optionsOpen}
+          icon={<SettingOutlined />}
+          {...press(onOptions)}
         >
-          <Button type="text" aria-label="选项" icon={<SettingOutlined />}>
-            选项
-          </Button>
-        </Popover>
+          选项
+        </Button>
         {canToggle && (
           <Tooltip title="回到侧边">
             <Button
               type="text"
               aria-label="回到侧边"
               icon={<FullscreenExitOutlined />}
-              onClick={onToggleMode}
+              {...press(onToggleMode)}
             />
           </Tooltip>
         )}
         <Tooltip title="关闭画板">
-          <Button type="text" aria-label="关闭画板" icon={<CloseOutlined />} onClick={onClose} />
+          <Button
+            type="text"
+            aria-label="关闭画板"
+            icon={<CloseOutlined />}
+            {...press(onClose)}
+          />
         </Tooltip>
       </Flex>
     </header>

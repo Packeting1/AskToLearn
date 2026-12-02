@@ -52,6 +52,11 @@ export interface GestureState {
   /** 用过触控笔之后，手指（手掌）碰到画板不再落笔，跟备忘录的「只用 Apple Pencil 绘画」一样。 */
   penSeen: boolean;
   phase: GesturePhase;
+  /**
+   * 当前这一次按下的事件时间戳。iPadOS 上笔尖很快离屏再落下时，新的一笔先到、
+   * 上一次按下的 pointerup 后到（还常常复用同一个指针 id），只有时间戳能分清谁是谁。
+   */
+  pressAt?: number;
 }
 
 export function initialGesture(): GestureState {
@@ -74,6 +79,8 @@ export type GestureEvent =
       clientX: number;
       clientY: number;
       pressure: number;
+      /** 事件时间戳；给了才认得出「上一次按下的抬笔晚到」。 */
+      timeStamp?: number;
     }
   | {
       type: "move";
@@ -85,10 +92,10 @@ export type GestureEvent =
       /** 被浏览器合并掉的中间采样点；没有就只用这一条事件自己。 */
       samples?: readonly GestureSample[];
     }
-  | { type: "up"; pointerId: number; clientX: number; clientY: number }
-  | { type: "cancel"; pointerId: number }
+  | { type: "up"; pointerId: number; clientX: number; clientY: number; timeStamp?: number }
+  | { type: "cancel"; pointerId: number; timeStamp?: number }
   /** 指针捕获被系统收走（老 Safari、合成事件）：只从按下的列表里删掉。 */
-  | { type: "release"; pointerId: number }
+  | { type: "release"; pointerId: number; timeStamp?: number }
   /** 滚轮 / 触控板，已换算成画板坐标的增量。 */
   | { type: "wheel"; delta: number };
 
@@ -131,8 +138,27 @@ export interface GestureResult {
 }
 
 /** 笔 / 橡皮 / 框选正在进行：这时不能夹视口，不然手指下面会跳。 */
-export function isDrawing(phase: GesturePhase): boolean {
+export function isDrawing(
+  phase: GesturePhase,
+): phase is Extract<GesturePhase, { kind: "draw" | "erase" | "select" }> {
   return phase.kind === "draw" || phase.kind === "erase" || phase.kind === "select";
+}
+
+/** 当前手势归哪一只指针管；空闲时谁也不归。 */
+function owner(phase: GesturePhase): number | undefined {
+  return phase.kind === "idle" ? undefined : phase.pointerId;
+}
+
+/**
+ * 这条抬笔 / 取消是不是上一次按下留下的尾巴。
+ *
+ * iPadOS 上笔尖很快地离屏又落下时，浏览器可能先给新的 pointerdown、再补一个上一次按下的
+ * pointerup，指针 id 还常常复用。晚到的那个事件时间戳比这一次落笔早，不能让它结束刚起的一笔。
+ */
+function late(state: GestureState, pointerId: number, timeStamp: number | undefined): boolean {
+  if (timeStamp === undefined || state.pressAt === undefined) return false;
+  if (owner(state.phase) !== pointerId) return false;
+  return timeStamp < state.pressAt;
 }
 
 function addPointer(
@@ -182,12 +208,32 @@ function down(
   event: Extract<GestureEvent, { type: "down" }>,
   context: GestureContext,
 ): GestureResult {
+  const previous = state.phase;
+  const actions: GestureAction[] = [];
   let next: GestureState = {
     ...state,
     pointers: addPointer(state.pointers, event.pointerId, event.pointerType),
+    pressAt: event.timeStamp ?? state.pressAt,
   };
-  // 已经在滚了：这一指不接，免得滚动中途冒出一笔。
-  if (state.phase.kind === "pan") return { state: next, actions: [] };
+
+  // 上一次按下没收到抬笔（iPadOS 上笔尖短暂离屏时很常见，下一次落笔还会复用同一个指针 id）：
+  // 先把没结束的那一笔收下来，否则它会丢在半空、被新的一笔盖掉。
+  const drawing = isDrawing(previous) ? previous : undefined;
+  if (drawing && (drawing.pointerId === event.pointerId || event.pointerType === "pen")) {
+    if (drawing.kind === "draw") {
+      actions.push({ type: "commitStroke", strokes: [...context.strokes, drawing.stroke] });
+    } else {
+      if (drawing.kind === "select") actions.push({ type: "selection", rect: undefined });
+      actions.push({ type: "settleView" });
+    }
+    next = idle(next);
+  }
+
+  // 已经在滚了：手指这一下不接，免得滚动中途冒出一笔。
+  // 笔例外——手掌开始的滚动不该把笔挡在外面（滚动本身也只是停在那里）。
+  if (previous.kind === "pan" && event.pointerType !== "pen") {
+    return { state: next, actions: [] };
+  }
   if (event.pointerType === "pen") next = { ...next, penSeen: true };
   if (event.pointerType === "touch") {
     // 笔正在写时手掌落下不改手势。
@@ -203,7 +249,7 @@ function down(
           ...next,
           phase: { kind: "tap", pointerId: event.pointerId, x: event.clientX, y: event.clientY },
         },
-        actions: [],
+        actions,
       };
     }
   }
@@ -211,15 +257,16 @@ function down(
   if (context.tool === "select") {
     return {
       state: { ...next, phase: { kind: "select", pointerId: event.pointerId, start: point } },
-      actions: [{ type: "selection", rect: undefined }],
+      actions: [...actions, { type: "selection", rect: undefined }],
     };
   }
   if (context.tool === "eraser") {
-    return eraseAt(
+    const result = eraseAt(
       { ...next, phase: { kind: "erase", pointerId: event.pointerId, erased: false } },
       point,
       context,
     );
+    return { state: result.state, actions: [...actions, ...result.actions] };
   }
   const stroke: Stroke = {
     width: PEN_WIDTH,
@@ -227,7 +274,7 @@ function down(
   };
   return {
     state: { ...next, phase: { kind: "draw", pointerId: event.pointerId, stroke } },
-    actions: [{ type: "startStroke", stroke }],
+    actions: [...actions, { type: "startStroke", stroke }],
   };
 }
 
@@ -315,6 +362,8 @@ function up(
   event: Extract<GestureEvent, { type: "up" }>,
   context: GestureContext,
 ): GestureResult {
+  // 上一次按下的抬笔晚到（笔尖短暂离屏后落下的新一笔已经在画了）：不能结束新的一笔。
+  if (late(state, event.pointerId, event.timeStamp)) return { state, actions: [] };
   const pointers = removePointer(state.pointers, event.pointerId);
   const phase = state.phase;
   if (phase.kind === "pan" || phase.kind === "tap") {
@@ -344,6 +393,8 @@ function cancel(
   state: GestureState,
   event: Extract<GestureEvent, { type: "cancel" }>,
 ): GestureResult {
+  // 晚到的取消同理：属于上一次按下的，不能带走刚起的一笔。
+  if (late(state, event.pointerId, event.timeStamp)) return { state, actions: [] };
   const phase = state.phase;
   const pointers = removePointer(state.pointers, event.pointerId);
   // 滚动 / 轻点归某一只手指：别的指针（手掌）被系统收走不该打断它。
@@ -385,6 +436,8 @@ export function reduceBoardGesture(
     case "cancel":
       return cancel(state, event);
     case "release":
+      // 晚到的 lostpointercapture 也不能把正在画的那一笔的指针删掉。
+      if (late(state, event.pointerId, event.timeStamp)) return { state, actions: [] };
       return {
         state: { ...state, pointers: removePointer(state.pointers, event.pointerId) },
         actions: [],

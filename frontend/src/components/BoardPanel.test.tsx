@@ -112,6 +112,26 @@ const send = (canvas: HTMLCanvasElement, event: PointerEvent) =>
     canvas.dispatchEvent(event);
   });
 
+/** 给事件一个指定的时间戳：iPad 上「晚到的抬笔」只能靠它认出来。 */
+function stamped<T extends Event>(event: T, timeStamp: number): T {
+  Object.defineProperty(event, "timeStamp", { value: timeStamp, configurable: true });
+  return event;
+}
+
+const fire = (element: Element, event: Event) =>
+  act(() => {
+    element.dispatchEvent(event);
+  });
+
+/** 一次 pointer 按下 + 抬起，不带 click：iPad 上第一下常常根本没有 click。 */
+const tap = (element: Element, init: PointerEventInit = {}) => {
+  fire(element, pointer("pointerdown", { pointerId: 3, ...init }));
+  fire(element, pointer("pointerup", { pointerId: 3, ...init }));
+};
+
+/** 指针交互之后浏览器补发的那次 click（`detail` 大于 0）。 */
+const pointerClick = () => new MouseEvent("click", { bubbles: true, detail: 1 });
+
 describe("BoardPanel 的指针手势", () => {
   /** 和 App 一样把笔迹接回去：画板每次交出来的成为下一次的输入。 */
   function Harness({ onStrokes }: { onStrokes: (next: Stroke[]) => void }) {
@@ -172,6 +192,44 @@ describe("BoardPanel 的指针手势", () => {
 
     expect(onStrokes).not.toHaveBeenCalled();
   });
+
+  it("笔尖短暂离屏、抬笔事件丢了：再落下照样能画，两笔都在", () => {
+    const onStrokes = vi.fn();
+    act(() => root.render(<Harness onStrokes={onStrokes} />));
+    const canvas = canvasOf();
+    // 横。
+    send(canvas, pointer("pointerdown", { clientX: 40, clientY: 40, pressure: 0.6 }));
+    send(canvas, pointer("pointermove", { clientX: 120, clientY: 40, pressure: 0.6 }));
+    // 笔尖离屏太快，pointerup 根本没来；下一笔还是同一个指针 id。
+    send(canvas, pointer("pointerdown", { clientX: 60, clientY: 40, pressure: 0.6 }));
+    // 先把横那笔存下来。
+    expect(onStrokes).toHaveBeenCalledTimes(1);
+    expect(onStrokes.mock.calls[0][0] as Stroke[]).toHaveLength(1);
+    // 竖照样画得出来。
+    send(canvas, pointer("pointermove", { clientX: 60, clientY: 120, pressure: 0.6 }));
+    send(canvas, pointer("pointerup", { clientX: 60, clientY: 120 }));
+    expect(onStrokes).toHaveBeenCalledTimes(2);
+    const next = onStrokes.mock.calls[1][0] as Stroke[];
+    expect(next).toHaveLength(2);
+    expect(next[1].points).toHaveLength(2);
+  });
+
+  it("上一次按下的抬笔晚到：不会把刚起的一笔掐掉", () => {
+    const onStrokes = vi.fn();
+    act(() => root.render(<Harness onStrokes={onStrokes} />));
+    const canvas = canvasOf();
+    send(canvas, stamped(pointer("pointerdown", { clientX: 40, clientY: 40 }), 100));
+    // 新的一笔已经开始了，上一次按下的抬笔此刻才到（时间戳比落笔还早）。
+    send(canvas, stamped(pointer("pointerup", { clientX: 120, clientY: 40 }), 90));
+    send(canvas, stamped(pointer("pointermove", { clientX: 60, clientY: 120 }), 110));
+    send(canvas, stamped(pointer("pointerup", { clientX: 60, clientY: 120 }), 120));
+
+    expect(onStrokes).toHaveBeenCalledTimes(1);
+    const saved = onStrokes.mock.calls[0][0] as Stroke[];
+    expect(saved).toHaveLength(1);
+    // 晚到的那一下没把这一笔提前收掉：两个点（落笔 + 移动）都在。
+    expect(saved[0].points).toHaveLength(2);
+  });
 });
 
 describe("BoardPanel 的开关", () => {
@@ -189,6 +247,24 @@ describe("BoardPanel 的开关", () => {
 
     render({ canWatch: false });
     expect(host.textContent).not.toContain("画板旁观");
+  });
+
+  it("两个开关和「现在看看」排成一行：开关在左，按钮紧跟右边，画板窄了才换行", () => {
+    render();
+    const row = host.querySelector(".board-options-list") as HTMLElement;
+    expect(row).toBeTruthy();
+    // 竖着堆会白占掉一大块画板高度。
+    expect(row.className).not.toContain("vertical");
+    expect(row.className).toContain("wrap");
+    const labels = [...row.querySelectorAll("label")];
+    expect(labels.map((label) => label.textContent)).toEqual(["随消息自动附带", "画板旁观"]);
+    for (const label of labels) expect(label.parentElement).toBe(row);
+    const look = [...row.querySelectorAll("button")].find((item) =>
+      item.textContent?.includes("现在看看"),
+    );
+    // 「现在看看」就在这一行里、两个开关后面，不再另起一行。
+    expect(look?.parentElement).toBe(row);
+    expect(row.textContent?.replace(/\s/g, "")).toContain("随消息自动附带画板旁观现在看看");
   });
 });
 
@@ -308,6 +384,81 @@ describe("BoardPanel 的全屏模式", () => {
     expect(host.querySelector(".board-reference")).toBeNull();
     act(() => ariaButton("题目")?.click());
     expect(host.querySelector(".board-reference")?.textContent).toContain("求");
+  });
+
+  it("全屏里「选项」展开同一行开关，再点一次收起", () => {
+    render({ mode: "full" });
+    expect(host.querySelector(".board-options-list")).toBeNull();
+    tap(ariaButton("选项") as HTMLButtonElement);
+    const row = host.querySelector(".board-options-list") as HTMLElement;
+    expect(row).toBeTruthy();
+    expect(row.querySelectorAll("label")).toHaveLength(2);
+    expect(ariaButton("选项")?.getAttribute("aria-expanded")).toBe("true");
+    tap(ariaButton("选项") as HTMLButtonElement);
+    expect(host.querySelector(".board-options-list")).toBeNull();
+  });
+});
+
+describe("画板顶部的按钮：按下就生效", () => {
+  it("触控笔点一下：不等 click 就执行，随后的 click 不会再来一次", () => {
+    const onToggleMode = vi.fn();
+    render({ onToggleMode });
+    const toggle = ariaButton("全屏") as HTMLButtonElement;
+    tap(toggle);
+    expect(onToggleMode).toHaveBeenCalledTimes(1);
+    // iPad 上第一下常常没有 click；真补了一个也不能重复执行。
+    fire(toggle, pointerClick());
+    expect(onToggleMode).toHaveBeenCalledTimes(1);
+  });
+
+  it("只有 click 的路径（键盘 Enter / 空格、辅助技术）照常可用", () => {
+    const onClose = vi.fn();
+    render({ onClose });
+    act(() => (ariaButton("收起画板") as HTMLButtonElement).click());
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fire(ariaButton("收起画板") as HTMLButtonElement, new MouseEvent("click", { bubbles: true, detail: 0 }));
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it("手指在按钮外面松开不算点它", () => {
+    const onClose = vi.fn();
+    render({ onClose });
+    const close = ariaButton("收起画板") as HTMLButtonElement;
+    close.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        top: 0,
+        width: 40,
+        height: 40,
+        right: 40,
+        bottom: 40,
+        x: 0,
+        y: 0,
+        toJSON() {},
+      }) as DOMRect;
+    fire(close, pointer("pointerdown", { clientX: 20, clientY: 20 }));
+    fire(close, pointer("pointerup", { clientX: 200, clientY: 200 }));
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("清空画板这些历史按钮同样按下就生效", () => {
+    const onStrokes = vi.fn();
+    render({ strokes, onStrokes });
+    const clear = ariaButton("清空画板") as HTMLButtonElement;
+    expect(clear.disabled).toBe(false);
+    tap(clear);
+    expect(onStrokes).toHaveBeenCalledTimes(1);
+    expect(onStrokes.mock.calls[0][0]).toEqual([]);
+  });
+
+  it("工具按钮按下就切换", () => {
+    render();
+    const pen = () => button("写字") as HTMLButtonElement;
+    expect(pen().getAttribute("aria-pressed")).toBe("true");
+    tap(button("橡皮") as HTMLButtonElement);
+    // antd 换样式时会换掉按钮节点，读状态要重新取。
+    expect((button("橡皮") as HTMLButtonElement).getAttribute("aria-pressed")).toBe("true");
+    expect(pen().getAttribute("aria-pressed")).toBe("false");
   });
 });
 

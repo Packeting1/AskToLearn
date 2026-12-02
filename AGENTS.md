@@ -44,6 +44,7 @@ FastAPI 后端
    ├─ /tts           → 转发到 OpenAI 兼容的 /audio/speech（如 mlx-audio + Qwen3-TTS），流式透传音频
    ├─ /capabilities  → {vision, stt, tts, thinking, learning, quiz, visual, board_view, ask_student, board_glance, bank, embedding}，前端据此显示或隐藏按钮
    ├─ /board/glance  → 画板旁观：收一张画板图，用同一个模型做一次无工具、无记忆的单轮判断，有明显错误才回一句，否则 `{note: null}`
+   ├─ /classify      → 会话学科分类：一条提问 → `{subject, topic, confidence, source}`（政治 / 数学二 / 英语二 / 408 / 其他），模型优先、失败退回关键词启发式，8 秒超时，不存库
    ├─ /bank          → 历年真题：试卷、题目、统计、作答判分、主观题批改与评分表、模拟考试（组卷 / 考场 / 交卷 / 批改 / 成绩 / Word 导出）、校对、素材图片、关键词 + 语义混合检索（`/bank/search`，建索引在 `/bank/embeddings/*`）；库由导入命令建立，没导入时返回 404
    ├─ /admin         → 配置页（静态页面）+ /admin/api（读、保存、测试配置），保存后热更新，不重启
    └─ 存储           → SQLite：记忆与学习库、摘要库、题库（各自文件）
@@ -72,10 +73,10 @@ AskToLearn/
 │  │  ├─ runtime.py      # Services（可热更新的 agent/stt/tts 集合）、配置文件读写、设置叠加与校验
 │  │  ├─ __main__.py     # `uv run asktolearn` 入口
 │  │  ├─ static/         # 配置页的 admin.html / admin.css / admin.js（原生 JS，无构建步骤）
-│  │  ├─ api/            # 路由：chat（含图片校验、按需压缩历史）、speech（/stt /tts）、memory（长期记忆的增删改查）、learning（掌握度与画像）、notebook（笔记本）、plan（学习计划）、bank（历年真题）、bank_exams（模拟考试）、capabilities、health、admin（配置页），以及 auth（令牌）、deps
+│  │  ├─ api/            # 路由：chat（含图片校验、按需压缩历史）、speech（/stt /tts）、memory（长期记忆的增删改查）、learning（掌握度与画像）、notebook（笔记本）、plan（学习计划）、bank（历年真题）、bank_exams（模拟考试）、capabilities、health、admin（配置页）、classify（会话学科分类），以及 auth（令牌）、deps
 │  │  ├─ bank/           # 历年真题：schema.py 建表、models.py 题型与答案处理、store.py 查询/统计/校对写入与作答存档、embeddings.py 题目向量与关键词 + 语义混合检索、grading.py 主观题批改与评分表、exams.py 模拟考试组卷、exam_store.py 考试存储、observations.py 作答行为观察、export.py Word 导出、cli.py 导入与建索引命令、importers/ 四个来源的适配器、jsliteral.py 数学题库的 JS 字面量解析、report.py 导入报告
 │  │  ├─ agents/         # Pydantic AI Agent（tutor.py：建 Agent、模型构建、记忆与学习情况的注入；prompts.py：按主题拆开的提示词和按能力开关的拼装；tools.py：四个教学工具与记忆、画像工具；context.py：Agent 的类型和请求带来的环境信息；web.py：联网搜索 / 抓取网页）
-│  │  ├─ services/       # speech.py：STT/TTS 的 Protocol 与 OpenAI 兼容实现；memory.py：SQLite 长期记忆；learning.py：知识点掌握度（FSRS 间隔复习）、错题本与学生画像，和记忆共用开关与库文件（门面，表按职责拆在 concepts.py / mistakes.py / answers.py / profile_store.py，时间工具在 learning_time.py）；fsrs.py：FSRS-5 纯函数；llm.py：一次性模型调用（quick_model_settings / session_id_for / run_once）；notebook.py：笔记本（收藏的回答片段）；plan.py：学习计划与计划注入；exercises.py：出题和询问学生的输入输出模型、服务端判对错、作答记录、把工具输出转成模型读得懂的话；compaction.py：长对话摘要压缩；summaries.py：压缩用的滚动摘要存储；database.py：SQLite store 共用的连接、建表与迁移
+│  │  ├─ services/       # speech.py：STT/TTS 的 Protocol 与 OpenAI 兼容实现；memory.py：SQLite 长期记忆；learning.py：知识点掌握度（FSRS 间隔复习）、错题本与学生画像，和记忆共用开关与库文件（门面，表按职责拆在 concepts.py / mistakes.py / answers.py / profile_store.py，时间工具在 learning_time.py）；fsrs.py：FSRS-5 纯函数；llm.py：一次性模型调用（quick_model_settings / session_id_for / run_once）；notebook.py：笔记本（收藏的回答片段）；plan.py：学习计划与计划注入；exercises.py：出题和询问学生的输入输出模型、服务端判对错、作答记录、把工具输出转成模型读得懂的话；compaction.py：长对话摘要压缩；summaries.py：压缩用的滚动摘要存储；conversation_topics.py：会话学科分类（关键词启发式 + 模型结构化输出）；database.py：SQLite store 共用的连接、建表与迁移
 │  │  └─ storage/        # （计划）SQLite 访问
 │  ├─ data/              # 运行时生成（已 gitignore）：config.json 是配置页保存的设置，含 API Key；bank.db / bank-assets / bank-report.json 是题库
 │  └─ tests/
@@ -390,6 +391,14 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
   - `view_board`：`onToolCall` 调 `App` 传下来的 `onViewBoard`，把画板（和「画板」按钮同一个 `boardImage`，宽 840）导出成 PNG，回填 `{kind: 'binary', media_type: 'image/png', data}`；画板空、没有 `onViewBoard` 或导出失败回填 `{empty: true}`。存历史时（`forStorage`）把这张图换成"（画板图片已省略）"，不然 IndexedDB 里每次看画板都留一整张 base64。
 - 性能：回答气泡（`.bubble-answer`）带 `content-visibility: auto` 和 `contain-intrinsic-size: auto 240px`，看不见的回答不排版。2026-12-01 在浏览器里造了 31 轮长回答验证：滚动高度没有漂移，贴底和上翻不强拉，选区操作条位置正确。注意它和前面 markstream 根节点上的 `content-visibility` 覆盖是两回事，别互相影响。
 - `ChatView` 里贴底滚动用 `stickRef`：用户往上翻看时不强制滚到底。改动消息列表时保留这个行为。
+
+## 会话学科分类（阶段五）
+
+- 接口 `POST /classify`（`api/classify.py`，同一访问令牌）：`{text, title?}` → `{subject, topic, confidence, source}`。历史会话存在前端本机，后端没有会话存储，所以分类只看这一次的提问文字和一小截标题；`text` 1–2000 字、`title` ≤80 字，额外字段拒绝（422）。
+- `subject` 是 `politics` / `math2` / `english2` / `cs408` / `other`；`topic` 是 ≤20 字的考点名（如「极限」「剩余价值」「进程管理」「长难句」，`other` 时是「其他」）；`confidence` 0–1；`source` 是 `ai` 或 `heuristic`。
+- 逻辑在 `services/conversation_topics.py`：`heuristic(text)` 是纯函数，按各科专有关键词（数学的极限 / 导数 / 积分 / 矩阵，政治的马原 / 剩余价值 / 唯物，英语的翻译 / 作文 / 长难句，408 的数据结构 / 进程 / TCP …）的命中数和最长关键词选科目，「题」「怎么」这类普通词不算关键词，confidence 只给 0.3–0.5；`classify(model, text, title=..., model_settings=..., max_wait=8)` 用 `run_once(..., output_type=Classification)` 让模型做一次结构化输出，提示词写清四科边界、topic 只写考点名、拿不准选 other。模型报错、超时、输出校验失败、topic 为空、置信度不是有限数都退回启发式；越界置信度夹紧、topic 去空白并截到 20 字。
+- 固定 8 秒超时（`CLASSIFY_TIMEOUT`），思考用 `quick_model_settings` 的最低档；会话头由文本 sha256 前 16 位派生，不把问题原文当 id 发给网关。离线 `test` 模型直接走启发式（不发那次调用），所以没配密钥、模型不可用时也是 200 + `source: "heuristic"`，前端不用为它写失败分支。
+- 不写库、不记记忆、不缓存跨请求结果（要不要复用由前端决定）。
 
 ## 配置页与运行时配置
 

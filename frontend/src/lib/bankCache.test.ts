@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { ReadCache } from "./bankCache";
+import { ReadCache, scopedKey } from "./bankCache";
 
 /** 用可控的时钟测过期：`ttl` 是毫秒。 */
 function cacheAt(ttl = 1000) {
@@ -10,6 +10,18 @@ function cacheAt(ttl = 1000) {
 }
 
 describe("题库只读缓存", () => {
+  it("缓存 key 按后端地址和令牌隔离", () => {
+    expect(scopedKey("http://a", "t1", "papers:all")).not.toBe(
+      scopedKey("http://b", "t1", "papers:all"),
+    );
+    expect(scopedKey("http://a", "t1", "papers:all")).not.toBe(
+      scopedKey("http://a", "t2", "papers:all"),
+    );
+    expect(scopedKey("http://a", "t1", "papers:all")).toBe(
+      scopedKey("http://a", "t1", "papers:all"),
+    );
+  });
+
   it("同一个 key 在 TTL 内只取一次", async () => {
     const { cache, state } = cacheAt();
     const load = vi.fn(async () => "v");

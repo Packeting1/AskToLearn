@@ -32,6 +32,65 @@ export async function fetchStats(
   return (await call(request, `/bank/stats?subject=${subject}&by=${by}`, "GET", undefined, signal)).json();
 }
 
+/** 考点受控词表里的一项：考点名和它的题数。 */
+export interface TopicCount {
+  topic: string;
+  questions: number;
+}
+
+/** 词表的一章；`chapter` 是空串表示这一科没有章节（政治、数学、英语）。 */
+export interface ChapterTopics {
+  chapter: string;
+  topics: TopicCount[];
+}
+
+export async function fetchTopics(
+  subject: Subject,
+  signal?: AbortSignal,
+  request: FetchLike = backendRequest,
+): Promise<ChapterTopics[]> {
+  const body = (await call(
+    request,
+    `/bank/topics?subject=${subject}`,
+    "GET",
+    undefined,
+    signal,
+  )).json() as Promise<{ chapters: ChapterTopics[] }>;
+  return (await body).chapters;
+}
+
+export interface TopicOption {
+  label: string;
+  value: string;
+}
+
+export interface TopicGroup {
+  label: string;
+  options: TopicOption[];
+}
+
+/** 下拉里最多列这么多考点：408 每章几十个，再多就翻不动了。 */
+export const TOPIC_LIMIT = 30;
+
+/** 408 的综合题没有章，分组时也就没有章名可写。 */
+export const UNCHAPTERED_LABEL = "未分章";
+
+/** 408 有章，按章分组；其它科只有一章、章名是空的，直接平铺。 */
+export function topicGroups(chapters: ChapterTopics[]): (TopicOption | TopicGroup)[] {
+  const option = (item: TopicCount): TopicOption => ({
+    label: `${item.topic}（${item.questions} 题）`,
+    value: item.topic,
+  });
+  const some = (chapter: ChapterTopics) => chapter.topics.slice(0, TOPIC_LIMIT).map(option);
+  if (!chapters.some((chapter) => chapter.chapter !== "")) {
+    return chapters.flatMap(some);
+  }
+  return chapters.map((chapter) => ({
+    label: chapter.chapter || UNCHAPTERED_LABEL,
+    options: some(chapter),
+  }));
+}
+
 export interface Sample {
   papers: number;
   questions: number;

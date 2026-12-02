@@ -20,11 +20,9 @@ import {
   loadPage,
   newAttemptId,
   pagesOf,
-  subjectLabel,
   submitAttempt,
 } from "../lib/bank";
-import { fetchStats } from "../lib/bankStats";
-import type { StatGroup } from "../lib/bankStats";
+import { type ChapterTopics, fetchTopics, topicGroups } from "../lib/bankStats";
 import { BankExamPanel } from "./BankExamPanel";
 import { QuestionPage, type SubmitInput } from "./BankQuestion";
 import { BankStatsView } from "./BankStatsView";
@@ -45,8 +43,6 @@ interface BankPanelProps {
   vision?: boolean;
 }
 
-const TOPIC_LIMIT = 30;
-
 /** 侧栏「真题」：练习（随机真题）、试卷（按年份整卷）、模拟考、规律（统计）。 */
 export function BankPanel({
   open,
@@ -63,7 +59,7 @@ export function BankPanel({
   const [kind, setKind] = useState<string>();
   const [topic, setTopic] = useState<string>();
   const [papers, setPapers] = useState<BankPaper[]>();
-  const [topics, setTopics] = useState<StatGroup[]>();
+  const [topics, setTopics] = useState<ChapterTopics[]>();
   const [failed, setFailed] = useState(false);
   const [results, setResults] = useState<Record<string, Attempt>>({});
   /** 练习页签：抽过的题按顺序留着，左右方向键能往回翻。 */
@@ -93,14 +89,12 @@ export function BankPanel({
     const controller = new AbortController();
     void Promise.all([
       fetchPapers(subject, controller.signal),
-      fetchStats(subject, "tag", controller.signal),
+      fetchTopics(subject, controller.signal),
     ]).then(
-      ([list, stats]) => {
+      ([list, chapters]) => {
         if (controller.signal.aborted) return;
         setPapers(list);
-        setTopics(
-          stats.groups.filter((group) => group.key !== subjectLabel(subject)).slice(0, TOPIC_LIMIT),
-        );
+        setTopics(chapters);
         setFailed(false);
       },
       () => {
@@ -245,7 +239,7 @@ export function BankPanel({
           aria-label="考点"
           value={topic}
           onChange={(value) => setTopic(value)}
-          options={(topics ?? []).map((item) => ({ label: `${item.key}（${item.questions} 题）`, value: item.key }))}
+          options={topicGroups(topics ?? [])}
         />
       </div>
       <div className="bank-filter-actions">

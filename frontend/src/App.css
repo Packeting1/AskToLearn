@@ -1274,8 +1274,9 @@ body {
 
 /* 消息 */
 /* 触屏的聊天区不用系统选区：iOS 的「拷贝 / 查询 / 翻译」会和我们的操作条叠在一起，
-   长按空白处还会顺手选中附近的文字。改成自己长按选一段（useSelectionQuote 的 block 模式），
-   系统菜单也就不会出现。文件阅读器不用这条规则（PDF / Word 的字只能原生选）。 */
+   长按空白处还会顺手选中附近的文字。改成自己长按选一个词、拖两端圆点加长
+   （useSelectionQuote 的 handles 模式），系统菜单也就不会出现。
+   文件阅读器不用这条规则（PDF / Word 的字只能原生选）。 */
 @media (pointer: coarse) {
   .chat-scroll,
   .chat-scroll * {
@@ -1285,10 +1286,47 @@ body {
   }
 }
 
-/* 长按选中的那一段：原生选区被关掉了，用它给个视觉反馈。 */
-.quote-selected {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  border-radius: 6px;
+/* 自己选的选区：每一行铺一层浅色底（Range 的矩形，见 SelectionHandles），
+   两端再各放一颗 44pt 命中区的圆点。 */
+.selection-handles {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+}
+
+.selection-band {
+  position: fixed;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  pointer-events: none;
+}
+
+.selection-handle {
+  position: fixed;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -30px 0 0 -22px;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: ew-resize;
+}
+
+.selection-handle::after {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow:
+    0 0 0 1.5px var(--panel),
+    0 2px 6px rgb(0 0 0 / 30%);
+}
+
+.selection-handle[data-quote-handle="end"] {
+  margin-top: -14px;
 }
 
 .message-list {

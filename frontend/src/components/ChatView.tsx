@@ -38,6 +38,7 @@ import { AskStudentCard } from "./AskStudentCard";
 import { Composer } from "./Composer";
 import { MessageList } from "./MessageList";
 import { type OrganizeAction, OrganizeMenu } from "./OrganizeMenu";
+import { SelectionHandles } from "./SelectionHandles";
 import { SelectionToolbar } from "./SelectionToolbar";
 
 const SAVE_DELAY_MS = 500;
@@ -207,8 +208,8 @@ export function ChatView({
   /** 点完按钮到真正滚到底之前，别把这次滚动当成"用户又往上翻了"。 */
   const snappingRef = useRef(false);
   const snapTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  // 聊天区在触屏上不用系统选区（iOS 的菜单会和操作条叠在一起），长按一段自己选。
-  const { pending, dismiss } = useSelectionQuote(scrollRef, { touch: "block" });
+  // 聊天区在触屏上不用系统选区（iOS 的菜单会和操作条叠在一起），长按选词、拖圆点加长。
+  const { pending, dismiss } = useSelectionQuote(scrollRef, { touch: "handles" });
 
   const busy = status === "submitted" || status === "streaming";
   useEffect(() => onBusyChange?.(busy), [busy, onBusyChange]);
@@ -586,6 +587,7 @@ export function ChatView({
             }
           />
         )}
+        <SelectionHandles pending={pending} />
         <div className="chat-column">
           {asking && (
             <AskStudentCard

@@ -1,8 +1,19 @@
-import { type RefObject, useCallback, useEffect, useState } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 
 import { isTouchDevice } from "../lib/platform";
 import { limitQuote } from "../lib/quote";
 import { rangeToQuote, selectedQuote } from "../lib/selection";
+import {
+  type HandlePoints,
+  type SelectionRect,
+  type TouchPoint,
+  handlePoints,
+  pointAt,
+  rangeBetween,
+  selectionRects,
+  snapPoint,
+  wordRangeAt,
+} from "../lib/touchQuote";
 
 export interface PendingSelection {
   /** 选中的文字，可以直接引用或朗读。 */
@@ -17,27 +28,27 @@ export interface PendingSelection {
    * 所以改成停靠在固定位置，位置由样式决定，top / left 不用。
    */
   docked: boolean;
+  /** 触屏自选的选区两端（视口坐标），用来画两个可拖动的圆点；系统选区没有。 */
+  handles?: HandlePoints;
+  /** 触屏自选的每一行（视口坐标），铺一层自己的浅色底。 */
+  rects?: SelectionRect[];
 }
 
 /** 操作条大致宽度的一半，用来把它夹在窗口里。 */
 const HALF_TOOLBAR = 170;
 
-/** 长按多久算「选中这一段」。 */
+/** 长按多久算「选中这个词」。 */
 const LONG_PRESS_MS = 450;
 /** 手指移动超过这个距离就当成滚动 / 拖拽，不再等长按。 */
 const MOVE_TOLERANCE = 10;
-/** 长按能选中的块级元素：段落、列表项、表格单元格、代码块、标题。 */
-const SELECTABLE_BLOCK = "p, li, td, th, blockquote, pre, h1, h2, h3, h4, h5, h6";
-/** 长按选中的那一段加这个类；原生选区被关掉了，靠它给视觉反馈。 */
-const MARK_CLASS = "quote-selected";
 
 /**
  * 触屏上怎么选文字：
  * - `native`：系统原生选区（文件阅读器用；PDF / Word 的字只能这样选）；
- * - `block`：关掉系统选区（见 App.css 的 `user-select: none`），长按一段由我们自己选中，
- *   系统那条「拷贝 / 查询 / 翻译」也就不会出来。聊天区用它。
+ * - `handles`：关掉系统选区（见 App.css 里 `pointer: coarse` 的 `user-select: none`），
+ *   长按选一个词，再拖两端的圆点选半句话。系统那条「拷贝 / 查询 / 翻译」不会出来。
  */
-type TouchSelection = "native" | "block";
+type TouchSelection = "native" | "handles";
 
 function readSelection(container: HTMLElement | null): PendingSelection | undefined {
   const selection = typeof window === "undefined" ? null : window.getSelection();
@@ -62,18 +73,6 @@ function readSelection(container: HTMLElement | null): PendingSelection | undefi
   };
 }
 
-/** 把一段的正文转成引用文字（公式会换回 TeX，列表项带 `- `）。 */
-function blockQuote(block: Element): string | undefined {
-  const range = document.createRange();
-  range.selectNodeContents(block);
-  return limitQuote(rangeToQuote(range)) || undefined;
-}
-
-/** 长按选中的那段：加一层浅色，下一次选择或收起时清掉。 */
-function clearMarks(): void {
-  document.querySelectorAll(`.${MARK_CLASS}`).forEach((element) => element.classList.remove(MARK_CLASS));
-}
-
 /**
  * 在消息区里选中文字后浮出操作条（复制 / 朗读 / 引用 / 子引用）。
  * 只在消息区里选中才算，避免选中侧栏、输入框时也弹出来。
@@ -83,14 +82,23 @@ export function useSelectionQuote(
   { touch = "native" }: { touch?: TouchSelection } = {},
 ) {
   const [pending, setPending] = useState<PendingSelection>();
+  const resetRef = useRef<() => void>(() => {});
 
   useEffect(() => {
-    // 触屏 + block 模式：不碰系统选区，长按一段自己选。
-    if (isTouchDevice() && touch === "block") {
+    // 触屏 + handles 模式：不碰系统选区，长按选词、拖圆点加长。
+    if (isTouchDevice() && touch === "handles") {
       let press: number | undefined;
       let origin: { x: number; y: number } | undefined;
+      let drag: "start" | "end" | undefined;
+      let selection: { start: TouchPoint; end: TouchPoint; messageId?: string } | undefined;
 
-      const cancel = () => {
+      const reset = () => {
+        selection = undefined;
+        drag = undefined;
+      };
+      resetRef.current = reset;
+
+      const cancelPress = () => {
         if (press !== undefined) {
           window.clearTimeout(press);
           press = undefined;
@@ -98,61 +106,114 @@ export function useSelectionQuote(
         origin = undefined;
       };
 
-      const pick = (target: Element) => {
-        const container = containerRef.current;
-        const block = target.closest(SELECTABLE_BLOCK);
-        if (!container || !block || !container.contains(block)) return;
-        const quote = blockQuote(block);
-        if (!quote) return;
-        // 保险：系统选区哪怕起来了也清掉（菜单跟着消失）。
-        window.getSelection()?.removeAllRanges();
-        clearMarks();
-        block.classList.add(MARK_CLASS);
+      const show = () => {
+        if (!selection) return;
+        const range = rangeBetween(selection.start, selection.end);
+        const quote = limitQuote(rangeToQuote(range));
+        if (!quote) {
+          reset();
+          setPending(undefined);
+          return;
+        }
         setPending({
           quote,
-          messageId:
-            block.closest(".answer[data-message-id]")?.getAttribute("data-message-id") ?? undefined,
+          messageId: selection.messageId,
           docked: true,
           top: 0,
           left: 0,
+          handles: handlePoints(range),
+          rects: selectionRects(range),
         });
+      };
+
+      const pick = (target: Element, x: number, y: number): boolean => {
+        const range = wordRangeAt(x, y);
+        if (!range) return false;
+        const block = target.closest("p, li, td, th, blockquote, pre, h1, h2, h3, h4, h5, h6");
+        reset();
+        selection = {
+          start: { node: range.startContainer, offset: range.startOffset },
+          end: { node: range.endContainer, offset: range.endOffset },
+          messageId:
+            block?.closest(".answer[data-message-id]")?.getAttribute("data-message-id") ?? undefined,
+        };
+        show();
+        return true;
       };
 
       const onDown = (event: PointerEvent) => {
         // 鼠标 / 触控板不走长按，保留桌面上的原生选区。
         if (event.pointerType === "mouse") return;
         const target = event.target instanceof Element ? event.target : undefined;
-        if (!target || target.closest(".selection-toolbar")) return;
-        // 按在别处 = 收起上一次的操作条。
+        if (!target || target.closest(".selection-toolbar, [data-quote-handle]")) return;
+        // 按在别处 = 收起上一次的选择。
+        reset();
         setPending(undefined);
-        clearMarks();
-        cancel();
+        cancelPress();
         origin = { x: event.clientX, y: event.clientY };
         press = window.setTimeout(() => {
           press = undefined;
           origin = undefined;
-          pick(target);
+          // 长按住不放继续滑，就当在拖右端（和 iOS 一样）。
+          if (pick(target, event.clientX, event.clientY)) drag = "end";
         }, LONG_PRESS_MS);
       };
 
+      // 手柄在消息区外面（固定定位），要单独接住按下：否则会走成长按。
+      const onHandleDown = (event: PointerEvent) => {
+        const target = event.target instanceof Element ? event.target.closest("[data-quote-handle]") : null;
+        if (!target || !selection) return;
+        drag = target.getAttribute("data-quote-handle") === "start" ? "start" : "end";
+        event.preventDefault();
+        event.stopPropagation();
+      };
+
       const onMove = (event: PointerEvent) => {
+        if (drag && selection) {
+          const point = pointAt(event.clientX, event.clientY);
+          if (!point) return;
+          const snapped = snapPoint(point, drag);
+          if (drag === "start") selection.start = snapped;
+          else selection.end = snapped;
+          show();
+          return;
+        }
         if (!origin) return;
-        if (Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > MOVE_TOLERANCE) cancel();
+        if (Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > MOVE_TOLERANCE) {
+          cancelPress();
+        }
+      };
+
+      const onUp = () => {
+        if (drag) {
+          drag = undefined;
+          return;
+        }
+        cancelPress();
+      };
+
+      const onScroll = () => {
+        cancelPress();
+        if (!selection) return;
+        reset();
+        setPending(undefined);
       };
 
       const node = containerRef.current;
       node?.addEventListener("pointerdown", onDown);
+      document.addEventListener("pointerdown", onHandleDown, true);
       window.addEventListener("pointermove", onMove, true);
-      window.addEventListener("pointerup", cancel, true);
-      window.addEventListener("pointercancel", cancel, true);
-      window.addEventListener("scroll", cancel, true);
+      window.addEventListener("pointerup", onUp, true);
+      window.addEventListener("pointercancel", onUp, true);
+      window.addEventListener("scroll", onScroll, true);
       return () => {
-        cancel();
+        cancelPress();
         node?.removeEventListener("pointerdown", onDown);
+        document.removeEventListener("pointerdown", onHandleDown, true);
         window.removeEventListener("pointermove", onMove, true);
-        window.removeEventListener("pointerup", cancel, true);
-        window.removeEventListener("pointercancel", cancel, true);
-        window.removeEventListener("scroll", cancel, true);
+        window.removeEventListener("pointerup", onUp, true);
+        window.removeEventListener("pointercancel", onUp, true);
+        window.removeEventListener("scroll", onScroll, true);
       };
     }
 
@@ -207,11 +268,11 @@ export function useSelectionQuote(
     };
   }, [containerRef, touch]);
 
-  /** 收起操作条，同时收掉浏览器里的选区和长按的高亮。 */
+  /** 收起操作条，同时收掉浏览器里的选区和自己画的高亮。 */
   const dismiss = useCallback(() => {
     setPending(undefined);
+    resetRef.current();
     window.getSelection()?.removeAllRanges();
-    clearMarks();
   }, []);
 
   return { pending, dismiss };

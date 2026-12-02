@@ -55,6 +55,7 @@ export function ExamBoard({ number, onClose }: ExamBoardProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const strokes = useRef<Stroke[]>([]);
   const drawing = useRef<Stroke | null>(null);
+  const drawingPointer = useRef<number | null>(null);
   const started = useRef(0);
   const [count, setCount] = useState(0);
   const [closing, setClosing] = useState(false);
@@ -91,8 +92,19 @@ export function ExamBoard({ number, onClose }: ExamBoardProps) {
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   }
 
+  function finishStroke() {
+    if (drawing.current) strokes.current.push(drawing.current);
+    drawing.current = null;
+    drawingPointer.current = null;
+    setCount(strokes.current.length);
+  }
+
   function onDown(event: ReactPointerEvent<HTMLCanvasElement>) {
     if (event.button !== 0 && event.pointerType === "mouse") return;
+    // Pencil 很快离屏再落下时，旧的一笔可能还没收到 pointerup；先把半笔收下，
+    // 之后晚到的 pointerup 也不能结束新的一笔（靠 pointerId 认）。
+    finishStroke();
+    drawingPointer.current = event.pointerId;
     event.currentTarget.setPointerCapture(event.pointerId);
     drawing.current = { points: [pointAt(event)] };
     const context = canvas.current?.getContext("2d");
@@ -109,6 +121,7 @@ export function ExamBoard({ number, onClose }: ExamBoardProps) {
   }
 
   function onMove(event: ReactPointerEvent<HTMLCanvasElement>) {
+    if (event.pointerId !== drawingPointer.current) return;
     const stroke = drawing.current;
     if (!stroke) return;
     const context = canvas.current?.getContext("2d");
@@ -126,11 +139,9 @@ export function ExamBoard({ number, onClose }: ExamBoardProps) {
     context.stroke();
   }
 
-  function onUp() {
-    if (!drawing.current) return;
-    strokes.current.push(drawing.current);
-    drawing.current = null;
-    setCount(strokes.current.length);
+  function onUp(event: ReactPointerEvent<HTMLCanvasElement>) {
+    if (event.pointerId !== drawingPointer.current) return;
+    finishStroke();
   }
 
   function undo() {

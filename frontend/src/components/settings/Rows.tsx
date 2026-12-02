@@ -38,8 +38,8 @@ function SettingsRow({ row }: { row: Row }) {
       <div className={classes}>
         <RowIcon row={row} />
         <span className="settings-label">{row.label}</span>
+        {/* 不用 small：22pt 的开关在 iPad 上手指点得到，比例也更接近 iOS 的 51×31。 */}
         <Switch
-          size="small"
           checked={row.checked}
           onChange={row.onCheckedChange}
           aria-label={row.label}

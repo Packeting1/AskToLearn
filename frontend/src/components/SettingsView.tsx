@@ -656,9 +656,14 @@ export function SettingsView({
       title={wide ? "设置" : page ? PAGE_TITLES[page] : "设置"}
       onClose={onClose}
       onBack={wide ? undefined : page ? () => setSelected(null) : undefined}
+      // 窄窗口的列表页自己有大标题，导航栏那行小字就重复了。
+      hideTitle={!wide && !page}
     >
       <div className="settings-columns" data-view={page ? "detail" : "list"}>
         <div className="settings-list">
+          {/* 窄窗口的列表页用 iOS 的大标题：导航栏里那一行小字只是滚动之后的收口，
+              列表顶部还要有一个「设置」压住整页。 */}
+          {!wide && <h1 className="settings-large-title">设置</h1>}
           <button type="button" className="profile-card" onClick={() => onOpenProfile()}>
             <span className="profile-avatar">{profile.initial}</span>
             <span className="profile-card-text">

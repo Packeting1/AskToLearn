@@ -1,14 +1,97 @@
-/* 配色取自 iOS 的系统色：分组背景、次级背景、分隔线、系统蓝。 */
+/* ==========================================================================
+   设计 tokens（iOS 系统语言）
+   新增界面一律从这里取值，不要在组件样式里写死颜色 / 圆角 / 时长。
+   详细的用法和「以后新增界面怎么沿用」见 docs/DESIGN.md。
+   ========================================================================== */
 :root {
+  /* 系统色（浅色） */
+  --system-blue: #007aff;
+  --system-green: #34c759;
+  --system-orange: #ff9500;
+  --system-red: #ff3b30;
+  --system-gray: #8e8e93;
+
+  /* 背景分层：--bg 是页面（分组背景），--panel 是卡片（二级分组背景）。
+     只有控件层（顶栏 / 输入条 / 浮层）才用材质，内容层保持实色。 */
   --bg: #f2f2f7;
   --panel: #ffffff;
-  --border: rgb(60 60 67 / 16%);
-  --muted: rgb(60 60 67 / 62%);
-  --quote: rgb(120 120 128 / 12%);
+  --panel-sunken: #f9f9fb;
+
+  /* 文字层级 */
+  --label: #000000;
+  --muted: rgb(60 60 67 / 62%); /* secondaryLabel，用于说明、次要值 */
+  --label-tertiary: rgb(60 60 67 / 38%); /* 占位、chevron */
+  --label-on-accent: #ffffff;
+
+  /* 分隔线与填充 */
+  --border: rgb(60 60 67 / 16%); /* 列表里的细线（和 visualDoc 的沙箱变量对齐，别改） */
+  --separator-strong: rgb(60 60 67 / 29%); /* 结构性边框：抽屉边、表格 */
+  --separator-hairline: rgb(60 60 67 / 12%); /* 卡片描边，比 --border 更淡 */
+  --fill: rgb(120 120 128 / 16%); /* systemFill，次要按钮 / 徽标底 */
+  --quote: rgb(120 120 128 / 12%); /* tertiaryFill，引用块、代码块底 */
+
+  /* 强调色（用户气泡、主要按钮）。visualDoc 里另存了一份同样的值，改这里要一起改。 */
   --user-bubble: #007aff;
-  --glass: rgb(255 255 255 / 68%);
+  --accent: var(--user-bubble);
+
+  /* 材质（毛玻璃）只在控件层使用 */
+  --glass: rgb(255 255 255 / 72%);
   --glass-edge: rgb(255 255 255 / 70%);
   --glass-shadow: 0 8px 32px rgb(0 0 0 / 12%);
+  --glass-shadow-raised: 0 16px 40px rgb(0 0 0 / 16%);
+  --material-blur: 24px;
+
+  /* 圆角：10 / 12 / 16 / 22 / 28 */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+  --radius-2xl: 28px;
+  --radius-pill: 999px;
+  /* 气泡单独一档：比卡片圆、比胶囊方，是 iOS 消息的形状。 */
+  --radius-bubble: 20px;
+
+  /* 间距：4 的倍数 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  /* 分组列表的左右内边距：分隔线从这里开始（不顶到卡片边）。 */
+  --list-inset: 16px;
+  --row-min: 44px;
+
+  /* 阴影：分组卡片几乎不投影，浮层才投 */
+  --shadow-cell: 0 1px 2px rgb(0 0 0 / 4%);
+  --shadow-panel: 0 12px 32px rgb(0 0 0 / 14%), 0 2px 8px rgb(0 0 0 / 6%);
+  --shadow-sheet: 0 24px 64px rgb(0 0 0 / 24%);
+
+  /* 动效：曲线和时长也走变量，别在组件里另写一条 */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-press: 120ms;
+  --dur-fast: 180ms;
+  --dur-base: 240ms;
+  --dur-panel: 320ms;
+
+  /* 字号：按 iOS 的文字层级命名，正文以外的组件都从这里取 */
+  --text-large-title: 34px;
+  --text-title1: 28px;
+  --text-title2: 22px;
+  --text-title3: 20px;
+  --text-headline: 17px;
+  --text-body: 17px;
+  --text-callout: 16px;
+  --text-subheadline: 15px;
+  --text-footnote: 13px;
+  --text-caption: 12px;
+  --text-caption2: 11px;
+
   --type-scale: 1;
   --chat-font-size: calc(14px * var(--type-scale));
   --topbar-h: calc(var(--safe-top) + 52px);
@@ -26,15 +109,38 @@
 }
 
 :root[data-theme="dark"] {
+  --system-blue: #0a84ff;
+  --system-green: #30d158;
+  --system-orange: #ff9f0a;
+  --system-red: #ff453a;
+  --system-gray: #98989d;
+
   --bg: #000000;
   --panel: #1c1c1e;
-  --border: rgb(84 84 88 / 55%);
+  --panel-sunken: #141416;
+
+  --label: #ffffff;
   --muted: rgb(235 235 245 / 60%);
+  --label-tertiary: rgb(235 235 245 / 34%);
+
+  --border: rgb(84 84 88 / 55%);
+  --separator-strong: rgb(235 235 245 / 26%);
+  --separator-hairline: rgb(235 235 245 / 12%);
+  --fill: rgb(118 118 128 / 32%);
   --quote: rgb(118 118 128 / 24%);
+
   --user-bubble: #0a84ff;
-  --glass: rgb(44 44 46 / 62%);
-  --glass-edge: rgb(255 255 255 / 14%);
-  --glass-shadow: 0 8px 32px rgb(0 0 0 / 50%);
+  --accent: var(--user-bubble);
+
+  --glass: rgb(38 38 40 / 72%);
+  --glass-edge: rgb(255 255 255 / 12%);
+  --glass-shadow: 0 8px 32px rgb(0 0 0 / 48%);
+  --glass-shadow-raised: 0 16px 44px rgb(0 0 0 / 60%);
+
+  --shadow-cell: 0 1px 2px rgb(0 0 0 / 40%);
+  --shadow-panel: 0 12px 32px rgb(0 0 0 / 52%), 0 2px 8px rgb(0 0 0 / 36%);
+  --shadow-sheet: 0 24px 64px rgb(0 0 0 / 62%);
+
   color-scheme: dark;
 }
 
@@ -44,15 +150,32 @@
   }
 }
 
-/* 减少透明度（辅助功能）时，玻璃退回实色。 */
+/* 减少透明度（辅助功能）时，玻璃退回实色，模糊一起去掉。 */
 @media (prefers-reduced-transparency: reduce) {
   :root {
     --glass: var(--panel);
+    --glass-edge: var(--border);
+    --material-blur: 0px;
   }
 }
 
 * {
   box-sizing: border-box;
+}
+
+/* 整屏面板（设置 / 个人资料 / 首次问卷）共用的两条入场动画：
+   遮罩只淡入，面板从中心 0.98 长出来 —— 模态不锚定在某个按钮上，所以不用 transform-origin。 */
+@keyframes sheet-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes sheet-rise-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
 }
 
 html,
@@ -157,6 +280,34 @@ body {
   height: var(--vv-height, 100%);
 }
 
+/* 抽屉的位移曲线换成 iOS 面板那条：起步极陡，尾巴慢慢收住，300ms 上下仍然像"弹"进来。
+   antd 的 motion class 是内部实现（drawer/style/motion.js），升级 antd 后要回来确认名字没变；
+   这里用 !important 是因为 antd 的样式在运行时注入，顺序不可靠。 */
+:root .ant-drawer-panel-motion-left-enter-active,
+:root .ant-drawer-panel-motion-left-leave-active,
+:root .ant-drawer-panel-motion-right-enter-active,
+:root .ant-drawer-panel-motion-right-leave-active {
+  transition: transform var(--dur-panel) var(--ease-drawer) !important;
+}
+
+:root .ant-drawer-mask-motion-enter-active,
+:root .ant-drawer-mask-motion-leave-active {
+  transition: opacity var(--dur-panel) var(--ease-out) !important;
+}
+
+/* 抽屉标题栏：iOS 面板的工具栏，17pt 半粗、右上角是文字按钮。
+   antd 的抽屉样式是运行时注入的，顺序不可靠，这里用 !important 盖住它的 1px 分隔线。 */
+.ant-drawer .ant-drawer-header {
+  border-bottom: 0.5px solid var(--border) !important;
+}
+
+.ant-drawer .ant-drawer-header .ant-drawer-title {
+  font-size: var(--text-headline);
+  font-weight: 600;
+  letter-spacing: -0.2px;
+}
+
+
 /* 会话侧栏 */
 .sidebar {
   width: 280px;
@@ -168,34 +319,83 @@ body {
 .sidebar-inner {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
   height: 100%;
-  padding: calc(16px + var(--safe-top)) 12px calc(12px + var(--safe-bottom))
-    calc(12px + var(--safe-left));
+  padding: calc(var(--space-4) + var(--safe-top)) var(--space-3) calc(var(--space-3) + var(--safe-bottom))
+    calc(var(--space-3) + var(--safe-left));
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 8px;
-  font-size: 16px;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+  font-size: var(--text-title3);
   font-weight: 600;
+  letter-spacing: -0.2px;
 }
 
 .brand-icon {
   font-size: 20px;
-  color: var(--ant-color-primary);
+  color: var(--accent);
+}
+
+/* 侧栏分组标题（iOS 侧栏里的「最近」）：小一号、灰色、和下面的行左缘对齐。 */
+.sidebar-section-title {
+  margin: var(--space-2) 0 0;
+  padding: 0 var(--space-2);
+  font-size: var(--text-footnote);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* 新对话：iOS 侧栏里那种"淡色填充"的主要动作按钮 —— 蓝字 + 一层很淡的蓝底，
+   不是描边按钮（描边在 iPad 的侧栏里看起来像网页的表单控件）。 */
+.sidebar-new.ant-btn {
+  height: 40px;
+  color: var(--accent);
+  font-size: var(--text-subheadline);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 0;
+  border-radius: var(--radius-md);
+  transition: transform var(--dur-press) var(--ease-out);
+}
+
+.sidebar-new.ant-btn:active {
+  transform: scale(0.98);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+@media (pointer: coarse) {
+  .sidebar-new.ant-btn {
+    height: var(--row-min);
+  }
 }
 
 .conversation-list {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* 列表自己吸收滚动，不把页面拖着一起弹。 */
+  overscroll-behavior: contain;
 }
 
 .conversation-list .ant-empty {
-  margin-top: 32px;
+  margin-top: var(--space-8);
+}
+
+/* antd 的空状态插图是一个灰盒子，和 iOS 差得远。侧栏和抽屉里的空状态只留一行灰字，
+   像「文件」/「备忘录」里没内容时那样。 */
+.conversation-list .ant-empty-image,
+.ant-drawer .ant-empty-image {
+  display: none;
+}
+
+.conversation-list .ant-empty-description,
+.ant-drawer .ant-empty-description {
+  font-size: var(--text-footnote);
+  color: var(--muted);
 }
 
 .load-more {
@@ -203,19 +403,49 @@ body {
   align-items: center;
   justify-content: center;
   min-height: 32px;
-  padding: 4px 0 8px;
-  font-size: 12px;
+  padding: var(--space-1) 0 var(--space-2);
+  font-size: var(--text-caption);
   color: var(--muted);
 }
 
 .load-more .ant-btn {
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--muted);
 }
 
 .sidebar-footer {
-  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--space-2);
   border-top: 0.5px solid var(--border);
+}
+
+/* 底部入口排成 iOS 分组列表的行：图标在左、文字紧跟着，行高 44，按下有一层淡底。
+   原来是一串居中文字的链接，看起来像网页。 */
+.sidebar-footer .ant-btn {
+  height: var(--row-min);
+  justify-content: flex-start;
+  gap: var(--space-3);
+  padding: 0 var(--space-3);
+  font-size: var(--text-body);
+  color: var(--label);
+  border-radius: var(--radius-sm);
+  transition: background-color var(--dur-press) var(--ease-out);
+}
+
+.sidebar-footer .ant-btn .anticon {
+  font-size: 18px;
+  color: var(--accent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sidebar-footer .ant-btn:hover {
+    background: var(--quote) !important;
+  }
+}
+
+.sidebar-footer .ant-btn:active {
+  background: var(--fill) !important;
 }
 
 .learning-badge {
@@ -225,12 +455,12 @@ body {
 /* 会话列表：圆角行，选中的一行淡蓝底、蓝字，像 iPadOS 的侧栏。 */
 .conversation-list .ant-conversations-item {
   min-height: 40px;
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
+  transition: background-color var(--dur-press) var(--ease-out);
 }
 
 .conversation-list .ant-conversations-item-active {
   color: var(--ant-color-primary);
-  background: rgb(0 122 255 / 14%);
   background: color-mix(in srgb, var(--ant-color-primary) 14%, transparent);
 }
 
@@ -242,7 +472,8 @@ body {
   flex-direction: column;
   min-width: 0;
   background: var(--bg);
-  transition: padding-right 160ms ease;
+  /* 不在这里过渡 padding：画板停靠时改的是布局属性，逐帧过渡会让整段对话每帧重排，
+     长对话直接掉帧。画板自己滑进来，主区域瞬间让位。 */
 }
 
 /* 窗口够宽时给浮在右边的画板让位（画板宽 380 + 右边距 12），免得盖住输入框。 */
@@ -259,17 +490,18 @@ body {
   z-index: 10;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   height: var(--topbar-h);
-  padding: var(--safe-top) calc(12px + var(--safe-right)) 0 calc(12px + var(--safe-left));
+  padding: var(--safe-top) calc(var(--space-3) + var(--safe-right)) 0
+    calc(var(--space-3) + var(--safe-left));
   background: var(--glass);
   border-bottom: 0.5px solid var(--border);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(var(--material-blur)) saturate(180%);
+  backdrop-filter: blur(var(--material-blur)) saturate(180%);
 }
 
 .topbar .ant-btn {
-  color: var(--ant-color-primary);
+  color: var(--accent);
 }
 
 /* 「整理」按钮由 ChatView 放进来，对顶栏的排版来说它就是直接的子元素。 */
@@ -277,11 +509,14 @@ body {
   display: contents;
 }
 
+/* 标题在左、操作在右（iOS 导航栏的排法）：标题吃掉剩余空间，动作按钮靠到右边。 */
 .topbar-title {
   max-width: 46%;
+  margin-right: auto;
   overflow: hidden;
-  font-size: 17px;
+  font-size: var(--text-headline);
   font-weight: 600;
+  letter-spacing: -0.2px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -294,7 +529,7 @@ body {
 }
 
 .topbar-status {
-  margin-left: auto;
+  margin-left: var(--space-2);
 }
 
 .topbar-status .ant-badge-status-text {
@@ -315,19 +550,20 @@ body {
   overflow: hidden;
   background: var(--panel);
   border: 0.5px solid var(--border);
-  border-radius: 22px;
-  box-shadow: 0 12px 40px rgb(0 0 0 / 18%);
-  animation: board-slide-in 160ms ease-out;
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-panel);
+  animation: board-slide-in var(--dur-base) var(--ease-out);
 }
 
+/* 面板从右侧探进来一点，配合不透明的卡片读起来像"被拉出来"，而不是整块淡入。 */
 @keyframes board-slide-in {
   from {
     opacity: 0;
-    transform: translateX(16px);
+    transform: translateX(20px) scale(0.98);
   }
   to {
     opacity: 1;
-    transform: translateX(0);
+    transform: translateX(0) scale(1);
   }
 }
 
@@ -477,7 +713,7 @@ body {
   border: 0;
   border-radius: 0;
   box-shadow: none;
-  animation: board-fade-in 120ms ease-out;
+  animation: board-fade-in var(--dur-fast) var(--ease-out);
 }
 
 /* 只淡入，不做宽度 / 位置过渡：过渡期间 ResizeObserver 会逐帧触发，画布跟着逐帧重分配。 */
@@ -618,16 +854,16 @@ body {
   overflow: hidden;
   background: var(--panel);
   border: 0.5px solid var(--border);
-  border-radius: 22px;
-  box-shadow: 0 16px 48px rgb(0 0 0 / 22%);
-  animation: board-slide-in 160ms ease-out;
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-panel);
+  animation: board-slide-in var(--dur-base) var(--ease-out);
 }
 
 .reader-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 10px 8px 12px;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   border-bottom: 0.5px solid var(--border);
 }
 
@@ -848,7 +1084,7 @@ body {
 .message-list {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-4);
 }
 
 .bubble-user {
@@ -857,11 +1093,11 @@ body {
 
 /* 提问：像"信息"里发出去的那一条，蓝底白字、大圆角。 */
 .bubble-user .ant-bubble-content {
-  padding: 9px 14px;
-  color: #fff;
+  padding: 9px var(--space-4);
+  color: var(--label-on-accent);
   white-space: normal;
   background: var(--user-bubble);
-  border-radius: 20px;
+  border-radius: var(--radius-bubble);
 }
 
 .bubble-user .question-quote {
@@ -882,11 +1118,13 @@ body {
   min-width: 0;
 }
 
+/* 回答是一张卡片：白底压在分组背景上，几乎不投影，只留一条极淡的描边（深色下靠描边分界）。 */
 .bubble-answer .ant-bubble-content {
-  padding: 14px 18px;
+  padding: var(--space-4) var(--space-5);
   background: var(--panel);
-  border: 0.5px solid var(--border);
-  border-radius: 20px;
+  border: 0.5px solid var(--separator-hairline);
+  border-radius: var(--radius-bubble);
+  box-shadow: var(--shadow-cell);
 }
 
 .question-text {
@@ -897,29 +1135,30 @@ body {
 .question-images {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 8px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
 }
 
 .question-images img {
   display: block;
   max-width: 240px;
   max-height: 240px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }
 
+/* 引用块：iOS 的引用是左边一条色带 + 浅底，不套第二层卡片。 */
 .question-quote {
   max-height: 160px;
-  margin: 0 0 8px;
-  padding: 6px 10px;
+  margin: 0 0 var(--space-2);
+  padding: 6px var(--space-2);
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--text-footnote);
   color: var(--muted);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   background: var(--quote);
-  border-left: 3px solid var(--ant-color-primary);
-  border-radius: 8px;
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-xs);
 }
 
 .answer-sources {
@@ -952,11 +1191,11 @@ body {
 .quiz-card {
   /* 气泡宽度由内容撑开，只有一张题卡时会缩成一条，给卡片一个下限。 */
   min-width: min(440px, calc(100vw - 120px));
-  margin: 10px 0;
-  padding: 12px 14px;
+  margin: var(--space-2) 0;
+  padding: var(--space-3) var(--space-4);
   background: var(--quote);
-  border: 1px solid var(--ant-color-border-secondary);
-  border-radius: 14px;
+  border: 1px solid var(--separator-hairline);
+  border-radius: var(--radius-lg);
 }
 
 .quiz-status {
@@ -967,35 +1206,47 @@ body {
 .quiz-options {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 10px;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
 }
 
+/* 选项：卡片里的一条"可点的行"，按下就缩一点点并换底色，不等抬手。 */
 .quiz-option {
   display: flex;
   gap: 10px;
   align-items: center;
   width: 100%;
-  min-height: 44px;
-  padding: 8px 12px;
+  min-height: var(--row-min);
+  padding: var(--space-2) var(--space-3);
   color: inherit;
   text-align: left;
   cursor: pointer;
   background: var(--panel);
-  border: 1px solid var(--ant-color-border-secondary);
-  border-radius: 12px;
+  border: 1px solid var(--separator-hairline);
+  border-radius: var(--radius-md);
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    background-color var(--dur-press) var(--ease-out),
+    border-color var(--dur-press) var(--ease-out);
 }
 
 .quiz-option:disabled {
   cursor: default;
 }
 
-.quiz-option:not(:disabled):hover {
-  border-color: var(--ant-color-primary);
+@media (hover: hover) and (pointer: fine) {
+  .quiz-option:not(:disabled):hover {
+    border-color: var(--accent);
+  }
+}
+
+.quiz-option:not(:disabled):active {
+  background: var(--quote);
+  transform: scale(0.985);
 }
 
 .quiz-option:focus-visible {
-  outline: 2px solid var(--ant-color-primary);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -1029,9 +1280,9 @@ body {
 }
 
 .quiz-explanation {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px dashed var(--ant-color-border-secondary);
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px dashed var(--separator-hairline);
 }
 
 .quiz-explanation .ant-tag {
@@ -1042,26 +1293,27 @@ body {
 .ask-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
   max-height: calc(var(--vv-height, 100dvh) * 0.4);
-  margin-bottom: 8px;
-  padding: 12px 14px;
+  margin-bottom: var(--space-2);
+  padding: var(--space-3) var(--space-4);
   overflow-y: auto;
   background: var(--panel);
-  border: 1px solid var(--ant-color-border-secondary);
-  border-radius: 16px;
-  box-shadow: 0 4px 16px rgb(0 0 0 / 8%);
+  border: 0.5px solid var(--separator-hairline);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-panel);
+  overscroll-behavior: contain;
 }
 
 .ask-options {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .ask-text {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .ask-later {
@@ -1071,8 +1323,8 @@ body {
 
 .ask-note,
 .visual-pending {
-  margin: 8px 0 0;
-  font-size: 12px;
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-caption);
   color: var(--muted);
 }
 
@@ -1114,7 +1366,9 @@ body {
     gap: 2px;
   }
 
-  .topbar .ant-btn > span:not(.anticon) {
+  /* antd 6 的结构是 <span class="ant-btn-icon">图标</span><span>文字</span>；
+     只藏没有 class 的那层文字，别把图标一起藏了（以前这条规则写成了 :not(.anticon)）。 */
+  .topbar .ant-btn > span:not([class]) {
     display: none;
   }
 
@@ -1137,8 +1391,8 @@ body {
   }
 
   .bubble-answer .ant-bubble-content {
-    padding: 10px 12px;
-    border-radius: 16px;
+    padding: var(--space-3);
+    border-radius: var(--radius-lg);
   }
 
   .question-images img {
@@ -1164,7 +1418,7 @@ body {
 
   .file-reader,
   .board-panel {
-    border-radius: 18px;
+    border-radius: var(--radius-lg);
   }
 }
 
@@ -1195,37 +1449,120 @@ body {
   font-size: var(--chat-font-size);
 }
 
-/* 欢迎页 */
+/* 欢迎页：一个图标、一句标题、一句说明，起手按钮排在下面。
+   这是"少见的第一次"那一档，允许比别处松一点。 */
 .welcome {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--space-6);
   align-items: center;
   padding-top: 8vh;
 }
 
 .welcome-icon {
   font-size: 40px;
-  color: var(--ant-color-primary);
+  color: var(--accent);
 }
 
+/* 空状态的排版：图标在上、标题和说明居中在下面（x 的 Welcome 默认是图标和文字并排，
+   在 iPad 上看着像一条摘要）。 */
 .welcome .ant-welcome {
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-2);
   text-align: center;
+}
+
+/* x 给图标外层写死了一个"标题 + 说明"的行高，竖排时用不上。 */
+.welcome .ant-welcome-icon {
+  height: auto;
+}
+
+.welcome .ant-welcome-title {
+  font-size: var(--text-title2);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.3px;
 }
 
 .starters {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
   justify-content: center;
+}
+
+/* 起手按钮是胶囊：和 iOS 的"建议"按钮一样，按下缩一点点。 */
+.starters .ant-btn {
+  min-height: 36px;
+  padding-inline: var(--space-4);
+  transition: transform var(--dur-press) var(--ease-out);
+}
+
+.starters .ant-btn:active {
+  transform: scale(0.97);
+}
+
+@media (pointer: coarse) {
+  .starters .ant-btn {
+    min-height: var(--row-min);
+  }
 }
 
 /* 我的学习 */
 .learning-drawer .ant-drawer-header {
   padding-top: calc(12px + var(--safe-top));
   padding-right: calc(16px + var(--safe-right));
+}
+
+/* 面板里的页签做成 iOS 的分段控件：一颗胶囊，选中的那颗带浅底，不要下划线。
+   （DOM 仍是 antd 的 Tabs：键盘左右键、aria 都是它给的。）
+   选择器写得比 antd 的 `.ant-tabs .ant-tabs-tab` 深一层：antd 的样式是运行时注入的，
+   谁的样式表在后面不确定，靠层数而不是顺序赢。 */
+.learning-drawer .ant-tabs > .ant-tabs-nav::before {
+  border-bottom: 0;
+}
+
+.learning-drawer .ant-tabs > .ant-tabs-nav {
+  margin-bottom: var(--space-3);
+}
+
+.learning-drawer .ant-tabs > .ant-tabs-nav .ant-tabs-tab {
+  min-height: 34px;
+  padding: 4px var(--space-3);
+  font-size: var(--text-subheadline);
+  border-radius: var(--radius-pill);
+  transition: background-color var(--dur-press) var(--ease-out);
+}
+
+.learning-drawer .ant-tabs > .ant-tabs-nav .ant-tabs-tab + .ant-tabs-tab {
+  margin-left: var(--space-1);
+}
+
+.learning-drawer .ant-tabs > .ant-tabs-nav .ant-tabs-tab-active {
+  background: var(--fill);
+}
+
+.learning-drawer .ant-tabs > .ant-tabs-nav .ant-tabs-ink-bar {
+  display: none;
+}
+
+.learning-drawer .ant-tabs > .ant-tabs-nav .ant-tabs-tab .ant-tabs-tab-btn {
+  color: var(--muted);
+}
+
+.learning-drawer .ant-tabs > .ant-tabs-nav .ant-tabs-tab-active .ant-tabs-tab-btn {
+  color: var(--label);
+  font-weight: 600;
+}
+
+@media (pointer: coarse) {
+  .learning-drawer .ant-tabs > .ant-tabs-nav .ant-tabs-tab {
+    min-height: var(--row-min);
+    padding-inline: var(--space-4);
+  }
 }
 
 .learning-drawer .ant-drawer-body {
@@ -1243,15 +1580,16 @@ body {
 }
 
 .learning-heading {
-  margin: 0 0 8px;
-  font-size: 16px;
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-headline);
+  font-weight: 600;
 }
 
 .learning-subhead {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 16px 0 4px;
+  margin: var(--space-4) 0 var(--space-1);
 }
 
 .learning-subhead h4 {
@@ -1259,68 +1597,77 @@ body {
 }
 
 h4.learning-subhead {
-  font-size: 13px;
+  font-size: var(--text-footnote);
+  font-weight: 600;
   color: var(--muted);
 }
 
 .learning-hint,
 .exam-countdown {
-  margin: 4px 0;
+  margin: var(--space-1) 0;
   color: var(--muted);
 }
 
 /* 学情页签末尾那一行：画像和笔记搬去个人资料了，这里只留入口。 */
 .learning-profile-link {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
   align-items: center;
   width: 100%;
-  min-height: 44px;
-  margin-top: 20px;
-  padding: 0 12px;
+  min-height: var(--row-min);
+  margin-top: var(--space-5);
+  padding: 0 var(--space-3);
   color: inherit;
   font: inherit;
   text-align: start;
   cursor: pointer;
   background: var(--ant-color-fill-quaternary);
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
+  transition: background-color var(--dur-press) var(--ease-out);
+}
+
+.learning-profile-link:active {
+  background: var(--fill);
 }
 
 .learning-profile-link-hint {
   flex: 1;
-  font-size: 13px;
+  font-size: var(--text-footnote);
   color: var(--muted);
   text-align: end;
 }
 
 .exam-countdown {
   font-weight: 600;
-  color: var(--ant-color-primary);
+  color: var(--accent);
 }
 
 .learning-stats {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  margin: 8px 0 4px;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 var(--space-1);
   text-align: center;
 }
 
+/* 数字卡片：和 iOS 的"摘要"块一样，大数字 + 灰色小标题，不描边。 */
 .learning-stats > div {
   display: flex;
   flex-direction: column;
-  padding: 10px 4px;
+  padding: var(--space-3) var(--space-1);
   background: var(--ant-color-fill-quaternary);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
 }
 
 .learning-stats strong {
-  font-size: 20px;
+  font-size: var(--text-title2);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
 }
 
 .learning-stats span {
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--muted);
 }
 
@@ -1333,16 +1680,16 @@ h4.learning-subhead {
 .learner-row,
 .concept-row {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
   align-items: center;
   justify-content: space-between;
-  padding: 2px 0;
+  padding: var(--space-1) 0;
   border-bottom: 0.5px solid var(--border);
 }
 
 /* 笔记本 */
 .notebook-drawer .ant-input-search {
-  margin-bottom: 8px;
+  margin-bottom: var(--space-2);
 }
 
 .bookmark-list {
@@ -1352,43 +1699,43 @@ h4.learning-subhead {
 }
 
 .bookmark-count {
-  margin: 0 0 8px;
-  font-size: 12px;
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-caption);
   color: var(--muted);
 }
 
 .bookmark-more {
-  margin-top: 12px;
+  margin-top: var(--space-3);
 }
 
 .bookmark {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 12px 0;
+  gap: var(--space-1);
+  padding: var(--space-3) 0;
   border-bottom: 0.5px solid var(--border);
 }
 
 .bookmark-text {
   padding-inline-start: 10px;
-  border-inline-start: 3px solid var(--ant-color-primary);
+  border-inline-start: 3px solid var(--accent);
   overflow-wrap: anywhere;
 }
 
 .bookmark-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  gap: var(--space-1) var(--space-3);
   align-items: center;
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--muted);
 }
 
 .bookmark-source.ant-btn {
   height: auto;
-  min-height: 44px;
+  min-height: var(--row-min);
   padding: 0;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .bookmark-source.missing {
@@ -1408,18 +1755,19 @@ h4.learning-subhead {
 }
 
 .answer {
-  border-radius: 12px;
-  transition: background-color 0.4s;
+  border-radius: var(--radius-md);
 }
 
+/* 从笔记本跳回来源时闪一下：只过渡底色，320ms 够看清又不等。 */
 .answer-flash {
   background-color: var(--ant-color-primary-bg);
+  transition: background-color var(--dur-panel) var(--ease-out);
 }
 
 .learner-label {
   flex: none;
   width: 8em;
-  font-size: 13px;
+  font-size: var(--text-footnote);
   color: var(--muted);
 }
 
@@ -1531,10 +1879,16 @@ h4.learning-subhead {
   overflow: hidden;
   background: var(--glass);
   border: 0.5px solid var(--glass-edge);
-  border-radius: 24px;
+  border-radius: var(--radius-xl);
   box-shadow: var(--glass-shadow);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(var(--material-blur)) saturate(180%);
+  backdrop-filter: blur(var(--material-blur)) saturate(180%);
+  transition: box-shadow var(--dur-base) var(--ease-out);
+}
+
+/* 聚焦时抬一档：输入条是唯一的持续交互面，这一点点高度差就是"我正在跟你说话"。 */
+.chat-input .ant-sender:focus-within {
+  box-shadow: var(--glass-shadow-raised);
 }
 
 .chat-input .ant-sender-content {
@@ -1544,7 +1898,8 @@ h4.learning-subhead {
     "prefix suffix";
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  padding: 4px 8px 6px 12px;
+  /* 右边和底部留出一点边距：发送按钮是圆的，贴着 22 的圆角看起来会压到角上。 */
+  padding: var(--space-1) var(--space-3) var(--space-2);
 }
 
 .chat-input .ant-sender-input {
@@ -1577,10 +1932,10 @@ h4.learning-subhead {
   padding: 4px;
   background: var(--glass);
   border: 0.5px solid var(--glass-edge);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   box-shadow: var(--glass-shadow);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(var(--material-blur)) saturate(180%);
+  backdrop-filter: blur(var(--material-blur)) saturate(180%);
   transform: translateX(-50%);
 }
 
@@ -1610,21 +1965,25 @@ h4.learning-subhead {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin: 4px 0 8px;
+  margin: var(--space-1) 0 var(--space-2);
 }
 
 .btw-chip {
   display: inline-flex;
   max-width: 100%;
+  min-height: 32px;
   align-items: center;
   gap: 4px;
   padding: 2px 10px;
-  font-size: 12px;
-  color: var(--ant-color-primary);
+  font-size: var(--text-caption);
+  color: var(--accent);
   cursor: pointer;
   background: var(--quote);
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  border: 1px solid var(--separator-hairline);
+  border-radius: var(--radius-pill);
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    border-color var(--dur-press) var(--ease-out);
 }
 
 .btw-chip span {
@@ -1633,14 +1992,20 @@ h4.learning-subhead {
   white-space: nowrap;
 }
 
-.btw-chip:hover {
-  border-color: var(--ant-color-primary);
+@media (hover: hover) and (pointer: fine) {
+  .btw-chip:hover {
+    border-color: var(--accent);
+  }
+}
+
+.btw-chip:active {
+  transform: scale(0.96);
 }
 
 /* 子会话还没提问时的提示，取代主会话的欢迎和建议问题。 */
 .btw-hint {
-  margin: 24px 4px;
-  font-size: 13px;
+  margin: var(--space-6) var(--space-1);
+  font-size: var(--text-footnote);
   color: var(--muted);
 }
 
@@ -1651,7 +2016,7 @@ h4.learning-subhead {
 
 /* 放大后的子会话铺满窗口，正文仍按主会话的宽度居中。 */
 .btw-drawer-expanded .ant-drawer-header {
-  border-bottom: 1px solid var(--border);
+  border-bottom: 0.5px solid var(--border);
 }
 
 /* 朗读按钮做成描边圆角按钮，图标在小字号下也能看清。 */
@@ -1661,17 +2026,23 @@ h4.learning-subhead {
   padding: 0;
   color: var(--muted);
   background: var(--quote);
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  border: 1px solid var(--separator-hairline);
+  border-radius: var(--radius-pill);
 }
 
 .answer-actions .ant-btn .anticon {
   font-size: 15px;
 }
 
-.answer-actions .ant-btn:hover {
-  color: var(--ant-color-primary);
-  border-color: var(--ant-color-primary);
+@media (hover: hover) and (pointer: fine) {
+  .answer-actions .ant-btn:hover {
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+}
+
+.answer-actions .ant-btn:active {
+  background: var(--fill);
 }
 
 /* markstream 默认 content-visibility: auto 加 800x600 的占位尺寸，
@@ -1758,15 +2129,53 @@ h4.learning-subhead {
   }
 }
 
-/* 系统里开了"减弱动态效果"：浮层不再滑入，面板不再过渡。 */
+/* 系统里开了"减弱动态效果"：位移一律去掉，只留颜色和透明度这类有助理解的过渡。
+   任何新加的入场动画 / 按下缩放都要落到这一条里，否则它就成了"只在无障碍设置下才有的 bug"。 */
 @media (prefers-reduced-motion: reduce) {
   .board-panel,
-  .file-reader {
-    animation: none;
+  .board-note,
+  .file-reader,
+  .sheet,
+  .sheet-backdrop,
+  .settings-detail,
+  .survey-panel,
+  .survey-backdrop {
+    animation: none !important;
   }
 
-  .main {
-    transition: none;
+  .chat-input .ant-sender,
+  .quiz-option,
+  .btw-chip,
+  .starters .ant-btn,
+  .profile-card,
+  .bank-option,
+  .bank-number,
+  .exam-number,
+  .bank-search-list button,
+  .survey-chip,
+  .survey-option,
+  .exam-history-row,
+  .learning-profile-link,
+  .answer-flash,
+  :root .ant-drawer-panel-motion-left-enter-active,
+  :root .ant-drawer-panel-motion-left-leave-active,
+  :root .ant-drawer-panel-motion-right-enter-active,
+  :root .ant-drawer-panel-motion-right-leave-active {
+    transition: none !important;
+  }
+
+  /* 按下不再缩放（缩放对前庭敏感的用户是实打实的位移），改成只换底色。 */
+  .quiz-option:not(:disabled):active,
+  .btw-chip:active,
+  .starters .ant-btn:active,
+  .profile-card:active,
+  .bank-option:not(:disabled):active,
+  .bank-number:active,
+  .exam-number:active,
+  .bank-search-list button:active,
+  .survey-chip:active,
+  .survey-option:active {
+    transform: none;
   }
 }
 
@@ -1774,11 +2183,28 @@ h4.learning-subhead {
 @media (prefers-contrast: more) {
   :root {
     --border: rgb(60 60 67 / 45%);
+    --separator-strong: rgb(60 60 67 / 60%);
+    --separator-hairline: rgb(60 60 67 / 30%);
     --muted: rgb(60 60 67 / 85%);
+    --label-tertiary: rgb(60 60 67 / 60%);
   }
 
   :root[data-theme="dark"] {
     --border: rgb(235 235 245 / 45%);
+    --separator-strong: rgb(235 235 245 / 60%);
+    --separator-hairline: rgb(235 235 245 / 30%);
     --muted: rgb(235 235 245 / 85%);
+    --label-tertiary: rgb(235 235 245 / 60%);
+  }
+}
+
+/* "减少透明度"：玻璃层的模糊一起去掉（blur(0) 仍然会建一层合成层）。
+   放在文件最后，才盖得住前面按类名写的 backdrop-filter。 */
+@media (prefers-reduced-transparency: reduce) {
+  .topbar,
+  .chat-input .ant-sender,
+  .selection-toolbar {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }

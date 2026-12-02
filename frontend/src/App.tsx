@@ -1045,15 +1045,21 @@ export default function App() {
       theme={{
         algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
         token: {
-          // 系统蓝、系统灰和大圆角，跟 iOS 的控件保持一致。
+          // 和 App.css 的设计 tokens 对齐：系统蓝、分组背景、圆角刻度、iOS 的两条动效曲线。
           colorPrimary: dark ? "#0a84ff" : "#007aff",
           colorBgLayout: dark ? "#000000" : "#f2f2f7",
           colorBgContainer: dark ? "#1c1c1e" : "#ffffff",
           colorBgElevated: dark ? "#2c2c2e" : "#ffffff",
+          colorBorder: dark ? "rgb(235 235 245 / 26%)" : "rgb(60 60 67 / 29%)",
+          colorBorderSecondary: dark ? "rgb(235 235 245 / 12%)" : "rgb(60 60 67 / 12%)",
           fontFamily: FONT_FAMILY,
           borderRadius: 12,
           borderRadiusLG: 16,
           borderRadiusSM: 8,
+          borderRadiusXS: 6,
+          // 曲线和 App.css 的 --ease-out / --ease-in-out 一样，antd 组件和自绘面板走同一种手感。
+          motionEaseOut: "cubic-bezier(0.23, 1, 0.32, 1)",
+          motionEaseInOut: "cubic-bezier(0.77, 0, 0.175, 1)",
           // 手指点的地方不能比 44pt 小太多。
           ...(TOUCH
             ? { controlHeight: 44, controlHeightSM: 36, controlHeightLG: 52 }

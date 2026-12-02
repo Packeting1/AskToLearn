@@ -18,6 +18,7 @@ from asktolearn.bank.exams import UNKNOWN_TOPIC, ExamItem, PoolQuestion
 from asktolearn.bank.models import PublicQuestion, as_int, as_list, as_object, as_str
 from asktolearn.bank.schema import SCHEMA
 from asktolearn.bank.store import BankMissing, BankStore, migrate_chapter
+from asktolearn.bank.topics import attach as attach_topic_functions
 from asktolearn.services.database import Database
 
 
@@ -115,7 +116,8 @@ def _choice(value: object) -> int | list[int] | None:
 
 
 _POOL_SQL = """
-SELECT q.id, q.paper_id, q.section_id, p.year, q.number, q.kind, q.score, q.topic,
+SELECT q.id, q.paper_id, q.section_id, p.year, q.number, q.kind, q.score,
+       topic_display(p.subject, q.topic),
        (s.material IS NOT NULL AND TRIM(s.material) <> '') AS has_material,
        (json_type(q.answer, '$.choices') IS NOT NULL
         OR json_type(q.answer, '$.text') IS NOT NULL) AS has_answer
@@ -134,7 +136,8 @@ _EXAM_COLUMNS = (
 
 _QUESTION_SQL = """
 SELECT eq.question_id, eq.number, eq.score, q.paper_id, q.section_id, p.subject, p.year,
-       q.kind, q.stem, q.options, q.images, q.tags, q.topic, q.chapter, q.verify, q.retired
+       q.kind, q.stem, q.options, q.images, q.tags, topic_display(p.subject, q.topic),
+       q.chapter, q.verify, q.retired
 FROM exam_questions eq
 JOIN questions q ON q.id = eq.question_id
 JOIN papers p ON p.id = q.paper_id
@@ -153,7 +156,7 @@ class ExamStore:
     def _connect(self) -> sqlite3.Connection:
         if not self.path.exists():
             raise BankMissing("还没有导入题库：先在后端运行导入命令（见 AGENTS.md）")
-        return self._db.connect()
+        return attach_topic_functions(self._db.connect())
 
     # ---- 题池 ----
 
@@ -194,8 +197,9 @@ class ExamStore:
         """近十年真题里每个考点出了多少题，成绩页拿它和本次考试对照。"""
         with contextlib.closing(self._connect()) as connection:
             rows = connection.execute(
-                "SELECT q.topic, COUNT(*) FROM questions q JOIN papers p ON p.id = q.paper_id"
-                " WHERE p.subject = ? AND p.year >= ? AND q.retired = 0 GROUP BY q.topic",
+                "SELECT topic_display(p.subject, q.topic) AS shown, COUNT(*) FROM questions q"
+                " JOIN papers p ON p.id = q.paper_id"
+                " WHERE p.subject = ? AND p.year >= ? AND q.retired = 0 GROUP BY shown",
                 (subject, since),
             ).fetchall()
         return Counter({str(row[0]) or UNKNOWN_TOPIC: int(row[1]) for row in rows})

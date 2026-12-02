@@ -91,6 +91,15 @@ describe("planAction", () => {
     });
   });
 
+  it("「做一套模拟考」落到真题抽屉的模拟考页签，没题库时说明一句", () => {
+    expect(planAction("open_exam", context({ bank: true }))).toEqual({
+      kind: "drawer",
+      name: "bank",
+      tab: "exam",
+    });
+    expect(planAction("open_exam", context()).kind).toBe("unavailable");
+  });
+
   it("个人资料和设置总能打开", () => {
     expect(planAction("open_profile", context())).toEqual({ kind: "sheet", view: "profile" });
     expect(planAction("open_settings", context())).toEqual({ kind: "sheet", view: "settings" });

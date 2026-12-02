@@ -40,6 +40,10 @@ const question = {
 let calls: string[] = [];
 let host: HTMLElement;
 let root: Root;
+/** 桩后端里的标记状态，和发出的标记请求（`题目 id:kind`）。 */
+let markState: Record<string, string> = {};
+let puts: string[] = [];
+let recommendReply = { questions: [question], topics: ["极限"], fallback: false };
 
 function json(body: unknown) {
   return Response.json(body);
@@ -47,10 +51,26 @@ function json(body: unknown) {
 
 /** 桩后端：试卷、考点词表（政治平铺、408 按章）、搜索和单题都覆盖。 */
 function serve() {
-  vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     calls.push(url);
     const subject = new URL(url, "http://x").searchParams.get("subject");
+    if (url.includes("/bank/marks/")) {
+      const questionId = decodeURIComponent(url.split("/bank/marks/")[1]);
+      const kind = JSON.parse(String(init?.body)).kind as string | null;
+      puts.push(`${questionId}:${kind}`);
+      if (kind === null) delete markState[questionId];
+      else markState[questionId] = kind;
+      return Promise.resolve(json({ question_id: questionId, kind, note: null }));
+    }
+    if (url.includes("/bank/marks")) {
+      return Promise.resolve(
+        json({
+          marks: Object.entries(markState).map(([question_id, kind]) => ({ question_id, kind, note: null })),
+        }),
+      );
+    }
+    if (url.includes("/bank/recommend")) return Promise.resolve(json(recommendReply));
     if (url.includes("/bank/topics")) {
       const body =
         subject === "cs408"
@@ -131,6 +151,9 @@ async function type(text: string) {
 
 beforeEach(() => {
   calls = [];
+  markState = {};
+  puts = [];
+  recommendReply = { questions: [question], topics: ["极限"], fallback: false };
   // 只读缓存是进程内的：每个用例从干净的一份开始。
   bankCache.clear();
   serve();
@@ -348,5 +371,119 @@ describe("真题面板的只读缓存", () => {
 
     expect(document.querySelectorAll(".bank-paper-years button")).toHaveLength(1);
     expect(document.body.textContent).toContain("题库读不出来");
+  });
+});
+
+describe("题目标记和薄弱点推荐", () => {
+  const markButtons = () => [...document.body.querySelectorAll<HTMLButtonElement>(".bank-mark")];
+  const star = () => markButtons()[0];
+  const unsure = () => markButtons()[1];
+
+  /** 先搜一道题再打开它：练习页的题从搜索或「随机一题」进来。 */
+  async function openQuestion() {
+    await render(true);
+    await type("求极限");
+    const hit = [...document.body.querySelectorAll("button")].find((item) =>
+      item.textContent?.includes("2016 数学二 第 1 题"),
+    );
+    await act(async () => hit?.click());
+    await flush();
+  }
+
+  it("打开时取一次标记，已经标的题在操作条上是按下的", async () => {
+    markState = { "math2-2016-1": "star" };
+    await openQuestion();
+
+    expect(requests("/bank/marks")).toBeGreaterThanOrEqual(1);
+    expect(star()?.getAttribute("aria-pressed")).toBe("true");
+    expect(unsure()?.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("点收藏就把这道题标上，再点一次取消", async () => {
+    await openQuestion();
+    expect(star()?.getAttribute("aria-pressed")).toBe("false");
+
+    await act(async () => star()?.click());
+    await flush();
+    expect(puts).toEqual(["math2-2016-1:star"]);
+    expect(star()?.getAttribute("aria-pressed")).toBe("true");
+
+    await act(async () => star()?.click());
+    await flush();
+    expect(puts).toEqual(["math2-2016-1:star", "math2-2016-1:null"]);
+    expect(star()?.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("「不确定」是另一个标记，一题只留一个", async () => {
+    await openQuestion();
+
+    await act(async () => unsure()?.click());
+    await flush();
+
+    expect(puts).toEqual(["math2-2016-1:unsure"]);
+    expect(markState).toEqual({ "math2-2016-1": "unsure" });
+    expect(unsure()?.getAttribute("aria-pressed")).toBe("true");
+    expect(star()?.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("打开「推荐：我的薄弱点」后按掌握度挑题并写出口径", async () => {
+    await render();
+    const toggle = document.body.querySelector<HTMLButtonElement>(".bank-weak .ant-switch");
+    expect(toggle).not.toBeNull();
+
+    await act(async () => toggle?.click());
+    await flush();
+
+    expect(calls.some((url) => url.includes("/bank/recommend"))).toBe(true);
+    expect(document.body.textContent).toContain("按你的薄弱和到期考点挑题：极限");
+    // 自己不参与挑题的筛选置灰。
+    expect(
+      document.body.querySelector('.bank-filter-row .ant-select')?.className,
+    ).toContain("ant-select-disabled");
+  });
+
+  it("没有做题记录时说明是随机挑的", async () => {
+    recommendReply = { questions: [question], topics: [], fallback: true };
+    await render();
+
+    await act(async () => document.body.querySelector<HTMLButtonElement>(".bank-weak .ant-switch")?.click());
+    await flush();
+
+    expect(document.body.textContent).toContain("还没有足够记录，已随机挑题");
+  });
+});
+
+describe("题目页的草稿纸", () => {
+  async function openQuestion() {
+    await render();
+    await act(async () => document.body.querySelector<HTMLButtonElement>(".bank-weak .ant-switch")?.click());
+    await flush();
+  }
+
+  const boardButton = () =>
+    document.body.querySelector<HTMLButtonElement>('.bank-tools button[aria-label="打开草稿纸"]');
+
+  it("练习页的题目页能打开草稿纸，收起后回到题目", async () => {
+    await openQuestion();
+    expect(boardButton()).not.toBeNull();
+
+    await act(async () => boardButton()?.click());
+    expect(document.body.querySelector(".draft-board")?.textContent).toContain("练习 · 草稿");
+
+    const close = [...document.body.querySelectorAll<HTMLButtonElement>(".draft-board button")].find((item) =>
+      item.textContent?.includes("收起"),
+    );
+    await act(async () => close?.click());
+    expect(document.body.querySelector(".draft-board")).toBeNull();
+  });
+
+  it("关掉抽屉时草稿也收起来", async () => {
+    await openQuestion();
+    await act(async () => boardButton()?.click());
+    expect(document.body.querySelector(".draft-board")).not.toBeNull();
+
+    await act(async () => root.render(<AntApp><BankPanel open={false} onClose={() => {}} onAsk={() => {}} /></AntApp>));
+    await flush();
+    expect(document.body.querySelector(".draft-board")).toBeNull();
   });
 });

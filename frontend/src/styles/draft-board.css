@@ -1,0 +1,60 @@
+/* 真题练习 / 试卷页的草稿纸，布局和考场草稿一致（见 bank-exam.css 的 .exam-board）。 */
+.draft-board {
+  position: fixed;
+  top: var(--vv-top-safe);
+  left: 0;
+  z-index: 1150;
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  height: var(--vv-height-safe);
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  background: var(--bg);
+}
+
+.draft-board-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.draft-board-top strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.draft-board-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.draft-board-canvas {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  background: #ffffff;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.draft-board-note {
+  margin: 0;
+  padding: 8px 16px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  background: var(--panel);
+}
+
+@media (pointer: coarse) {
+  .draft-board-actions .ant-btn {
+    min-height: var(--row-min);
+  }
+}

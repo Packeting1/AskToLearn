@@ -20,6 +20,10 @@ export const ACTION_NAMES = [
 
 export type ActionName = (typeof ACTION_NAMES)[number];
 
+/** 界面自己发起的入口（欢迎页起手按钮）：不在后端白名单里，AI 提不了这些建议。 */
+export type LocalAction = "open_exam";
+export type UiAction = ActionName | LocalAction;
+
 const MAX_TITLE = 40;
 const MAX_DETAIL = 160;
 
@@ -80,15 +84,20 @@ export interface ActionContext {
   dueNames: string[];
 }
 
+/** 真题抽屉里能直接落到的页签。 */
+export type BankTab = "exam";
+
 /** 接受建议后要做的事：只调用界面上已有的入口，不新写业务。 */
 export type ActionPlan =
-  | { kind: "drawer"; name: "learning" | "bank" | "notebook"; tab?: LearningTab }
+  | { kind: "drawer"; name: "learning"; tab?: LearningTab }
+  | { kind: "drawer"; name: "bank"; tab?: BankTab }
+  | { kind: "drawer"; name: "notebook" }
   | { kind: "sheet"; view: "profile" | "settings" }
   | { kind: "conversation"; prompt?: string }
   | { kind: "unavailable"; message: string };
 
 /** 这个动作在当前后端能力下能不能做；不能就说明一句，卡片不报错。 */
-export function planAction(action: ActionName, context: ActionContext): ActionPlan {
+export function planAction(action: UiAction, context: ActionContext): ActionPlan {
   const { capabilities, dueNames } = context;
   switch (action) {
     case "open_learning":
@@ -102,6 +111,10 @@ export function planAction(action: ActionName, context: ActionContext): ActionPl
     case "open_bank":
       return capabilities.bank
         ? { kind: "drawer", name: "bank" }
+        : { kind: "unavailable", message: "这个后端还没有导入真题题库。" };
+    case "open_exam":
+      return capabilities.bank
+        ? { kind: "drawer", name: "bank", tab: "exam" }
         : { kind: "unavailable", message: "这个后端还没有导入真题题库。" };
     case "open_notebook":
       return capabilities.learning

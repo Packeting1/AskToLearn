@@ -15,6 +15,7 @@ from typing import Annotated, Any
 from pydantic import BaseModel, Field, StrictInt, StringConstraints, ValidationError
 
 from asktolearn.bank.models import SUBJECTS, Question, answer_choices
+from asktolearn.bank.recommend import MAX_FOCUS
 from asktolearn.bank.store import BankMissing, BankStore
 from asktolearn.bank.text import history_text, letters
 from asktolearn.services.learning import MAX_CONCEPT_CHARS, LearningStore, QuizSnapshot
@@ -48,6 +49,18 @@ def concept_of(question: Question, hint: str | None = None) -> str:
     return (question.topic or hint or SUBJECTS.get(question.subject, question.subject))[
         :MAX_CONCEPT_CHARS
     ]
+
+
+def weak_concepts(learning: LearningStore | None) -> list[str]:
+    """该练的知识点名：正确率低的在前，到期的跟着；没有学习存储或读不出来就是空。"""
+    if learning is None:
+        return []
+    try:
+        found = [*learning.weak(MAX_FOCUS), *learning.due(MAX_FOCUS)]
+    except (sqlite3.Error, OSError):
+        logger.warning("读取薄弱知识点失败", exc_info=True)
+        return []
+    return list(dict.fromkeys(concept.display for concept in found))
 
 
 def check_askable(question: Question | None) -> str | None:

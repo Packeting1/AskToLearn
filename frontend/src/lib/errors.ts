@@ -1,4 +1,6 @@
-const NETWORK_ERROR = /failed to fetch|networkerror|load failed|network request failed/i;
+// 后四个是流读到一半断开时各浏览器 / 运行时的说法。
+const NETWORK_ERROR =
+  /failed to fetch|networkerror|load failed|network request failed|network error|network connection was lost|terminated|econnreset/i;
 
 export function describeMicError(error: unknown): string {
   if (error instanceof DOMException) {
@@ -27,8 +29,14 @@ function detailInMessage(message: string): string | undefined {
   }
 }
 
-export function describeError(error: Error): string {
-  if (NETWORK_ERROR.test(error.message)) {
+export function isNetworkError(error: Error): boolean {
+  return NETWORK_ERROR.test(error.message);
+}
+
+/** `online` 是系统报告的联网状态：断网时不必猜是不是后端没开。 */
+export function describeError(error: Error, online = true): string {
+  if (!online) return "当前没有网络连接。恢复网络后点“重试”。";
+  if (isNetworkError(error)) {
     return "无法连接后端。请确认后端已启动，并在“设置”里检查后端地址。";
   }
   return detailInMessage(error.message) ?? error.message;

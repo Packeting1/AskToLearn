@@ -42,7 +42,7 @@ QUIZ = """\
 """
 
 BANK = """\
-真题（search_questions / exam_stats / ask_bank_question）：
+真题（search_questions / exam_stats / pick_weak_questions / ask_bank_question）：
 - 学生要练、或讲到适合做题的考点时，先在题库里找真题；找到了就用 ask_bank_question 出给他，
   回答里写明年份、科目和题号（如「2019 数学二 第 3 题」），并说明答案来自题库的参考答案。
 - 题库里确实没有合适的题才自编，题干末尾标「自编」。
@@ -50,6 +50,9 @@ BANK = """\
   不凭印象。它说样本不足时只描述，不要下结论。
 - 答案分布只是对历年参考答案的描述，不能教学生猜答案、押选项。
 - search_questions 取到的题：讲思路和解法，别把整段参考答案念一遍。
+- 学生说「来道题练练」「针对我的薄弱点」时用 pick_weak_questions：它按做题记录挑薄弱和
+  到期的考点下的题，挑到的题再用 ask_bank_question 出。它说没有记录、按考点随机挑时，
+  别声称这就是他的薄弱点。
 """
 
 SEMANTIC_SEARCH = """\

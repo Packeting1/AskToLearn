@@ -1,32 +1,36 @@
 import {
+  EditOutlined,
   LinkOutlined,
-  LoadingOutlined,
   MessageOutlined,
-  PauseCircleOutlined,
   ReadOutlined,
-  SoundOutlined,
 } from "@ant-design/icons";
 import { Bubble, Sources, ThoughtChain, Welcome } from "@ant-design/x";
-import { Button, Image, Tooltip } from "antd";
+import { Button, Image, Input } from "antd";
 import type { ChatStatus, UIMessage } from "ai";
 import { useEffect, useRef, useState } from "react";
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import type { Capabilities } from "../lib/api";
-import type { ActionName, ActionOutput } from "../lib/actions";
+import type { ActionName, ActionOutput, UiAction } from "../lib/actions";
 import { parseAction } from "../lib/actions";
 import type { Starter } from "../lib/learning";
+import type { TodayPlan } from "../lib/plan";
 import { askNote, isEmptyBoard, parseMindmap, parseVisual } from "../lib/clientTools";
 import type { ConversationSummary } from "../lib/history";
 import { type AnswerBlock, type ToolCall, answerBlocks, imagesOf, textOf } from "../lib/messages";
-import { splitQuote } from "../lib/quote";
+import { FOLLOW_UPS, followUpTarget } from "../lib/followUps";
+import { outgoingMessage, splitQuote } from "../lib/quote";
+import { waitingLabel } from "../lib/duration";
+import { useElapsedSeconds } from "../hooks/useElapsedSeconds";
 import type { SpeakerState } from "../hooks/useSpeaker";
+import { AnswerActions } from "./AnswerActions";
 import { Markdown } from "./Markdown";
 import { MindMap } from "./MindMap";
 import { ActionSuggestionCard } from "./ActionSuggestionCard";
 import { BankCard } from "./BankCard";
 import { QuizCard } from "./QuizCard";
 import { Thinking } from "./Thinking";
+import { TodayPlanCard } from "./TodayPlanCard";
 import { VisualFrame } from "./VisualFrame";
 
 interface MessageListProps {
@@ -43,8 +47,8 @@ interface MessageListProps {
   onOpenChild: (id: string) => void;
   /** 学生在卡片上作答，把结果交给对应的工具调用。 */
   onToolOutput?: (tool: ToolCall, output: unknown) => void;
-  /** 学生接受了 AI 的建议：由外面打开对应的地方；返回是否真的过去了。 */
-  onAction?: (action: ActionName) => boolean;
+  /** 学生接受了 AI 的建议、或点了欢迎页的入口：由外面打开对应的地方；返回是否真的过去了。 */
+  onAction?: (action: UiAction) => boolean;
   /** 打开会话时就已经在的工具调用：这些题的作答耗时不可信。 */
   restoredToolIds?: ReadonlySet<string>;
   /** 空会话时显示欢迎语；子会话里换成一句提示。 */
@@ -53,7 +57,19 @@ interface MessageListProps {
   scrollToMessageId?: string;
   /** 空会话时欢迎语下面的起手按钮。 */
   starters?: Starter[];
+  /** 欢迎页顶上的「今天计划」卡；没有计划就不给。 */
+  todayPlan?: TodayPlan | null;
   onStart?: (text: string) => void;
+  /** 重新生成最后一条回答；不传就没有这个按钮。 */
+  onRegenerate?: () => void;
+  /** 收藏整条回答；不传就没有这个按钮。返回 false 表示没收藏成。 */
+  onBookmarkAnswer?: (messageId: string, text: string) => Promise<boolean | void> | void;
+  /** 编辑最后一条提问并重发；不传就没有「编辑」。 */
+  onEditQuestion?: (messageId: string, text: string) => void;
+  /** 传了才在最后一条回答下面显示一键追问；子会话和快捷提问不传。 */
+  onFollowUp?: (text: string) => void;
+  /** 回答操作栏里额外放的按钮。 */
+  answerExtra?: (message: UIMessage) => ReactNode;
   endRef: RefObject<HTMLDivElement | null>;
 }
 
@@ -75,6 +91,126 @@ function UserContent({ message }: { message: UIMessage }) {
       )}
       {quote && <blockquote className="question-quote">{quote}</blockquote>}
       {question && <div className="question-text">{question}</div>}
+    </div>
+  );
+}
+
+/** 编辑最后一条提问：引用和图片原样保留，只改文字。 */
+function QuestionEditor({
+  message,
+  onConfirm,
+  onCancel,
+}: {
+  message: UIMessage;
+  onConfirm: (text: string) => void;
+  onCancel: () => void;
+}) {
+  const { quote, question } = splitQuote(textOf(message));
+  const [draft, setDraft] = useState(question);
+  const images = imagesOf(message);
+  const kept = quote !== undefined || images.length > 0;
+  const outgoing = outgoingMessage(quote, draft);
+  const canSend = outgoing !== undefined || images.length > 0;
+  return (
+    <div className="question-editor">
+      {/* 引用和图片跟着这条提问走、改不了，但仍然显示出来，免得以为它们被丢了。 */}
+      {images.length > 0 && (
+        <Image.PreviewGroup>
+          <div className="question-images">
+            {images.map((image, index) => (
+              <Image key={index} src={image.url} alt={image.filename ?? "图片"} />
+            ))}
+          </div>
+        </Image.PreviewGroup>
+      )}
+      {quote && <blockquote className="question-quote">{quote}</blockquote>}
+      <Input.TextArea
+        autoFocus
+        autoSize={{ minRows: 2, maxRows: 8 }}
+        aria-label="编辑提问"
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          // 别让外壳的 Esc 把整个面板一起关掉。
+          event.nativeEvent.stopPropagation();
+          onCancel();
+        }}
+      />
+      {kept && <p className="question-editor-note">引用和图片保持不变</p>}
+      <div className="question-editor-actions">
+        <Button onClick={onCancel}>取消</Button>
+        <Button type="primary" disabled={!canSend} onClick={() => onConfirm(outgoing ?? "")}>
+          重新发送
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function UserBubble({
+  message,
+  onEdit,
+}: {
+  message: UIMessage;
+  /** 只有最后一条提问、且没在生成时才传。 */
+  onEdit?: (text: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  if (editing && onEdit) {
+    return (
+      <QuestionEditor
+        message={message}
+        onCancel={() => setEditing(false)}
+        onConfirm={(text) => {
+          setEditing(false);
+          onEdit(text);
+        }}
+      />
+    );
+  }
+  return (
+    <Bubble
+      className="bubble-user"
+      placement="end"
+      variant="filled"
+      shape="corner"
+      content={<UserContent message={message} />}
+      footerPlacement="outer-end"
+      footer={
+        onEdit && (
+          <Button
+            className="question-edit-btn"
+            type="text"
+            size="small"
+            icon={<EditOutlined />}
+            aria-label="编辑提问"
+            onClick={() => setEditing(true)}
+          />
+        )
+      }
+    />
+  );
+}
+
+/** 等第一个字的时候：思考中 + 已等了多久，让人知道没卡住。 */
+function WaitingHint() {
+  const seconds = useElapsedSeconds(true);
+  return (
+    <span className="thinking" role="status">
+      {waitingLabel(seconds)}
+    </span>
+  );
+}
+
+function FollowUps({ onPick }: { onPick: (text: string) => void }) {
+  return (
+    <div className="follow-ups">
+      {FOLLOW_UPS.map((item) => (
+        <button key={item.label} type="button" className="follow-up" onClick={() => onPick(item.text)}>
+          {item.label}
+        </button>
+      ))}
     </div>
   );
 }
@@ -198,7 +334,8 @@ interface AnswerPartProps {
 function AnswerPart({ block, streaming, restoredToolIds, onToolOutput, onAction }: AnswerPartProps) {
   switch (block.kind) {
     case "text":
-      return <Markdown final={!block.streaming}>{block.text}</Markdown>;
+      // 回答被打断（停止、出错）时片段仍标着 streaming，别让它一直停在「还在输入」。
+      return <Markdown final={!(block.streaming && streaming)}>{block.text}</Markdown>;
     case "reasoning":
       return <Thinking text={block.text} active={streaming && block.streaming} />;
     case "sources":
@@ -277,7 +414,14 @@ function isShown(block: AnswerBlock, showThinking: boolean): boolean {
   return true;
 }
 
-function EmptyState({ starters, onStart }: { starters: Starter[]; onStart: (text: string) => void }) {
+interface EmptyStateProps {
+  starters: Starter[];
+  todayPlan: TodayPlan | null;
+  onStart: (text: string) => void;
+  onAction?: (action: UiAction) => boolean;
+}
+
+function EmptyState({ starters, todayPlan, onStart, onAction }: EmptyStateProps) {
   return (
     <div className="welcome">
       {/* borderless：默认的 filled 会给欢迎语套一张浅灰卡片，像落地页上的横幅；
@@ -288,10 +432,15 @@ function EmptyState({ starters, onStart }: { starters: Starter[]; onStart: (text
         title="遇到不会的题目，直接问我"
         description="文字、语音、拍照都可以；回答会边生成边显示，需要时可以朗读。"
       />
+      {todayPlan && <TodayPlanCard plan={todayPlan} onOpen={() => onAction?.("open_plan")} />}
       {starters.length > 0 && (
         <div className="starters">
           {starters.map((starter) => (
-            <Button key={starter.label} shape="round" onClick={() => onStart(starter.text)}>
+            <Button
+              key={starter.label}
+              shape="round"
+              onClick={() => ("open" in starter ? onAction?.(starter.open) : onStart(starter.text))}
+            >
               {starter.label}
             </Button>
           ))}
@@ -317,7 +466,13 @@ export function MessageList({
   showWelcome = true,
   scrollToMessageId,
   starters = [],
+  todayPlan = null,
   onStart = () => {},
+  onRegenerate,
+  onBookmarkAnswer,
+  onEditQuestion,
+  onFollowUp,
+  answerExtra,
   endRef,
 }: MessageListProps) {
   const listRef = useRef<HTMLDivElement>(null);
@@ -343,26 +498,26 @@ export function MessageList({
   const lastBlocks = last?.role === "assistant" ? answerBlocks(last) : [];
   const lastHasContent = lastBlocks.some((block) => isShown(block, showThinking));
   const waiting = busy && !lastHasContent;
+  const followTarget = onFollowUp ? followUpTarget(messages, busy) : undefined;
+  const lastUser = [...messages].reverse().find((message) => message.role === "user");
 
   if (messages.length === 0) {
     if (!showWelcome) {
       return <p className="btw-hint">在输入框里顺便问一句，这段对话不会影响主会话。</p>;
     }
-    return <EmptyState starters={starters} onStart={onStart} />;
+    return <EmptyState starters={starters} todayPlan={todayPlan} onStart={onStart} onAction={onAction} />;
   }
 
   return (
     <div className="message-list" ref={listRef}>
       {messages.map((message) => {
         if (message.role === "user") {
+          const canEdit = onEditQuestion && !busy && message.id === lastUser?.id;
           return (
-            <Bubble
+            <UserBubble
               key={message.id}
-              className="bubble-user"
-              placement="end"
-              variant="filled"
-              shape="corner"
-              content={<UserContent message={message} />}
+              message={message}
+              onEdit={canEdit ? (text) => onEditQuestion(message.id, text) : undefined}
             />
           );
         }
@@ -374,6 +529,7 @@ export function MessageList({
 
         const answer = textOf(message);
         const phase = speaking?.id === message.id ? speaking.phase : undefined;
+        const isLast = message.id === last?.id;
         const mine = childSessions.filter(
           (child) => child.anchor?.kind === "message" && child.anchor.messageId === message.id,
         );
@@ -397,29 +553,26 @@ export function MessageList({
                   />
                 ))}
                 {mine.length > 0 && <ChildChips sessions={mine} onOpen={onOpenChild} />}
-                {/* 边生成边读时按钮要留着，用户才能中途停掉 */}
-                {capabilities.tts && answer && (!streaming || phase) && (
-                  <div className="answer-actions">
-                    <Tooltip title={phase ? "停止朗读" : "朗读这段回答"}>
-                      <Button
-                        type="text"
-                        size="small"
-                        aria-label={phase ? "停止朗读" : "朗读"}
-                        icon={
-                          phase === "loading" ? (
-                            <LoadingOutlined />
-                          ) : phase ? (
-                            <PauseCircleOutlined />
-                          ) : (
-                            <SoundOutlined />
-                          )
-                        }
-                        onClick={() => (phase ? onStopSpeak() : onSpeak(message.id, answer))}
-                      />
-                    </Tooltip>
-                    {phase === "loading" && <span className="answer-hint">合成中…</span>}
-                  </div>
+                {/* 生成中不显示，但边生成边读时朗读按钮要留着，用户才能中途停掉。
+                    「加入复习」只给最后一条，历史回答上不摆一排挤在一起。 */}
+                {answer && (!(busy && isLast) || phase) && (
+                  <AnswerActions
+                    text={answer}
+                    speech={
+                      capabilities.tts
+                        ? {
+                            phase,
+                            onSpeak: () => onSpeak(message.id, answer),
+                            onStop: onStopSpeak,
+                          }
+                        : undefined
+                    }
+                    onRegenerate={onRegenerate && isLast && !busy ? onRegenerate : undefined}
+                    onBookmark={onBookmarkAnswer && (() => onBookmarkAnswer(message.id, answer))}
+                    extra={answerExtra && isLast ? answerExtra(message) : undefined}
+                  />
                 )}
+                {followTarget === message.id && onFollowUp && <FollowUps onPick={onFollowUp} />}
               </div>
             }
           />
@@ -430,7 +583,7 @@ export function MessageList({
           placement="start"
           variant="borderless"
           loading
-          content={<span className="thinking">思考中…</span>}
+          content={<WaitingHint />}
         />
       )}
       <div ref={endRef} />

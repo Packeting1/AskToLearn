@@ -7,6 +7,8 @@ import {
   type ConversationGroup,
   type ConversationSummary,
   type HistoryStore,
+  type SearchHit,
+  type SearchOptions,
   openHistory,
 } from "../lib/history";
 import { textOf } from "../lib/messages";
@@ -257,6 +259,24 @@ export function useHistory({ classify }: UseHistoryOptions = {}) {
     [store, refresh],
   );
 
+  /** 置顶或取消置顶；置顶项会跳到列表最前，所以要重读。 */
+  const pin = useCallback(
+    async (id: string, pinned: boolean) => {
+      try {
+        await store.setPinned(id, pinned ? Date.now() : null);
+        await refresh();
+      } catch {
+        // 同上。
+      }
+    },
+    [store, refresh],
+  );
+
+  const search = useCallback(
+    (query: string, options?: SearchOptions): Promise<SearchHit[]> => store.search(query, options),
+    [store],
+  );
+
   /** 清空本机保存的全部会话。 */
   const clear = useCallback(async () => {
     try {
@@ -282,6 +302,8 @@ export function useHistory({ classify }: UseHistoryOptions = {}) {
     byFile,
     saveChild,
     rename,
+    pin,
+    search,
     remove,
     clear,
     // refresh 只在内部用：对外的增删改都会自己刷一次列表。

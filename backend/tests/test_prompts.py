@@ -56,7 +56,7 @@ def test_the_bank_section_needs_a_bank_and_self_made_questions_are_marked() -> N
     assert prompts.BANK not in _build(memory=True, learning=True)
     # 真题和自编题要分得开：自编题在题干末尾标出来。
     assert "「自编」" in prompts.QUIZ
-    for tool in ("search_questions", "exam_stats", "ask_bank_question"):
+    for tool in ("search_questions", "exam_stats", "pick_weak_questions", "ask_bank_question"):
         assert tool in prompts.BANK
 
 

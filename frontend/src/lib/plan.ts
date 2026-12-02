@@ -121,6 +121,35 @@ export function dueToday(items: PlanItem[], today: string): PlanItem[] {
   return [...groups.overdue, ...groups.today];
 }
 
+export interface TodayPlan {
+  total: number;
+  done: number;
+  overdue: number;
+  /** 欢迎页卡片上露出的前两项，没做完的优先。 */
+  items: Pick<PlanItem, "id" | "text" | "progress" | "done">[];
+}
+
+const TODAY_PREVIEW = 2;
+
+/** 欢迎页「今天计划」卡的摘要；今天没有日计划也没有逾期项时是 null。 */
+export function todayPlan(items: PlanItem[], today: string): TodayPlan | null {
+  const list = dueToday(items, today);
+  if (list.length === 0) return null;
+  const open = list.filter((item) => !item.done);
+  const ordered = [...open, ...list.filter((item) => item.done)];
+  return {
+    total: list.length,
+    done: list.length - open.length,
+    overdue: list.filter((item) => !item.done && item.day < today).length,
+    items: ordered.slice(0, TODAY_PREVIEW).map((item) => ({
+      id: item.id,
+      text: item.text,
+      done: item.done,
+      progress: progressOf(item),
+    })),
+  };
+}
+
 export function todayOpenCount(items: PlanItem[], today: string): number {
   return groupPlan(items, today).today.filter((item) => !item.done).length;
 }

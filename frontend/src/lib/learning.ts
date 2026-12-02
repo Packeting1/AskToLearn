@@ -1,3 +1,4 @@
+import type { LocalAction } from "./actions";
 import type { Capabilities } from "./api";
 import { type FetchLike, backendFetch, getConfig } from "./backend";
 import { call } from "./http";
@@ -74,6 +75,20 @@ export async function fetchNotes(
     notes: Note[];
   };
   return body.notes;
+}
+
+export interface AddedConcept {
+  name: string;
+  display: string;
+  /** false：这个知识点早就有了，只是复习提前到了现在。 */
+  created: boolean;
+}
+
+export async function addConcept(
+  name: string,
+  request: FetchLike = backendRequest,
+): Promise<AddedConcept> {
+  return (await call(request, "/learning/concepts", "POST", { name })).json();
 }
 
 export async function deleteConcept(name: string, request: FetchLike = backendRequest) {
@@ -153,12 +168,10 @@ export function reviewPrompt(names: string[]): string {
   return `复习一下这些到期的知识点：${names.slice(0, REVIEW_NAMES).join("、")}。请逐个出题检验，一次一道。`;
 }
 
-export interface Starter {
-  label: string;
-  text: string;
-}
+/** 发一句话开聊，或者去界面上某个入口（模拟考）。 */
+export type Starter = { label: string; text: string } | { label: string; open: LocalAction };
 
-/** 欢迎页的起手按钮：只给当下确实能做的事。 */
+/** 欢迎页的起手按钮：只给当下确实能做的事。真题相关的排在计划之后，挤掉泛泛的「考我一道题」。 */
 export function starters(
   capabilities: Pick<Capabilities, "learning" | "quiz" | "bank">,
   dueNames: string[],
@@ -171,10 +184,13 @@ export function starters(
     result.push({ label: `复习到期的 ${dueCount} 个知识点`, text: reviewPrompt(dueNames) });
   }
   if (capabilities.learning && needsPlan) result.push({ label: "制定学习计划", text: PLAN_PROMPT });
-  if (capabilities.quiz) result.push({ label: "考我一道题", text: "考我一道题。" });
+  if (capabilities.bank) {
+    result.push({ label: "刷一道真题", text: BANK_PROMPT });
+    result.push({ label: "做一套模拟考", open: "open_exam" });
+  }
   if (capabilities.learning && hasConfusion) {
     result.push({ label: "讲讲我没搞懂的", text: "讲讲我之前没搞懂的地方，挑一个最要紧的。" });
   }
-  if (capabilities.bank) result.push({ label: "刷一道真题", text: BANK_PROMPT });
+  if (capabilities.quiz) result.push({ label: "考我一道题", text: "考我一道题。" });
   return result.slice(0, MAX_STARTERS);
 }

@@ -21,6 +21,7 @@ CHOICE_KINDS = frozenset({"single", "multiple", "choice", "cloze", "reading", "p
 # ok：有答案、来源明确；single_source：只有一个来源；missing_answer：题干有、答案缺；
 # manual：人工校对过，重新导入不覆盖。
 Verify = Literal["missing_answer", "single_source", "ok", "manual"]
+MarkKind = Literal["star", "unsure"]
 
 # 题干里内嵌的配图用这个前缀的 Markdown 地址，客户端渲染时要补上后端地址。
 ASSET_URL_PREFIX = "/bank/assets/"
@@ -240,6 +241,14 @@ class ChapterTopics:
 
     chapter: str
     topics: tuple[TopicCount, ...]
+
+
+@dataclass(frozen=True)
+class QuestionMark:
+    question_id: str
+    kind: MarkKind
+    note: str | None
+    created_at: str
 
 
 @dataclass(frozen=True)

@@ -1,26 +1,30 @@
 import { ArrowDownOutlined } from "@ant-design/icons";
 import { useChat } from "@ai-sdk/react";
-import { Alert } from "antd";
+import { Alert, Button, message } from "antd";
 import type { FileUIPart, UIMessage } from "ai";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
+import { useOnline } from "../hooks/useOnline";
 import { useSelectionQuote } from "../hooks/useSelectionQuote";
 import { useSpeaker } from "../hooks/useSpeaker";
 import type { Capabilities } from "../lib/api";
-import type { ActionName } from "../lib/actions";
+import type { UiAction } from "../lib/actions";
 import type { Starter } from "../lib/learning";
+import type { TodayPlan } from "../lib/plan";
 import { type ClientContext, createTransport, thinkingOptions } from "../lib/chat";
 import { MAX_IMAGES, prepareImage } from "../lib/images";
 import { type BoardSnapshot, viewBoardOutput } from "../lib/clientTools";
 import { describeError } from "../lib/errors";
 import type { ConversationSummary } from "../lib/history";
 import {
+  imagesOf,
   pendingAskStudent,
   resumeTrigger,
   skipPending,
   textOf,
   toolCallIds,
 } from "../lib/messages";
+import { BOOKMARK_TEXT_MAX } from "../lib/notebook";
 import { MINDMAP_PROMPT, OVERVIEW_PROMPT } from "../lib/overview";
 import type { DetailLevel, SendShortcut, ThinkingLevel } from "../lib/prefs";
 import {
@@ -40,6 +44,8 @@ import { MessageList } from "./MessageList";
 import { type OrganizeAction, OrganizeMenu } from "./OrganizeMenu";
 import { SelectionHandles } from "./SelectionHandles";
 import { SelectionToolbar } from "./SelectionToolbar";
+
+import "../styles/chat-extras.css";
 
 const SAVE_DELAY_MS = 500;
 /** 朗读选中文字时用的假消息 id，和真的消息 id 不会撞。 */
@@ -71,8 +77,12 @@ interface ChatViewProps {
   onOpenChild?: (id: string) => void;
   /** 选中回答里的文字，新开一个子会话。 */
   onQuoteChild?: (quote: string, messageId: string) => void;
-  /** 收藏选中的文字（有的话带上所属消息的 id）；后端不支持笔记本时不传。 */
-  onBookmark?: (text: string, messageId?: string) => void;
+  /** 收藏选中的文字或整条回答（有的话带上所属消息的 id）；后端不支持笔记本时不传。返回 false 表示没收藏成。 */
+  onBookmark?: (text: string, messageId?: string) => void | Promise<boolean | void>;
+  /** 最后一条回答下面显示一键追问；子会话和快捷提问不要开。 */
+  showFollowUps?: boolean;
+  /** 回答操作栏里额外放的按钮（加入复习等）。 */
+  answerExtra?: (message: UIMessage) => ReactNode;
   /** 空会话时是否显示欢迎语；子会话里不显示。 */
   showWelcome?: boolean;
   /** 把画板发给模型；主会话才传。 */
@@ -90,10 +100,12 @@ interface ChatViewProps {
   autoSend?: string;
   /** 空会话欢迎页上的起手按钮，点击等于发送对应文字。 */
   starters?: Starter[];
+  /** 欢迎页顶上的「今天计划」卡。 */
+  todayPlan?: TodayPlan | null;
   /** 模型调 view_board 时导出画板；没有画板（或画板是空的）就不传 / 返回 undefined。 */
   onViewBoard?: () => Promise<BoardSnapshot | undefined>;
   /** 学生接受了 AI 的建议：打开对应的地方（只调界面已有的入口）。 */
-  onAction?: (action: ActionName) => boolean;
+  onAction?: (action: UiAction) => boolean;
   /** 每次请求带给后端的环境：画板、正在读的文件、本地时间。 */
   getClientContext?: () => ClientContext | undefined;
   onPersist: (id: string, messages: UIMessage[]) => void;
@@ -119,6 +131,8 @@ export function ChatView({
   onOpenChild = () => {},
   onQuoteChild,
   onBookmark,
+  showFollowUps = false,
+  answerExtra,
   showWelcome = true,
   onQuoteBoard,
   boardSignature = "",
@@ -128,6 +142,7 @@ export function ChatView({
   initialFiles,
   autoSend,
   starters,
+  todayPlan,
   onViewBoard,
   onAction,
   getClientContext,
@@ -147,21 +162,31 @@ export function ChatView({
 
   // 每次换会话都重新挂载（key 是会话 id），所以 id 和初始消息只在挂载时读取一次；
   // id 同时是后端派发 OpenCode 会话的依据，继续旧会话时保持不变。
-  const { messages, sendMessage, setMessages, addToolOutput, status, stop, error, clearError } =
-    useChat({
-      id: sessionId,
-      messages: initialMessages,
-      transport,
-      sendAutomaticallyWhen: ({ messages: current }) => {
-        const trigger = resumeTrigger(current);
-        if (trigger === undefined || resumed.has(trigger)) return false;
-        resumed.add(trigger);
-        return true;
-      },
-      onToolCall: ({ toolCall }) => {
-        if (toolCall.toolName === "view_board") void submitBoard(toolCall.toolCallId);
-      },
-    });
+  const {
+    messages,
+    sendMessage,
+    regenerate,
+    setMessages,
+    addToolOutput,
+    status,
+    stop,
+    error,
+    clearError,
+  } = useChat({
+    id: sessionId,
+    messages: initialMessages,
+    transport,
+    sendAutomaticallyWhen: ({ messages: current }) => {
+      const trigger = resumeTrigger(current);
+      if (trigger === undefined || resumed.has(trigger)) return false;
+      resumed.add(trigger);
+      return true;
+    },
+    onToolCall: ({ toolCall }) => {
+      if (toolCall.toolName === "view_board") void submitBoard(toolCall.toolCallId);
+    },
+  });
+  const online = useOnline();
 
   function answerTool(tool: string, toolCallId: string, output: unknown) {
     const { thinking: level, supported } = live.current;
@@ -368,6 +393,14 @@ export function ChatView({
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
+  /** 停止并追问要等 stop() 收尾，这期间会话可能已被切走。 */
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   useEffect(() => {
     if (busy || messages === savedRef.current) return;
     const timer = window.setTimeout(() => {
@@ -410,9 +443,8 @@ export function ChatView({
     speak(id, markdown);
   }
 
-  function send(text: string, images: FileUIPart[] = [], { speak: force = false } = {}) {
-    clearError();
-    // 发新消息就是回到最新：贴底、收起按钮，接下来的流式回答继续跟着滚。
+  /** 发新消息、重新生成就是回到最新：贴底、收起按钮，接下来的流式回答继续跟着滚。 */
+  function followLatest() {
     snappingRef.current = false;
     clearTimeout(snapTimer.current);
     stickRef.current = true;
@@ -420,6 +452,22 @@ export function ChatView({
     anchorRef.current = null;
     setLatest(false);
     setFresh({ count: 0, grew: false });
+  }
+
+  /** 生成中发送 = 停止并追问：等这一轮真正收尾再发，否则新请求会和没收尾的旧请求抢状态。 */
+  function send(text: string, images: FileUIPart[] = [], options: { speak?: boolean } = {}) {
+    if (!busy) {
+      dispatch(text, images, options);
+      return;
+    }
+    void stop().then(() => {
+      if (alive.current) dispatch(text, images, options);
+    });
+  }
+
+  function dispatch(text: string, images: FileUIPart[], { speak: force = false }: { speak?: boolean }) {
+    clearError();
+    followLatest();
     forceRead.current = force;
     setSpeechError(undefined);
     interruptSpeech();
@@ -432,6 +480,36 @@ export function ChatView({
     if (images.length === 0) void sendMessage({ text }, options);
     else if (text) void sendMessage({ text, files: images }, options);
     else void sendMessage({ files: images }, options);
+  }
+
+  /** 重新生成最后一条回答（也是出错后的「重试」）：已有的半截回答被新的取代。 */
+  function regenerateLast() {
+    clearError();
+    followLatest();
+    forceRead.current = false;
+    setSpeechError(undefined);
+    interruptSpeech();
+    void regenerate(thinkingOptions(thinking, capabilities.thinking));
+  }
+
+  /** 改最后一条提问：它和后面的消息都丢掉，图片照旧，用新文字重发。 */
+  function editQuestion(messageId: string, text: string) {
+    const all = messagesRef.current;
+    const index = all.findIndex((item) => item.id === messageId);
+    if (index === -1) return;
+    const kept = all.slice(0, index);
+    // dispatch 里的 skipPending 读的是这个 ref；不先改它，会把截断前的消息写回去。
+    messagesRef.current = kept;
+    setMessages(kept);
+    send(text, imagesOf(all[index]));
+  }
+
+  async function bookmarkAnswer(messageId: string, text: string) {
+    if (text.length > BOOKMARK_TEXT_MAX) {
+      void message.warning(`这条回答超过 ${BOOKMARK_TEXT_MAX} 字，没法整条收藏；可以选中要的部分再收藏。`);
+      return false;
+    }
+    return onBookmark?.(text, messageId);
   }
 
   // 延后到定时器里发：StrictMode 会先挂载再卸载再挂载，卸载时的清理会 stop() 刚发出的请求，
@@ -534,7 +612,13 @@ export function ChatView({
             showWelcome={showWelcome}
             scrollToMessageId={scrollToMessageId}
             starters={starters}
+            todayPlan={todayPlan}
             onStart={(text) => send(text)}
+            onRegenerate={regenerateLast}
+            onBookmarkAnswer={onBookmark && bookmarkAnswer}
+            onEditQuestion={editQuestion}
+            onFollowUp={showFollowUps ? (text) => send(text) : undefined}
+            answerExtra={answerExtra}
             endRef={endRef}
           />
           {error && (
@@ -543,7 +627,19 @@ export function ChatView({
               type="error"
               showIcon
               closable
-              title={`出错了：${describeError(error)}`}
+              title={`出错了：${describeError(error, online)}`}
+              action={
+                !busy && visible.length > 0 ? (
+                  <div className="chat-alert-actions">
+                    <Button size="small" onClick={regenerateLast}>
+                      重试
+                    </Button>
+                    <Button size="small" type="text" onClick={clearError}>
+                      关闭
+                    </Button>
+                  </div>
+                ) : undefined
+              }
               afterClose={clearError}
             />
           )}
@@ -589,6 +685,11 @@ export function ChatView({
         )}
         <SelectionHandles pending={pending} />
         <div className="chat-column">
+          {!online && (
+            <p className="chat-offline" role="status">
+              网络已断开，恢复后可以继续提问。
+            </p>
+          )}
           {asking && (
             <AskStudentCard
               key={asking.key}
@@ -613,6 +714,7 @@ export function ChatView({
             onAutoBoard={autoBoard}
             prefill={prefill?.send ? undefined : prefill}
             initialFiles={initialFiles}
+            draftKey={sessionId}
           />
         </div>
       </div>

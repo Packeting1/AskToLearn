@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 
 from asktolearn.api.auth import require_access_token
@@ -19,6 +19,7 @@ from asktolearn.bank.store import BankMissing, BankStore
 from asktolearn.runtime import Services
 from asktolearn.services.learning import (
     PROFILE_KEYS,
+    AddedConcept,
     AnswerRecord,
     Concept,
     Insights,
@@ -52,6 +53,10 @@ class LearningView(BaseModel):
 class AnswersView(BaseModel):
     items: list[AnswerRecord]
     total: int
+
+
+class ConceptPayload(BaseModel):
+    name: str
 
 
 class ProfilePayload(BaseModel):
@@ -159,6 +164,21 @@ def get_insights(
     """`tz` 是学生时区相对 UTC 的偏移（分钟，东为正）；缺省按服务器本地时区分天。"""
     offset = local_offset_minutes() if tz is None else tz
     return learning.insights(offset)
+
+
+@router.post("/concepts")
+def add_concept(
+    body: ConceptPayload,
+    response: Response,
+    learning: Annotated[LearningStore, Depends(_get_learning)],
+) -> AddedConcept:
+    """把一个知识点加进复习：今天就到期。已经有的不改统计，只把复习提前。"""
+    try:
+        added = learning.add_for_review(body.name)
+    except ValueError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    response.status_code = status.HTTP_201_CREATED if added.created else status.HTTP_200_OK
+    return added
 
 
 @router.delete("/concepts/{name:path}", status_code=status.HTTP_204_NO_CONTENT)

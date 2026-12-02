@@ -1,6 +1,7 @@
 import type { UIMessage } from "ai";
 
 import { forStorage, imagesOf, textOf } from "./messages";
+import { includesFold, snippetAround } from "./search";
 
 /** 侧栏分组的学科（`/classify` 认的四个；它回的 `other` 不在这里，按未分类处理）。 */
 export type ConversationSubject = "politics" | "math2" | "english2" | "cs408";
@@ -31,6 +32,8 @@ export interface ConversationSummary {
    * 有这一项就不再自动重试，免得同一条会话反复打模型、在分组之间来回跳。
    */
   classifiedAt?: number;
+  /** 置顶的时间戳；有它就排在列表最前（后置顶的在上）。取消置顶就删掉这一项。 */
+  pinned?: number;
 }
 
 export type ChildAnchor =
@@ -68,6 +71,24 @@ export interface ConversationGroup {
 }
 
 const TITLE_MAX_CHARS = 30;
+
+/** 搜索最多返回多少条会话。 */
+export const SEARCH_LIMIT = 50;
+
+export interface SearchHit {
+  id: string;
+  title: string;
+  updatedAt: number;
+  pinned?: number;
+  /** 命中消息文字时围绕关键词的一小段；只是标题命中就没有。 */
+  snippet?: string;
+}
+
+export interface SearchOptions {
+  /** 过期的搜索用它丢掉：已取消时尽快返回空结果。 */
+  signal?: AbortSignal;
+  limit?: number;
+}
 
 const DB_NAME = "asktolearn";
 const DB_VERSION = 2;
@@ -199,7 +220,7 @@ interface ListOptions {
 }
 
 export interface HistoryStore {
-  /** 按最近使用排序的会话列表（可按 offset/limit 分批取），不含消息内容和子会话。 */
+  /** 置顶的在前，其余按最近使用排序的会话列表（可按 offset/limit 分批取），不含消息内容和子会话。 */
   list(options?: ListOptions): Promise<ConversationSummary[]>;
   /** 某个主会话下挂着的子会话（BTW），按创建时间排。 */
   children(parentId: string): Promise<ConversationSummary[]>;
@@ -219,6 +240,13 @@ export interface HistoryStore {
    * 只写下 `classifiedAt`（以后不再自动重试），不写 subject / topic。
    */
   setGroup(id: string, group: ConversationGroup | null, at?: number): Promise<void>;
+  /**
+   * 搜标题和消息文字（先标题、再正文，各自按最近更新排）。子会话的命中算在它的主会话头上，
+   * 文件阅读器里的子会话不属于任何主会话，不参与。
+   */
+  search(query: string, options?: SearchOptions): Promise<SearchHit[]>;
+  /** 置顶（传时间戳）或取消置顶（传 null）；只改这一项，不动消息、标题和排序时间。 */
+  setPinned(id: string, at: number | null): Promise<void>;
   /** 删主会话时连它直接挂着的子会话一起删（子会话不再嵌套）。 */
   remove(id: string): Promise<void>;
   clear(): Promise<void>;
@@ -251,48 +279,59 @@ export function openHistory(
       .sort((a, b) => (a.createdAt ?? a.updatedAt) - (b.createdAt ?? b.updatedAt));
   }
 
+  /** 所有主会话的元数据，最近更新的在前。元数据只有标题和时间，几百条也不重。 */
+  async function mainConversations(): Promise<ConversationSummary[]> {
+    const db = await database;
+    const transaction = db.transaction(META_STORE, "readonly");
+    const done = transactionDone(transaction);
+    const all = (await promisifyRequest(
+      transaction.objectStore(META_STORE).index("updatedAt").getAll(),
+    )) as ConversationSummary[];
+    await done;
+    // 子会话只在主会话的消息和文件阅读器里出现，不进侧栏列表；分页也不能数它。
+    return all.filter((meta) => !meta.parentId && !meta.anchor).reverse();
+  }
+
+  /** 这几条会话（主会话加它的子会话）里，第一处命中关键词的消息片段。 */
+  async function firstSnippet(ids: string[], query: string): Promise<string | undefined> {
+    const db = await database;
+    const transaction = db.transaction(CONTENT_STORE, "readonly");
+    const done = transactionDone(transaction);
+    const contents = transaction.objectStore(CONTENT_STORE);
+    let found: string | undefined;
+    for (const id of ids) {
+      const record = (await promisifyRequest(contents.get(id))) as ContentRecord | undefined;
+      for (const message of record?.messages ?? []) {
+        found = snippetAround(textOf(message), query);
+        if (found) break;
+      }
+      if (found) break;
+    }
+    await done;
+    return found;
+  }
+
   return {
     async list(options = {}) {
       const { offset = 0, limit } = options;
-      const db = await database;
-      const transaction = db.transaction(META_STORE, "readonly");
-      const done = transactionDone(transaction);
-      const request = transaction.objectStore(META_STORE).index("updatedAt").openCursor(null, "prev");
-      const items: ConversationSummary[] = [];
-      let skipped = 0;
-      await new Promise<void>((resolve, reject) => {
-        request.onsuccess = () => {
-          const cursor = request.result;
-          if (!cursor || (limit !== undefined && items.length >= limit)) {
-            resolve();
-            return;
-          }
-          const meta = cursor.value as ConversationSummary;
-          // 子会话只在主会话的消息和文件阅读器里出现，不进侧栏列表；分页也不能数它。
-          if (meta.parentId || meta.anchor) {
-            cursor.continue();
-            return;
-          }
-          if (skipped < offset) {
-            skipped += 1;
-            cursor.continue();
-            return;
-          }
-          items.push({
-            id: meta.id,
-            title: meta.title,
-            updatedAt: meta.updatedAt,
-            // 分组字段要跟着列表一起给，侧栏才能直接按学科 / 考点排（旧记录没有，就是未分类）。
-            ...(meta.subject ? { subject: meta.subject } : {}),
-            ...(meta.topic ? { topic: meta.topic } : {}),
-            ...(meta.classifiedAt !== undefined ? { classifiedAt: meta.classifiedAt } : {}),
-          });
-          cursor.continue();
-        };
-        request.onerror = () => reject(request.error ?? new Error("读取会话列表失败"));
-      });
-      await done;
-      return items;
+      const main = await mainConversations();
+      // 置顶项永远在最前，所以分页只在这条拼好的序列上切，置顶项不会跨页重复或丢失。
+      const pinned = main
+        .filter((meta) => meta.pinned !== undefined)
+        .sort((a, b) => (b.pinned ?? 0) - (a.pinned ?? 0));
+      const rest = main.filter((meta) => meta.pinned === undefined);
+      return [...pinned, ...rest]
+        .slice(offset, limit === undefined ? undefined : offset + limit)
+        .map((meta) => ({
+          id: meta.id,
+          title: meta.title,
+          updatedAt: meta.updatedAt,
+          // 分组字段要跟着列表一起给，侧栏才能直接按学科 / 考点排（旧记录没有，就是未分类）。
+          ...(meta.subject ? { subject: meta.subject } : {}),
+          ...(meta.topic ? { topic: meta.topic } : {}),
+          ...(meta.classifiedAt !== undefined ? { classifiedAt: meta.classifiedAt } : {}),
+          ...(meta.pinned !== undefined ? { pinned: meta.pinned } : {}),
+        }));
     },
 
     children: (parentId) => sessionsWhere((meta) => meta.parentId === parentId),
@@ -374,6 +413,7 @@ export function openHistory(
         ...(existing?.classifiedAt !== undefined
           ? { classifiedAt: existing.classifiedAt }
           : {}),
+        ...(existing?.pinned !== undefined ? { pinned: existing.pinned } : {}),
       } satisfies ConversationSummary);
       contents.put({
         id: conversation.id,
@@ -408,6 +448,63 @@ export function openHistory(
           next.subject = group.subject;
           next.topic = group.topic;
         }
+        metas.put(next);
+      }
+      await done;
+    },
+
+    async search(query, { signal, limit = SEARCH_LIMIT } = {}) {
+      const main = await mainConversations();
+      const hits: SearchHit[] = [];
+      const seen = new Set<string>();
+      const hitOf = (meta: ConversationSummary, snippet?: string): SearchHit => ({
+        id: meta.id,
+        title: meta.title,
+        updatedAt: meta.updatedAt,
+        ...(meta.pinned !== undefined ? { pinned: meta.pinned } : {}),
+        ...(snippet ? { snippet } : {}),
+      });
+      for (const meta of main) {
+        if (hits.length >= limit) return hits;
+        if (!includesFold(meta.title, query)) continue;
+        seen.add(meta.id);
+        hits.push(hitOf(meta));
+      }
+
+      const childrenOf = new Map<string, string[]>();
+      const db = await database;
+      const transaction = db.transaction(META_STORE, "readonly");
+      const done = transactionDone(transaction);
+      const everything = (await promisifyRequest(
+        transaction.objectStore(META_STORE).getAll(),
+      )) as ConversationSummary[];
+      await done;
+      for (const meta of everything) {
+        if (!meta.parentId) continue;
+        childrenOf.set(meta.parentId, [...(childrenOf.get(meta.parentId) ?? []), meta.id]);
+      }
+
+      // 正文要一条一条读出来比对，所以按最近更新的顺序走、凑够条数就停。
+      for (const meta of main) {
+        if (hits.length >= limit) break;
+        if (signal?.aborted) return [];
+        if (seen.has(meta.id)) continue;
+        const snippet = await firstSnippet([meta.id, ...(childrenOf.get(meta.id) ?? [])], query);
+        if (snippet) hits.push(hitOf(meta, snippet));
+      }
+      return signal?.aborted ? [] : hits;
+    },
+
+    async setPinned(id, at) {
+      const db = await database;
+      const transaction = db.transaction(META_STORE, "readwrite");
+      const done = transactionDone(transaction);
+      const metas = transaction.objectStore(META_STORE);
+      const existing = (await promisifyRequest(metas.get(id))) as ConversationSummary | undefined;
+      if (existing) {
+        const next: ConversationSummary = { ...existing };
+        if (at === null) delete next.pinned;
+        else next.pinned = at;
         metas.put(next);
       }
       await done;

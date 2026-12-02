@@ -118,6 +118,26 @@ def semantic_search_text(hits: Sequence[tuple[Question, float]], total: int) -> 
     return clip_block("\n\n".join([header, *body]), SEARCH_MAX_CHARS)
 
 
+def weak_text(questions: Sequence[Question], topics: Sequence[str], fallback: bool) -> str:
+    """挑给学生的薄弱题：说明按哪些考点挑的，题号和科目年份要写清楚。"""
+    if not questions:
+        return (
+            "题库里暂时没有能出的选择题（要带参考答案和选项）。"
+            "改用 ask_question 自编一道（题干末尾标「自编」）。"
+        )
+    scope = (
+        "还没有足够的做题记录，这些是按考点随机挑的"
+        if fallback
+        else "按学生的薄弱和到期考点挑的，考点：" + "、".join(topics)
+    )
+    header = (
+        f"{scope}。共 {len(questions)} 道，都是带参考答案的选择题；"
+        "挑一道用 ask_bank_question 出给他（答案都是参考答案，不是官方发布）："
+    )
+    body = [clip_block(question_text(q, stem=200, note=120), QUESTION_MAX_CHARS) for q in questions]
+    return clip_block("\n\n".join([header, *body]), SEARCH_MAX_CHARS)
+
+
 def clip_block(text: str, limit: int) -> str:
     """保留换行的截断，用在已经分好行的块上。"""
     return text if len(text) <= limit else text[: limit - 1] + "…"

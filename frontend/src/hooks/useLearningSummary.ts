@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { BackendConfig } from "../lib/backend";
 import { dueTotal, fetchLearning, fetchNotes } from "../lib/learning";
-import { fetchPlan } from "../lib/plan";
+import { type TodayPlan, fetchPlan, todayPlan } from "../lib/plan";
 
 export interface LearningSummary {
   /** 到期待复习的知识点名（最多 20 个）。 */
@@ -13,6 +13,8 @@ export interface LearningSummary {
   hasConfusion: boolean;
   /** 画像里有考试日期、计划却还是空的：欢迎页该提议制定计划。 */
   needsPlan: boolean;
+  /** 今天的日计划（含逾期）摘要，欢迎页的「今天计划」卡用；没有就是 null。 */
+  todayPlan: TodayPlan | null;
   /** 画像里的目标院校与专业，侧栏和个人资料卡用。 */
   goal: string | null;
   examDaysLeft: number | null;
@@ -23,6 +25,7 @@ const EMPTY: LearningSummary = {
   dueCount: 0,
   hasConfusion: false,
   needsPlan: false,
+  todayPlan: null,
   goal: null,
   examDaysLeft: null,
 };
@@ -50,6 +53,7 @@ export function useLearningSummary(enabled: boolean, config: BackendConfig) {
           needsPlan:
             view.profile.some((item) => item.key === "exam_date" && item.value) &&
             plan.items.length === 0,
+          todayPlan: todayPlan(plan.items, plan.today),
           goal: view.profile.find((item) => item.key === "goal")?.value?.trim() || null,
           examDaysLeft: view.exam_days_left ?? null,
         });

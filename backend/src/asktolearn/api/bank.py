@@ -36,6 +36,7 @@ from asktolearn.bank.models import (
     Attempt,
     BankStats,
     BankSubject,
+    MarkKind,
     PaperDetail,
     PaperRow,
     Question,
@@ -43,10 +44,11 @@ from asktolearn.bank.models import (
     answer_choices,
     is_choice,
 )
+from asktolearn.bank.recommend import recommend
 from asktolearn.bank.store import BankStore
 from asktolearn.runtime import Services
 from asktolearn.services import fsrs
-from asktolearn.services.bank_exercises import concept_of, record_attempt
+from asktolearn.services.bank_exercises import concept_of, record_attempt, weak_concepts
 from asktolearn.services.learning import LearningStore, TextMistake
 from asktolearn.services.llm import quick_model_settings, session_id_for
 
@@ -56,6 +58,7 @@ router = APIRouter(prefix="/bank", dependencies=[Depends(require_access_token)])
 
 DEFAULT_LIMIT = 20
 MAX_LIMIT = 200
+MAX_RECOMMEND = 50
 StatBy = Literal["year", "kind", "tag", "answer"]
 Evidence = Literal["direct", "after_explanation"]
 
@@ -99,6 +102,37 @@ class PaperList(BaseModel):
 class QuestionList(BaseModel):
     questions: list[QuestionOut]
     total: int
+
+
+class MarkOut(BaseModel):
+    question_id: str
+    kind: MarkKind
+    note: str | None
+
+
+class MarkList(BaseModel):
+    marks: list[MarkOut]
+
+
+class MarkPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # null 就是清掉这道题的标记。
+    kind: MarkKind | None
+    note: str | None = Field(default=None, max_length=200)
+
+
+class MarkResult(BaseModel):
+    question_id: str
+    kind: MarkKind | None
+    note: str | None
+
+
+class RecommendOut(BaseModel):
+    questions: list[QuestionOut]
+    # 对上了的薄弱 / 到期考点；为空时 fallback 为真，题是随机挑的。
+    topics: list[str]
+    fallback: bool
 
 
 class TopicOut(BaseModel):
@@ -314,6 +348,7 @@ def list_questions(
     topic: str | None = None,
     chapter: str | None = None,
     q: str | None = None,
+    mark: MarkKind | None = None,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> QuestionList:
@@ -324,10 +359,52 @@ def list_questions(
         topic=topic,
         chapter=chapter,
         query=q,
+        mark=mark,
         limit=limit,
         offset=offset,
     )
     return QuestionList(questions=[question_out(question) for question in questions], total=total)
+
+
+@router.get("/recommend")
+def recommend_questions(
+    bank: Bank,
+    services: Annotated[Services, Depends(get_services)],
+    subject: BankSubject | None = None,
+    limit: Annotated[int, Query(ge=1, le=MAX_RECOMMEND)] = 20,
+    exclude: Annotated[list[str] | None, Query(max_length=MAX_RECOMMEND)] = None,
+) -> RecommendOut:
+    """按学生的薄弱和到期考点挑题（随机排序，每次不同）；没有依据时随机挑，`fallback` 为真。"""
+    result = recommend(
+        bank, weak_concepts(services.learning), subject=subject, limit=limit, exclude=exclude or ()
+    )
+    return RecommendOut(
+        questions=[question_out(question) for question in result.questions],
+        topics=result.topics,
+        fallback=result.fallback,
+    )
+
+
+@router.get("/marks")
+def list_marks(
+    bank: Bank, kind: MarkKind | None = None, subject: BankSubject | None = None
+) -> MarkList:
+    return MarkList(
+        marks=[
+            MarkOut(question_id=mark.question_id, kind=mark.kind, note=mark.note)
+            for mark in bank.marks(kind=kind, subject=subject)
+        ]
+    )
+
+
+@router.put("/marks/{question_id}")
+def put_mark(question_id: str, body: MarkPayload, bank: Bank) -> MarkResult:
+    if bank.question(question_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "没有这道题")
+    bank.set_mark(question_id, body.kind, body.note)
+    return MarkResult(
+        question_id=question_id, kind=body.kind, note=body.note if body.kind else None
+    )
 
 
 @router.get("/topics")

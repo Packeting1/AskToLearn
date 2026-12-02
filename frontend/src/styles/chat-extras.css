@@ -1,0 +1,118 @@
+/* 回答操作栏的补充、一键追问、编辑提问、断网提示。基础的 .answer-actions 在 App.css。 */
+
+.answer-actions .ant-btn.is-on {
+  color: var(--accent);
+}
+
+/* 视觉尺寸不变，命中区向外扩到 44pt；按钮间距 6px，扩出去的部分不会互相压住。 */
+@media (pointer: coarse) {
+  .answer-actions .ant-btn {
+    position: relative;
+  }
+
+  .answer-actions .ant-btn::after {
+    position: absolute;
+    inset: -4px -2px;
+    content: "";
+  }
+}
+
+.follow-ups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.follow-up {
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  font-family: inherit;
+  font-size: var(--text-footnote);
+  color: var(--accent);
+  cursor: pointer;
+  background: var(--quote);
+  border: 0.5px solid var(--separator-hairline);
+  border-radius: var(--radius-pill);
+  transition: transform var(--dur-press) var(--ease-out);
+}
+
+.follow-up:active {
+  transform: scale(0.96);
+}
+
+.follow-up:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .follow-up:hover {
+    border-color: var(--accent);
+  }
+}
+
+@media (pointer: coarse) {
+  .follow-up {
+    min-height: var(--row-min);
+  }
+}
+
+/* 「编辑」：只在最后一条提问下面，淡淡的，不抢提问本身。 */
+.question-edit-btn {
+  color: var(--muted);
+}
+
+@media (pointer: coarse) {
+  .question-edit-btn.ant-btn {
+    min-width: var(--row-min);
+    height: var(--row-min);
+  }
+}
+
+.question-editor {
+  align-self: flex-end;
+  width: min(100%, 520px);
+  padding: var(--space-3);
+  background: var(--quote);
+  border: 0.5px solid var(--separator-hairline);
+  border-radius: var(--radius-lg);
+}
+
+.question-editor-note {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-caption);
+  color: var(--muted);
+}
+
+.question-editor-actions {
+  display: flex;
+  gap: var(--space-2);
+  justify-content: flex-end;
+  margin-top: var(--space-3);
+}
+
+@media (pointer: coarse) {
+  .question-editor-actions .ant-btn {
+    min-height: var(--row-min);
+  }
+}
+
+.chat-alert-actions {
+  display: flex;
+  gap: var(--space-1);
+}
+
+/* 断网时输入框上方的一行提示，不打断输入。 */
+.chat-offline {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-caption);
+  color: var(--muted);
+  text-align: center;
+}
+
+@media (pointer: coarse) {
+  .chat-alert .ant-btn {
+    min-height: var(--row-min);
+  }
+}

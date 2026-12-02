@@ -1,0 +1,93 @@
+/* 欢迎页的「今天计划」卡：和 AI 建议卡同属「卡片」层——--quote 底、细描边、--radius-lg。
+   内容静止，不做入场动画；起手按钮下面的整体淡入由 .welcome 的子元素统一负责。 */
+.today-plan {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(420px, 100%);
+  min-height: var(--row-min);
+  padding: var(--space-3) var(--space-4);
+  font-family: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+  background: var(--quote);
+  border: 0.5px solid var(--separator-hairline);
+  border-radius: var(--radius-lg);
+  transition: transform var(--dur-press) var(--ease-out);
+}
+
+.today-plan:active {
+  transform: scale(0.99);
+}
+
+.today-plan-head {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+}
+
+.today-plan-head strong {
+  font-size: var(--text-subheadline);
+}
+
+.today-plan-count {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-caption);
+  color: var(--muted);
+}
+
+.today-plan-chevron {
+  align-self: center;
+  font-size: var(--text-caption);
+  color: var(--label-tertiary);
+}
+
+.today-plan-item {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.today-plan-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-footnote);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.today-plan-text.is-done {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.today-plan-bar {
+  flex: none;
+  width: 72px;
+  height: 4px;
+  overflow: hidden;
+  background: var(--ant-color-fill-quaternary);
+  border-radius: var(--radius-pill);
+}
+
+/* scaleX 而不是动 width：只走合成层。 */
+.today-plan-bar > span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .today-plan {
+    transition: none;
+  }
+
+  .today-plan:active {
+    transform: none;
+  }
+}

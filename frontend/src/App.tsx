@@ -20,6 +20,7 @@ import { LearningPanel } from "./components/LearningPanel";
 import { NotebookPanel } from "./components/NotebookPanel";
 import { ProfilePage } from "./components/ProfilePage";
 import { QuickChat } from "./components/QuickChat";
+import { ReviewButton } from "./components/ReviewButton";
 import { AnswerHistory } from "./components/profile/AnswerHistory";
 import { ExamHistory } from "./components/profile/ExamHistory";
 import { ExamSession } from "./components/exam/ExamSession";
@@ -44,7 +45,7 @@ import {
   hasSavedConfig,
   updateConfig,
 } from "./lib/backend";
-import { type ActionName, planAction } from "./lib/actions";
+import { type BankTab, type UiAction, planAction } from "./lib/actions";
 import { type Stroke, boardAnchorId, boardImage, boardSignature } from "./lib/board";
 import { boardReference } from "./lib/boardReference";
 import { type BoardSaver, createBoardSaver } from "./lib/boardSave";
@@ -131,6 +132,7 @@ function Workspace({
   const [learningTab, setLearningTab] = useState<LearningTab>("learning");
   /** 错题本「再批一次」：打开题库并预填这道题的作答。 */
   const [bankTarget, setBankTarget] = useState<{ questionId: string; text: string }>();
+  const [bankTab, setBankTab] = useState<BankTab>();
   /** 快捷提问：试卷 / 真题里「问 AI」用，浮在当前界面右下角，关闭即毁、不进会话列表。 */
   const [quickAsk, setQuickAsk] = useState<{ id: string; prompt: string; examId?: string }>();
   /** 从成绩页去了主对话之后留着的一颗「回试卷成绩」。 */
@@ -465,7 +467,7 @@ function Workspace({
   }
 
   /** 学生接受了 AI 的建议：只调界面上已有的入口，功能不可用时说一句、不报错。 */
-  function runAction(action: ActionName): boolean {
+  function runAction(action: UiAction): boolean {
     const plan = planAction(action, { capabilities, dueNames: summary.dueNames });
     if (plan.kind === "unavailable") {
       void message.info(plan.message);
@@ -477,7 +479,8 @@ function Workspace({
     }
     resetViews();
     if (plan.kind === "drawer") {
-      if (plan.tab) setLearningTab(plan.tab);
+      if (plan.name === "learning" && plan.tab) setLearningTab(plan.tab);
+      if (plan.name === "bank") setBankTab(plan.tab);
       dispatch({ type: "drawer:open", name: plan.name });
       return true;
     }
@@ -516,6 +519,7 @@ function Workspace({
 
   // 做成稳定引用：题库面板的取数 effect 依赖它，内联箭头会让每次渲染都中止重取。
   const clearBankTarget = useCallback(() => setBankTarget(undefined), []);
+  const clearBankTab = useCallback(() => setBankTab(undefined), []);
 
   /** 离开问卷：记下「以后再说」，之后只能从设置或个人资料里进。 */
   function closeSurvey() {
@@ -534,12 +538,14 @@ function Workspace({
   }
 
   /** 收藏选中的文字；来源记下会话和消息，笔记本里才能跳回来。 */
-  async function bookmark(text: string, source?: BookmarkSource) {
+  async function bookmark(text: string, source?: BookmarkSource): Promise<boolean> {
     try {
       await addBookmark(text, source);
       void message.success("已收藏");
+      return true;
     } catch (error) {
       void message.error(error instanceof Error ? error.message : "收藏失败");
+      return false;
     }
   }
 
@@ -597,6 +603,8 @@ function Workspace({
       onNew={() => startNew()}
       onSelect={(id) => void openConversation(id)}
       onRename={(id, next) => void history.rename(id, next)}
+      onPin={(id, pinned) => void history.pin(id, pinned)}
+      onSearch={history.search}
       onDelete={(id) => void deleteConversation(id)}
       onLoadMore={history.loadMore}
       profile={{
@@ -685,7 +693,7 @@ function Workspace({
       onBookmark={
         capabilities.learning
           ? (text, messageId) =>
-              void bookmark(text, {
+              bookmark(text, {
                 conversation_id: activeChild.id,
                 message_id: messageId ?? null,
                 title: activeChild.anchor.kind === "file" ? activeChild.anchor.name : `${title} · 顺便一提`,
@@ -777,10 +785,15 @@ function Workspace({
           autoSend={session.autoSend}
           initialQuote={session.quote}
           scrollToMessageId={session.scrollTo}
+          showFollowUps
+          // 加入复习后到期数会变，侧栏徽标和起手按钮要跟着换
+          answerExtra={
+            capabilities.learning ? () => <ReviewButton onAdded={refreshLearning} /> : undefined
+          }
           onBookmark={
             capabilities.learning
               ? (text, messageId) =>
-                  void bookmark(text, {
+                  bookmark(text, {
                     conversation_id: session.id,
                     message_id: messageId ?? null,
                     title,
@@ -794,6 +807,7 @@ function Workspace({
             summary.dueCount,
             summary.needsPlan,
           )}
+          todayPlan={summary.todayPlan}
           childSessions={childSessions}
           onOpenChild={(id) => void openChild(id)}
           onQuoteChild={(quote, messageId) => draftChild(messageId, { quote })}
@@ -931,6 +945,8 @@ function Workspace({
           onBookmark={capabilities.learning ? (text) => void bookmark(text) : undefined}
           target={bankTarget}
           onTargetUsed={clearBankTarget}
+          requestedTab={bankTab}
+          onTabUsed={clearBankTab}
           vision={capabilities.vision}
           embedding={capabilities.embedding}
           bankMode={preferences.bankMode}

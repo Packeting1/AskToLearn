@@ -4,15 +4,19 @@ import {
   EditOutlined,
   LineChartOutlined,
   PlusOutlined,
+  PushpinFilled,
+  PushpinOutlined,
   ReadOutlined,
+  SearchOutlined,
   SettingOutlined,
   SolutionOutlined,
 } from "@ant-design/icons";
 import { Conversations, type ConversationItemType } from "@ant-design/x";
 import { App as AntApp, Badge, Button, Empty, Input } from "antd";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Loading } from "./Loading";
+import "../styles/conversation-search.css";
 import {
   UNCLASSIFIED_KEY,
   UNCLASSIFIED_LABEL,
@@ -23,7 +27,17 @@ import {
   subjectKey,
   topicKey,
 } from "../lib/conversationGroups";
-import type { ConversationSummary } from "../lib/history";
+import type { ConversationSummary, SearchHit, SearchOptions } from "../lib/history";
+import { normalizeQuery, splitHighlight } from "../lib/search";
+
+/** 停止输入这么久才开始搜：搜正文要逐条读 IndexedDB，边打字边搜太浪费。 */
+const SEARCH_DEBOUNCE_MS = 250;
+
+function Highlighted({ text, query }: { text: string; query: string }): ReactNode {
+  return splitHighlight(text, query).map((part, index) =>
+    part.hit ? <mark key={index}>{part.text}</mark> : part.text,
+  );
+}
 
 interface ConversationPanelProps {
   items: ConversationSummary[];
@@ -34,6 +48,10 @@ interface ConversationPanelProps {
   onSelect: (id: string) => void;
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
+  /** 置顶或取消置顶；不传就没有这个菜单项。 */
+  onPin?: (id: string, pinned: boolean) => void;
+  /** 搜标题和消息文字；不传就不显示搜索框。 */
+  onSearch?: (query: string, options?: SearchOptions) => Promise<SearchHit[]>;
   onOpenSettings: () => void;
   onLoadMore: () => void;
   /** 后端开了记忆才显示"我的学习"；`dueCount` 是到期待复习的知识点数，显示成徽标。 */
@@ -55,6 +73,8 @@ export function ConversationPanel({
   onSelect,
   onRename,
   onDelete,
+  onPin,
+  onSearch,
   onOpenSettings,
   onLoadMore,
   learning,
@@ -71,6 +91,31 @@ export function ConversationPanel({
   const [collapsed, setCollapsed] = useState<string[]>(() => loadCollapsed());
   const collapsedSet = useMemo(() => new Set(collapsed), [collapsed]);
   const expandedOnce = useRef<string | null>(null);
+
+  const [query, setQuery] = useState("");
+  const needle = normalizeQuery(query);
+  const searching = onSearch !== undefined && needle !== "";
+  /** 带着它对应的关键词存，关键词一变就知道手里的结果是过期的、还在等新的。 */
+  const [found, setFound] = useState<{ query: string; hits: SearchHit[]; failed: boolean }>();
+
+  useEffect(() => {
+    if (!onSearch || !needle) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      onSearch(needle, { signal: controller.signal }).then(
+        (hits) => {
+          if (!controller.signal.aborted) setFound({ query: needle, hits, failed: false });
+        },
+        () => {
+          if (!controller.signal.aborted) setFound({ query: needle, hits: [], failed: true });
+        },
+      );
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [needle, onSearch]);
 
   const toggle = useCallback((key: string) => {
     setCollapsed((current) => {
@@ -103,9 +148,9 @@ export function ConversationPanel({
   // 不依赖 loadingMore：读失败后它会变回 false，依赖它就会没完没了地重试（onLoadMore 自己防重入）。
   useEffect(() => {
     const element = listRef.current;
-    if (!element || !hasMore) return;
+    if (!element || !hasMore || searching) return;
     if (element.scrollHeight <= element.clientHeight + 8) onLoadMore();
-  }, [items.length, hasMore, onLoadMore]);
+  }, [items.length, hasMore, onLoadMore, searching]);
 
   function askRename(item: ConversationItemType) {
     const current = items.find((entry) => entry.id === item.key)?.title ?? "";
@@ -147,16 +192,28 @@ export function ConversationPanel({
     return (
       <Conversations
         activeKey={activeId}
-        items={list.map((item) => ({ key: item.id, label: item.title }))}
+        items={list.map((item) => ({
+          key: item.id,
+          label: item.title,
+          ...(item.pinned !== undefined ? { icon: <PushpinFilled className="pin-mark" /> } : {}),
+        }))}
         onActiveChange={(key) => onSelect(String(key))}
         menu={(item) => ({
           items: [
+            ...(onPin
+              ? [
+                  items.find((entry) => entry.id === item.key)?.pinned !== undefined
+                    ? { key: "unpin", label: "取消置顶", icon: <PushpinOutlined /> }
+                    : { key: "pin", label: "置顶", icon: <PushpinOutlined /> },
+                ]
+              : []),
             { key: "rename", label: "重命名", icon: <EditOutlined /> },
             { key: "delete", label: "删除", icon: <DeleteOutlined />, danger: true },
           ],
           onClick: ({ key, domEvent }) => {
             domEvent.stopPropagation();
-            if (key === "rename") askRename(item);
+            if (key === "pin" || key === "unpin") onPin?.(String(item.key), key === "pin");
+            else if (key === "rename") askRename(item);
             else if (key === "delete") askDelete(item);
           },
         })}
@@ -193,6 +250,43 @@ export function ConversationPanel({
     );
   }
 
+  function searchResults() {
+    if (found?.query !== needle) {
+      return (
+        <div className="search-status">
+          <Loading size={16} />
+        </div>
+      );
+    }
+    if (found.failed) return <p className="search-status">搜索失败了，稍后再试</p>;
+    if (found.hits.length === 0) {
+      return <p className="search-status">没有找到包含“{needle}”的会话</p>;
+    }
+    return (
+      <ul className="search-results">
+        {found.hits.map((hit) => (
+          <li key={hit.id}>
+            <button
+              type="button"
+              className={`search-hit${hit.id === activeId ? " active" : ""}`}
+              onClick={() => onSelect(hit.id)}
+            >
+              <span className="search-hit-title">
+                {hit.pinned !== undefined && <PushpinFilled className="pin-mark" />}
+                <Highlighted text={hit.title} query={needle} />
+              </span>
+              {hit.snippet && (
+                <span className="search-hit-snippet">
+                  <Highlighted text={hit.snippet} query={needle} />
+                </span>
+              )}
+            </button>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
   return (
     <div className="sidebar-inner">
       <div className="brand">
@@ -204,6 +298,20 @@ export function ConversationPanel({
         新对话
       </Button>
 
+      {onSearch && (
+        <Input
+          className="sidebar-search"
+          allowClear
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          prefix={<SearchOutlined />}
+          placeholder="搜索会话"
+          aria-label="搜索会话"
+          enterKeyHint="search"
+          maxLength={100}
+        />
+      )}
+
       <div
         className="conversation-list"
         ref={listRef}
@@ -213,16 +321,25 @@ export function ConversationPanel({
           if (
             hasMore &&
             !loadingMore &&
+            !searching &&
             element.scrollHeight - element.scrollTop - element.clientHeight < 80
           ) {
             onLoadMore();
           }
         }}
       >
-        {items.length === 0 ? (
+        {searching ? (
+          searchResults()
+        ) : items.length === 0 ? (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有历史会话" />
         ) : (
           <>
+            {groups.pinned.length > 0 && (
+              <>
+                <p className="sidebar-section-title">置顶</p>
+                {conversationList(groups.pinned)}
+              </>
+            )}
             {groups.classified ? (
               <div className="conversation-groups">
                 {groups.subjects.map((group) => {
@@ -275,10 +392,12 @@ export function ConversationPanel({
                 )}
               </div>
             ) : (
-              <>
-                <p className="sidebar-section-title">最近</p>
-                {conversationList(items)}
-              </>
+              groups.unclassified.length > 0 && (
+                <>
+                  <p className="sidebar-section-title">最近</p>
+                  {conversationList(groups.unclassified)}
+                </>
+              )
             )}
             {(hasMore || loadingMore) && (
               <div className="load-more">

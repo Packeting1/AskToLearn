@@ -1,0 +1,25 @@
+/* 弹层里一行输入 + 确认；触屏上两者都够 44pt。 */
+.review-form {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  width: min(320px, calc(100vw - 64px));
+}
+
+.review-form .ant-input {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (pointer: coarse) {
+  .review-button.ant-btn,
+  .review-form .ant-btn,
+  .review-form .ant-input {
+    min-height: var(--row-min);
+  }
+
+  /* 小于 16px 的输入框在 iOS 上聚焦会整页放大。 */
+  .review-form .ant-input {
+    font-size: 16px;
+  }
+}

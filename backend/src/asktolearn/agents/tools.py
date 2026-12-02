@@ -24,8 +24,15 @@ from asktolearn.agents.context import TutorAgent, TutorDeps
 from asktolearn.bank import embeddings
 from asktolearn.bank.embeddings import Embedder
 from asktolearn.bank.models import BankSubject
+from asktolearn.bank.recommend import recommend
 from asktolearn.bank.store import BankMissing, BankStore
-from asktolearn.bank.text import NO_BANK, search_text, semantic_search_text, stats_text
+from asktolearn.bank.text import (
+    NO_BANK,
+    search_text,
+    semantic_search_text,
+    stats_text,
+    weak_text,
+)
 from asktolearn.services import bank_exercises
 from asktolearn.services.actions import (
     ACTIONS,
@@ -61,6 +68,8 @@ logger = logging.getLogger(__name__)
 # 学生不该被一个劲儿地盘问：一次对话里最多两次。
 MAX_STUDENT_QUESTIONS = 2
 MAX_SEARCH = 10
+# 一次挑几道：多了模型会挨个出题，学生做不完。
+MAX_WEAK_QUESTIONS = 5
 MAX_VISUAL_BYTES = 20 * 1024
 
 ASK_QUESTION_DESCRIPTION = """\
@@ -93,6 +102,11 @@ EXAM_STATS_DESCRIPTION = """\
 SEARCH_QUESTIONS_DESCRIPTION = """\
 按科目、年份、题型、考点或关键词取历年真题全文（含参考答案和解析），用来挑题或讲题。
 出真题先在这里找到合适的题，再用 ask_bank_question 交给学生作答。年份题号记下来，回答里标明来源。"""
+
+PICK_WEAK_QUESTIONS_DESCRIPTION = """\
+按学生的掌握度挑真题：从学习记录里找出薄弱和到期的考点，优先取这些考点下他还没做对的题。
+学生说「来道题练练」「针对我的薄弱点出题」，或你想检验他刚讲的考点时用它；
+挑到题号再用 ask_bank_question 出给他。没有做题记录时它按考点随机挑，会说明这一点。"""
 
 SEMANTIC_SEARCH_DESCRIPTION = """\
 用学生自己的话找历年真题：按意思匹配，措辞不必和题干一致
@@ -328,10 +342,13 @@ class PlanEntry(BaseModel):
 def _register_bank_tools(
     agent: TutorAgent,
     bank: BankStore,
+    learning: LearningStore | None,
     embedder: Embedder | None,
     query_instruction: str | None = None,
 ) -> None:
-    """真题工具只在配置了题库时注册；库还没导入时由工具自己说一句，不让提问失败。"""
+    """真题工具只在配置了题库时注册；库还没导入时由工具自己说一句，不让提问失败。
+
+    按掌握度挑题要读学习记录，没有学习存储时不注册。"""
 
     @agent.tool_plain(name="exam_stats", description=EXAM_STATS_DESCRIPTION)
     def exam_stats(
@@ -372,6 +389,26 @@ def _register_bank_tools(
         if reason is not None:
             raise ModelRetry(reason)
         raise CallDeferred
+
+    if learning is not None:
+
+        @agent.tool_plain(name="pick_weak_questions", description=PICK_WEAK_QUESTIONS_DESCRIPTION)
+        def pick_weak_questions(
+            subject: BankSubject | None = None,
+            limit: Annotated[int, Field(ge=1, le=MAX_WEAK_QUESTIONS)] = 3,
+        ) -> str:
+            try:
+                result = recommend(
+                    bank,
+                    bank_exercises.weak_concepts(learning),
+                    subject=subject,
+                    limit=limit,
+                    askable=True,
+                )
+            except (BankMissing, sqlite3.Error):
+                logger.warning("按掌握度挑题失败", exc_info=True)
+                return NO_BANK
+            return weak_text(result.questions, result.topics, result.fallback)
 
     if embedder is None:
         return
@@ -513,4 +550,4 @@ def register_tools(
     if plan is not None:
         _register_plan_tools(agent, plan)
     if bank is not None:
-        _register_bank_tools(agent, bank, embedder, embedding_query_instruction)
+        _register_bank_tools(agent, bank, learning, embedder, embedding_query_instruction)

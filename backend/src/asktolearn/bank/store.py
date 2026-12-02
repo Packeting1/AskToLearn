@@ -14,7 +14,7 @@ import sqlite3
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from asktolearn.bank.models import (
     AnswerShare,
@@ -23,11 +23,13 @@ from asktolearn.bank.models import (
     ChapterTopics,
     ImportedPaper,
     ImportedQuestion,
+    MarkKind,
     PaperCounts,
     PaperDetail,
     PaperRow,
     PublicQuestion,
     Question,
+    QuestionMark,
     RubricRow,
     SectionRow,
     StatGroup,
@@ -43,6 +45,8 @@ from asktolearn.bank.models import (
     parse_choice_letters,
 )
 from asktolearn.bank.schema import SCHEMA
+from asktolearn.bank.topics import attach as attach_topic_functions
+from asktolearn.bank.topics import canonical
 from asktolearn.services.database import Database
 
 if TYPE_CHECKING:
@@ -67,7 +71,7 @@ _PUBLIC_FIELDS = (
     "q.options",
     "q.images",
     "q.tags",
-    "q.topic",
+    "topic_display(p.subject, q.topic)",
     "q.chapter",
     "q.verify",
     "q.retired",
@@ -93,9 +97,11 @@ _COUNT_COLUMNS = (
     " WHEN json_type(q.answer, '$.choices') = 'array' THEN 0 ELSE 1 END), 0) AS text"
 )
 # 考点按标签匹配：标签里除了细的考点，还有「高数」「马原」这样的大类，学生和模型都按它们问。
-_TOPIC_MATCH = "EXISTS (SELECT 1 FROM json_each(q.tags) WHERE value = ?)"
+# 标签存的是来源的原写法，所以再按归并键比一次（`topic_key` 由 bank/topics.py 装在连接上）。
+_TOPIC_MATCH = "EXISTS (SELECT 1 FROM json_each(q.tags) WHERE value = ? OR topic_key(value) = ?)"
 # 408 的章原来也只是一个标签（tags[1]），所以按章筛选同样走标签，老库不用回填。
-_CHAPTER_MATCH = _TOPIC_MATCH
+_CHAPTER_MATCH = "EXISTS (SELECT 1 FROM json_each(q.tags) WHERE value = ?)"
+_MARK_MATCH = "EXISTS (SELECT 1 FROM question_marks m WHERE m.question_id = q.id AND m.kind = ?)"
 _ANSWER_KEY = (
     "CASE WHEN json_type(q.answer, '$.choices') = 'array' THEN"
     " (SELECT group_concat(char(65 + value), '') FROM"
@@ -273,6 +279,7 @@ def _filters(
     query: str | None = None,
     since: int | None = None,
     until: int | None = None,
+    mark: str | None = None,
 ) -> tuple[str, list[Any]]:
     """列表、搜索和统计共用的筛选条件；作废的题一律不算。"""
     where = ["q.retired = 0"]
@@ -294,10 +301,13 @@ def _filters(
         params.append(kind)
     if topic is not None:
         where.append(_TOPIC_MATCH)
-        params.append(topic)
+        params.extend((topic, canonical(topic)))
     if chapter is not None:
         where.append(_CHAPTER_MATCH)
         params.append(chapter)
+    if mark is not None:
+        where.append(_MARK_MATCH)
+        params.append(mark)
     if query:
         pattern = f"%{_like(query)}%"
         # 和 search_keywords 同一口径：题干、选项、考点都算命中，否则没配嵌入时同一个搜索框
@@ -346,7 +356,7 @@ class BankStore:
     def _connect(self) -> sqlite3.Connection:
         if not self.path.exists():
             raise BankMissing("还没有导入题库：先在后端运行导入命令（见 AGENTS.md）")
-        return self._db.connect()
+        return attach_topic_functions(self._db.connect())
 
     def save_paper(self, paper: ImportedPaper) -> None:
         """一份试卷一个事务；`verify='manual'` 的题原样保留（连同作废标记）。"""
@@ -523,11 +533,13 @@ class BankStore:
         """该科的考点受控词表：408 有章分组，其它科只有一章（空名字）。
 
         导入时按该科的题重算；老库由 `migrate_chapter` 补一次，之后没导入过也不会是空的。
+        写法不同的同一考点（见 `bank/topics.py`）在这里并成一项，题数相加。
         """
         with contextlib.closing(self._connect()) as connection:
             rows = connection.execute(
-                "SELECT chapter, topic, questions FROM topics WHERE subject = ?"
-                " ORDER BY chapter, questions DESC, topic",
+                "SELECT chapter, topic_display(subject, topic) AS shown, SUM(questions) AS total"
+                " FROM topics WHERE subject = ? GROUP BY chapter, shown"
+                " ORDER BY chapter, total DESC, shown",
                 (subject,),
             ).fetchall()
         grouped: dict[str, list[TopicCount]] = {}
@@ -544,11 +556,18 @@ class BankStore:
         topic: str | None = None,
         chapter: str | None = None,
         query: str | None = None,
+        mark: str | None = None,
         limit: int = 20,
         offset: int = 0,
     ) -> tuple[list[PublicQuestion], int]:
         clause, params = _filters(
-            subject=subject, year=year, kind=kind, topic=topic, chapter=chapter, query=query
+            subject=subject,
+            year=year,
+            kind=kind,
+            topic=topic,
+            chapter=chapter,
+            query=query,
+            mark=mark,
         )
         source = f" FROM questions q JOIN papers p ON p.id = q.paper_id WHERE {clause}"
         with contextlib.closing(self._connect()) as connection:
@@ -630,7 +649,7 @@ class BankStore:
         group_by = {
             "year": "CAST(p.year AS TEXT)",
             "kind": "q.kind",
-            "tag": "tag.value",
+            "tag": "topic_display(p.subject, tag.value)",
             "answer": _ANSWER_KEY,
         }[by]
         with contextlib.closing(self._connect()) as connection:
@@ -780,6 +799,65 @@ class BankStore:
                 (question_id,),
             ).fetchall()
         return [(str(row[0]), str(row[1] or ""), str(row[2] or ""), str(row[3])) for row in rows]
+
+    # ---- 标记 ----
+
+    def set_mark(self, question_id: str, kind: MarkKind | None, note: str | None = None) -> None:
+        """一题一个标记；`kind` 为 None 就是清除。"""
+        with contextlib.closing(self._connect()) as connection, connection:
+            if kind is None:
+                connection.execute(
+                    "DELETE FROM question_marks WHERE question_id = ?", (question_id,)
+                )
+                return
+            connection.execute(
+                "INSERT INTO question_marks (question_id, kind, note, created_at)"
+                " VALUES (?, ?, ?, ?) ON CONFLICT (question_id) DO UPDATE SET"
+                " kind = excluded.kind, note = excluded.note, created_at = excluded.created_at",
+                (question_id, kind, note, _now()),
+            )
+
+    def marks(
+        self, *, kind: MarkKind | None = None, subject: str | None = None
+    ) -> list[QuestionMark]:
+        """标记过的题（作废的不算），新标的在前。"""
+        clause, params = _filters(subject=subject)
+        if kind is not None:
+            clause += " AND m.kind = ?"
+            params.append(kind)
+        with contextlib.closing(self._connect()) as connection:
+            rows = connection.execute(
+                "SELECT m.question_id, m.kind, m.note, m.created_at FROM question_marks m"
+                " JOIN questions q ON q.id = m.question_id JOIN papers p ON p.id = q.paper_id"
+                f" WHERE {clause} ORDER BY m.created_at DESC, m.question_id",
+                params,
+            ).fetchall()
+        return [QuestionMark(str(r[0]), cast(MarkKind, r[1]), r[2], str(r[3])) for r in rows]
+
+    def recommend_pool(
+        self, *, subject: str | None = None, askable: bool = False
+    ) -> list[tuple[str, str, str, int | None]]:
+        """推荐用的题池：(题目 id, 考点归并键, 展示名, 最近一次作答的结果)。
+
+        结果是 1 答对、0 答错、-1 作答了但没有对错（文本题没批改）、None 没做过。
+        `askable` 只留带参考答案和选项的选择题，也就是 ask_bank_question 能出的那些。
+        """
+        clause, params = _filters(subject=subject)
+        clause += " AND q.verify <> 'missing_answer'"
+        if askable:
+            clause += (
+                " AND json_array_length(q.answer, '$.choices') > 0"
+                " AND json_array_length(q.options) > 0"
+            )
+        with contextlib.closing(self._connect()) as connection:
+            rows = connection.execute(
+                "SELECT q.id, topic_key(q.topic), topic_display(p.subject, q.topic),"
+                " (SELECT COALESCE(a.correct, -1) FROM attempts a WHERE a.question_id = q.id"
+                " ORDER BY a.created_at DESC, a.rowid DESC LIMIT 1)"
+                f" FROM questions q JOIN papers p ON p.id = q.paper_id WHERE {clause}",
+                params,
+            ).fetchall()
+        return [(str(r[0]), str(r[1]), str(r[2]), r[3]) for r in rows]
 
     # ---- 作答与评分表 ----
 

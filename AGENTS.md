@@ -11,7 +11,8 @@
 - 已完成（题库 4a）：政治 / 数学二 / 英语二 / 408 的历年真题已经能导入独立题库（`python -m asktolearn.bank.cli import`），有试卷 / 题目 / 统计 / 作答判分 / 校对接口和配置页的题库区（见"历年真题题库"）。真题的 AI 工具（`search_questions`、`exam_stats`、`ask_bank_question`）已经接进 Agent（见"教学工具与外部工具协议"），前端「真题」入口、练习页、模拟考和命题规律页已经做好（见"真题题库前端"）。
 - 已完成（主观题批改 4c）：`POST /bank/grade` 把参考答案拆成采分点清单（首次生成后缓存、管理员可改或重新生成），模型只逐点判命中程度、分数由服务端换算，结果写进作答存档并折算成掌握度（见"主观题批改"）。前端在练习 / 试卷页的文本题下方接了「AI 批改」：文字或答案图片、采分点得分表、第一处错因、批注框叠加在答案图片上，见"主观题批改界面"。
 - 已完成（模拟考试 4d）：整份真题卷和按近年结构从题库拼的仿真卷、考场（保存续考、倒计时、交卷前不泄露答案）、选择题服务端判分、主观题逐题批改、成绩分析、Word 导出（见"模拟考试"），前端考场、成绩页、打印与导出见"模拟考试界面"。
-- 计划中（范围和数据源结论见 `docs/TODO.md` 第六、七节）：题库的语义检索与 RAG（4e）。题库原始数据和盘点报告放仓库外，**不进仓库**，只存后端数据目录。
+- 已完成（语义检索 4e）：题库的题可以用云端 OpenAI 兼容嵌入接口算向量，学生用一句话描述题意时按意思找题，和关键词结果用 RRF 合并；没配嵌入或嵌入服务出错时退回纯关键词。见「语义检索」。
+- 计划中（范围和数据源结论见 `docs/TODO.md` 第六、七节）：题库的 RAG（检索到题后把原文片段拼进提示词，4e 只做了检索）。题库原始数据和盘点报告放仓库外，**不进仓库**，只存后端数据目录。
 - 未完成：Harness 的 Guardrails 与 Planning、sidecar 打包（目前桌面端需要手动先启动后端）、令牌的安全存储（目前存在前端 localStorage）、记忆的开关（现在只有环境变量；查看、修改记忆在「个人资料 → AI 的记忆」里）。
 - 已决定：LLM 用 OpenCode Go（用户订阅）上的 DeepSeek V4.1 Flash，**思考不关闭**；厂商和模型只在后端配置；iPad 端只填后端地址；STT / TTS 用远程部署的 OpenAI 兼容服务（mlx-audio，地址在部署时用环境变量或配置页填，形如 `http://<语音服务器>:<端口>/v1`）：STT 是 `mlx-community/Qwen3-ASR-1.7B-8bit`，TTS 是 `mlx-community/fish-audio-drama-3-4bit`（用参考音频克隆音色）。
 - 默认模型是离线的 `test`：返回固定文本，用来调试界面。连接真实模型和语音服务在配置页 `/admin` 里填，或见 `backend/.env.example`。STT / TTS 已写入 `backend/data/config.json`，LLM 的 API Key 还没填。
@@ -40,9 +41,9 @@ FastAPI 后端
    ├─ /chat          → pydantic-ai Agent（流式输出，支持图片；请求体可带 thinking 覆盖这一条的思考强度、client_context 告诉模型画板和正在读的文件；出题、询问学生、看画板由前端执行）→ 配置的 LLM
    ├─ /stt           → 转发到 OpenAI 兼容的 /audio/transcriptions（如 mlx-audio + Qwen3-ASR）
    ├─ /tts           → 转发到 OpenAI 兼容的 /audio/speech（如 mlx-audio + Qwen3-TTS），流式透传音频
-   ├─ /capabilities  → {vision, stt, tts, thinking, learning, quiz, visual, board_view, ask_student, board_glance, bank}，前端据此显示或隐藏按钮
+   ├─ /capabilities  → {vision, stt, tts, thinking, learning, quiz, visual, board_view, ask_student, board_glance, bank, embedding}，前端据此显示或隐藏按钮
    ├─ /board/glance  → 画板旁观：收一张画板图，用同一个模型做一次无工具、无记忆的单轮判断，有明显错误才回一句，否则 `{note: null}`
-   ├─ /bank          → 历年真题：试卷、题目、统计、作答判分、主观题批改与评分表、模拟考试（组卷 / 考场 / 交卷 / 批改 / 成绩 / Word 导出）、校对、素材图片；库由导入命令建立，没导入时返回 404
+   ├─ /bank          → 历年真题：试卷、题目、统计、作答判分、主观题批改与评分表、模拟考试（组卷 / 考场 / 交卷 / 批改 / 成绩 / Word 导出）、校对、素材图片、关键词 + 语义混合检索（`/bank/search`，建索引在 `/bank/embeddings/*`）；库由导入命令建立，没导入时返回 404
    ├─ /admin         → 配置页（静态页面）+ /admin/api（读、保存、测试配置），保存后热更新，不重启
    └─ 存储           → SQLite：记忆与学习库、摘要库、题库（各自文件）
 ```
@@ -71,7 +72,7 @@ AskToLearn/
 │  │  ├─ __main__.py     # `uv run asktolearn` 入口
 │  │  ├─ static/         # 配置页的 admin.html / admin.css / admin.js（原生 JS，无构建步骤）
 │  │  ├─ api/            # 路由：chat（含图片校验、按需压缩历史）、speech（/stt /tts）、memory（长期记忆的增删改查）、learning（掌握度与画像）、notebook（笔记本）、plan（学习计划）、bank（历年真题）、bank_exams（模拟考试）、capabilities、health、admin（配置页），以及 auth（令牌）、deps
-│  │  ├─ bank/           # 历年真题：schema.py 建表、models.py 题型与答案处理、store.py 查询/统计/校对写入与作答存档、grading.py 主观题批改与评分表、exams.py 模拟考试组卷、exam_store.py 考试存储、export.py Word 导出、cli.py 导入命令、importers/ 四个来源的适配器、jsliteral.py 数学题库的 JS 字面量解析、report.py 导入报告
+│  │  ├─ bank/           # 历年真题：schema.py 建表、models.py 题型与答案处理、store.py 查询/统计/校对写入与作答存档、embeddings.py 题目向量与关键词 + 语义混合检索、grading.py 主观题批改与评分表、exams.py 模拟考试组卷、exam_store.py 考试存储、export.py Word 导出、cli.py 导入与建索引命令、importers/ 四个来源的适配器、jsliteral.py 数学题库的 JS 字面量解析、report.py 导入报告
 │  │  ├─ agents/         # Pydantic AI Agent（tutor.py：建 Agent、模型构建、记忆与学习情况的注入；prompts.py：按主题拆开的提示词和按能力开关的拼装；tools.py：四个教学工具与记忆、画像工具；context.py：Agent 的类型和请求带来的环境信息；web.py：联网搜索 / 抓取网页）
 │  │  ├─ services/       # speech.py：STT/TTS 的 Protocol 与 OpenAI 兼容实现；memory.py：SQLite 长期记忆；learning.py：知识点掌握度（FSRS 间隔复习）、错题本与学生画像，和记忆共用开关与库文件；fsrs.py：FSRS-5 纯函数；notebook.py：笔记本（收藏的回答片段）；plan.py：学习计划与计划注入；exercises.py：出题和询问学生的输入输出模型、服务端判对错、作答记录、把工具输出转成模型读得懂的话；compaction.py：长对话摘要压缩；summaries.py：压缩用的滚动摘要存储；database.py：SQLite store 共用的连接、建表与迁移
 │  │  └─ storage/        # （计划）SQLite 访问
@@ -112,6 +113,8 @@ uv run pyright
 
 # 导入历年真题（题库源目录在仓库外，只读；库和素材写进 backend/data/，已 gitignore）
 uv run --no-sync python -m asktolearn.bank.cli import --root <qbank 目录> --since 2016
+# 给题库建语义检索的索引（要先在配置页或环境变量里填好嵌入服务；--force 全部重嵌）
+uv run --no-sync python -m asktolearn.bank.cli embed
 
 # 前端（在 frontend/ 下）
 pnpm install
@@ -227,6 +230,18 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 真实导入结论（2026-12-02，qbank 在仓库外，库写在 `backend/data/`）：44 份卷、1710 题，素材 123 张，解析失败 0。政治 11×38=418；数学二 2016–2020 每年 23、2021–2026 每年 22，共 247；英语二 2016–2026 每年 48，共 528；408 11×47=517。缺答案 0 题；408 2017 第 43 题原先缺答案，已用 GitHub 公开详解补上（标 `single_source`）。
 - 已知不足：408 2017 第 8 题（早期全量导入时还有 2009-04、2010-03）的选项在原图里，导入时补四个「A（选项见图）」占位，学生看着题图选字母；数学二只有 2016、2017 的数二带 `<fig>` 配图；题干里的图片是 `/bank/assets/` 开头的 Markdown 地址，前端渲染时要补上后端基址；完形 / Part B / 翻译的小题用导入时补的占位题干，正文要把材料的 `{{n}}` 和小题拼起来显示。
 
+## 语义检索（阶段四 4e）
+
+- 用的是**云端 OpenAI 兼容嵌入接口**：`POST {base_url}/embeddings`。配置项在配置页新的一组「语义检索」里，也可以写环境变量：`ASKTOLEARN_EMBEDDING_BASE_URL`、`ASKTOLEARN_EMBEDDING_MODEL`、`ASKTOLEARN_EMBEDDING_API_KEY`、`ASKTOLEARN_EMBEDDING_DIMENSIONS`（默认 0 = 不发 `dimensions`，用服务端默认维度）。**地址和模型都配了才启用**；只配一半不报错，按未配置处理（启动、保存都不受影响），`/capabilities.embedding` 为 false。超时固定 30 秒。配置页的说明和 `.env.example` 都写着**题目文本（题干、选项、考点、材料）会发到这个服务**——要不要用第三方接口由用户自己判断。
+- 表 `question_embeddings(question_id 主键, model, text_hash, dim, vector BLOB, created_at)`，建在题库的 SQLite 里（`bank/schema.py`，`CREATE TABLE IF NOT EXISTS`，老库第一次连上就补出来）。`vector` 是 float32 小端（`array("f").tobytes()`），**不引 numpy**；换模型或换维度后旧向量留着但不再参与比较（`embedding_vectors` 只取当前 `model`，`_rank` 还会跳过维度不一致的）。
+- 代码在 `bank/embeddings.py`：`embedding_text(question, material)` 是纯函数（科目 + 年份 + 题号 + 题型 + 考点 + 题干 + 材料 + 选项文字，去 Markdown 图片和 `$`，截到 1200 字）；`text_hash = sha256(model + "\n" + text)`，题面或模型变了就重嵌。`OpenAICompatibleEmbedder` 用 `httpx` 发 `{model, input: [...], dimensions?}`，按返回里的 `index` 排序（顺序错会把向量配到别的题上），任何失败都抛 `EmbeddingUnavailable`。
+- 建索引：`index_questions(store, embedder, subject?, force?, batch=32, limit?)`。按题目 id 顺序分批（避免一次把 1711 道题全读进内存），跳过指纹没变的，返回 `{embedded, skipped, failed, remaining}`；`remaining = 题数 - 本次看过的题数`。**`limit` 数的是真正嵌了多少**，跳过（已是最新的）不占额度，所以停在中途的调用再调一次会从前面扫过去、把剩下的接着做完（代价是每次从头上扫一遍，1710 道题也就是几毫秒的 SQL 读）。`force` 时每道题都算待嵌（有变化），所以**它不能这样分批**：CLI 里 `--force` 一次做完全部。首次建索引用 `uv run --no-sync python -m asktolearn.bank.cli embed [--subject] [--force]`（读环境变量 + `data/config.json`，每嵌 200 题打一行进度，直到 `remaining` 为 0）；`--force` 全部重嵌（换模型、怀疑旧向量不对时用）。
+- 接口（都要访问令牌，题库没导入 404，**没配嵌入 501**）：`GET /bank/embeddings/status` → `{configured, model, questions, embedded}`；`POST /bank/embeddings/index` `{subject?, force?, limit? (默认 200，上限 2000)}` → `{embedded, skipped, failed, remaining}`，嵌入服务不可用是 503（不是假装成功）。
+- 检索：`GET /bank/search?q=&subject=&limit=10`（`q` 必填、≤200 字；`limit` 1–200）。关键词一路是 `bank.store.search_keywords`（题干 / 选项 / 考点 `LIKE`，最多 50 条，新的卷子在前）；语义一路把 `q` 嵌一次，和该科（或全库）的向量算余弦，取前 50（纯 Python 点积，放线程里跑）。两路用 **RRF** 合并：每路按名次给 `1/(60+rank)`，相加后排序。返回 `{results: [{question: 公开题, score: RRF 分, matched: keyword|semantic|both}], total: 去重后的题数, semantic: bool}`。**结果不带答案**（和列表接口一样）。
+- 降级：没配嵌入时一路 `semantic: false`；嵌入服务连不上 / 报错 / 超时，记一条 warning，只返回关键词结果、`semantic: false`，**不会 5xx**。语义一路取的是余弦前 50，没有相似度阈值，所以生僻查询也会带出几道弱相关的题——这是有意的（RRF 让关键词强的结果排在前面），前端和模型都要按 `matched` 和顺序判断，不要把语义结果当必然相关。
+- Agent：`search_questions` 行为不变；配了嵌入（且配了题库）才多注册一个 `semantic_search(query, subject?, limit≤10)`，输出和 `search_text` 类似但每条带「相关度」（把 RRF 分按这组结果的最大值归一成 1.00 顶格的相对分，绝对 RRF 值只有 0.02 那种量级，模型读不出好坏），并说明题号要核对。提示词 BANK 段之外另有一段 `SEMANTIC_SEARCH`（只在注册了这个工具时拼入），写明"说清条件用 search_questions，只是描述题意用 semantic_search"。
+- 配置页 `/admin` 的「语义检索」组：地址、模型、密钥（只写不读）、维度、建索引的命令提示，和「测试嵌入服务」（用一句短文本试一次，返回维度数和耗时，`POST /admin/api/test/embedding`）。
+
 ## 模拟考试（阶段四 4d）
 
 - 表在题库的 SQLite 里（`bank/schema.py` 末尾，`CREATE TABLE IF NOT EXISTS`，老库第一次连上就补出来）：`exams(id 主键, title, subject, kind("real"|"simulated"), paper_ids JSON, blueprint JSON, duration_min, total_score, status("in_progress"|"submitted"|"graded"), started_at, submitted_at, graded_at, score, created_at)`，索引 `(subject, status, created_at)`；`exam_questions(exam_id, question_id, number, score, 主键(exam_id, question_id))`；`exam_answers(exam_id, question_id, choice JSON, text, image_path, elapsed_ms, viewed_answer, correct, score, grade JSON, 主键(exam_id, question_id))`。**契约调整**：契约里 `exam_answers` 只有学生的作答，实现里多了 `correct` / `score` / `grade` 三列——交卷判分和批改的结果要按题落下来，成绩页才不用把 `attempts` 再对一遍；这三列只由服务端写，交卷前不返回。
@@ -248,7 +263,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 ## 真题题库前端（阶段四 4b / 4c / 4d）
 
 - 入口：侧栏底部「真题」（`corner` 在「我的学习」「笔记本」旁边，`/capabilities.bank` 为真才显示），右侧 `Drawer` 宽 `min(560px, 100vw)`，四个页签：练习 / 试卷 / 模拟考 / 规律。代码在 `components/BankPanel.tsx`（面板与筛选）、`BankQuestion.tsx`（一页真题的作答）、`BankExamPanel.tsx`（模拟考的新建与历史）、`components/exam/`（考场、成绩、批改、打印）、`BankStatsView.tsx`（规律）、`BankParts.tsx`（题干、选项、材料、题图等零件）、`BankCard.tsx`（聊天里的真题卡），接口封装在 `lib/bank.ts`、`lib/bankStats.ts`、`lib/bankExam.ts`、`lib/bankGrade.ts`，图片缓存在 `lib/bankAssets.ts` + `hooks/useBankAssets.ts`，样式在 `src/styles/bank.css`、`src/styles/bank-exam.css`。
-- 练习页签：科目（Segmented）+ 年份 / 题型 / 考点下拉（年份取 `/bank/papers`，考点取 `/bank/topics`，换科目时清空）。408 的考点在 `Select` 里按章分组（`lib/bankStats.ts` 的 `topicGroups`，空章写「未分章」），其它科平铺；每章最多列 `TOPIC_LIMIT`（30）个考点，选中后仍按 `topic` 参数查题（后端按 tags 匹配）。「随机一题」先发 `limit=1&offset=0` 拿总数再随机 offset（`drawQuestion`），抽过的题按顺序留在 `walk` 里，左右方向键往回翻；Enter 提交（焦点在输入框时不抢）。试卷页签列出全部试卷（`/bank/papers` 不带科目），点年份取整卷，`pagesOf` 把卷子拆成一页一题（完形 / 阅读 / Part B 整节一页），底部题号条 `position: sticky`，做过的打勾。练习和试卷两页签的作答结果存在面板的 `results` 里（按题目 id），所以切页签回来还看得见；两页签同时挂载，`QuestionPage` 的 `active` 为假时不绑方向键，免得一次翻两处。
+- 练习页签：科目（Segmented）+ 搜索框 + 年份 / 题型 / 考点下拉（年份取 `/bank/papers`，考点取 `/bank/topics`，换科目时连搜索词一起清空）。408 的考点在 `Select` 里按章分组（`lib/bankStats.ts` 的 `topicGroups`，空章写「未分章」），其它科平铺；每章最多列 `TOPIC_LIMIT`（30）个考点，选中后仍按 `topic` 参数查题（后端按 tags 匹配）。搜索框防抖 300ms：`capabilities.embedding` 为真时调 `/bank/search`，否则调 `/bank/questions?q=`；结果替换练习列表上方的一块（每条带「关键词 / 语义 / 关键词 + 语义」徽标），点一条 `loadPage` 打开这道题、接在 `walk` 后面，清空搜索词就回到随机抽题；没有命中给一句说明。「随机一题」先发 `limit=1&offset=0` 拿总数再随机 offset（`drawQuestion`），抽过的题按顺序留在 `walk` 里，左右方向键往回翻；Enter 提交（焦点在输入框时不抢）。试卷页签列出全部试卷（`/bank/papers` 不带科目），点年份取整卷，`pagesOf` 把卷子拆成一页一题（完形 / 阅读 / Part B 整节一页），底部题号条 `position: sticky`，做过的打勾。练习和试卷两页签的作答结果存在面板的 `results` 里（按题目 id），所以切页签回来还看得见；两页签同时挂载，`QuestionPage` 的 `active` 为假时不绑方向键，免得一次翻两处。
 - 成组作答：完形（20 空）和 Part B（41–45）的材料里 `{{n}}` 用 `markBlanks` 渲染成【n】，小题排成「第 n 空 + 选项」的紧凑一行；Part B 的 A–G 选项在页首列一次，每行只点字母。一次提交按题逐个 `POST /bank/attempts`，每道题各有一个 `attempt_id`（`newAttemptId`），提交后显示对错、整组得分和参考解析。
 - 选择与文本题：单选点一下就交，政治多选勾选后点「提交这一组」；文本题（数学填空/解答、政治分析、英语翻译/作文）是 textarea + 提交，后端回 `correct: null`，页面标「文本题没有自动判分」，给出参考答案和解答，下面就是 AI 批改入口。对错一律以服务端为准（答案不下发到列表和详情）。
 - 答案只在服务端：`/bank/questions`、`/bank/papers/{id}`、`/bank/questions/{id}` 都不带 `answer`，只有作答返回；错题进错题本、答对答错进掌握度由后端按 `attempt_id` 幂等记账，前端不另造 id。
@@ -354,7 +369,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 ## 配置页与运行时配置
 
 - 配置来源有两层：环境变量 / `backend/.env` 是基线；配置页保存时把**可编辑项整份**写入 `ASKTOLEARN_CONFIG_FILE`（默认启动目录下的 `data/config.json`，和 `.env` 一样相对启动目录），启动时叠加在基线上。保存过一次后，这些项以配置文件为准；想回到 `.env`，删掉该文件。
-- 可编辑项见 `runtime.py` 的 `VALUE_FIELDS` 和 `SECRET_FIELDS`：LLM（接口类型、模型、地址、密钥、思考强度、User-Agent、会话头、是否支持图片）、STT、TTS（含声音克隆的 `ref_audio` / `ref_text`）、联网工具（搜索引擎及其密钥、是否允许抓取网页）。监听地址、端口、访问令牌、跨域来源、体积上限**只能用环境变量**：运行中改它们可能把自己锁在外面或暴露服务。长期记忆和长对话压缩也只有环境变量开关（`ASKTOLEARN_MEMORY_*`、`ASKTOLEARN_COMPACTION_*`、`ASKTOLEARN_LLM_CONTEXT_TOKENS`），没进配置页，见 `.env.example`。
+- 可编辑项见 `runtime.py` 的 `VALUE_FIELDS` 和 `SECRET_FIELDS`：LLM（接口类型、模型、地址、密钥、思考强度、User-Agent、会话头、是否支持图片）、STT、TTS（含声音克隆的 `ref_audio` / `ref_text`）、联网工具（搜索引擎及其密钥、是否允许抓取网页）、语义检索（嵌入接口的地址、模型、密钥、维度）。监听地址、端口、访问令牌、跨域来源、体积上限**只能用环境变量**：运行中改它们可能把自己锁在外面或暴露服务。长期记忆和长对话压缩也只有环境变量开关（`ASKTOLEARN_MEMORY_*`、`ASKTOLEARN_COMPACTION_*`、`ASKTOLEARN_LLM_CONTEXT_TOKENS`），没进配置页，见 `.env.example`。
 - 思考强度（`llm_thinking`）只是默认值：前端可以为每条消息另选一次，值随 `/chat` 请求体的 `thinking` 发来，`chat.py` 校验后交给 `build_model_settings`，比配置里的默认值优先。其他方言收到这个字段返回 400（不让前端以为已经生效），不认识的值返回 422。
 - 保存流程：先在候选设置上完整校验并构建 `Services`（失败返回 422，配置文件和运行中的服务都不变），再原子写文件（临时文件 + 替换，尽量 0600），最后整体替换 `app.state.services`。请求读取服务的地方都通过 `api/deps.py` 的 `get_services`，不要缓存 `app.state` 里的对象。进行中的请求继续用旧对象。
 - 密钥只写不读：`GET /admin/api/config` 只返回"是否已设置"。保存时密钥省略 = 保持，空字符串 = 清除，其他 = 替换。配置文件里是明文，所以 `backend/data/` 在 `.gitignore` 里。
@@ -414,6 +429,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 验证配置页：在仓库外的临时目录启动后端（工作目录决定 `data/config.json` 的位置），用假服务当 LLM / STT / TTS。ego-browser 对这个页面的截图会超时（`Page.captureScreenshot`），改用无头 Edge：`msedge --headless=new --screenshot=<png> --window-size=900,2700 <url>`，交互则用 `page.evaluate` / `page.fill` 驱动并读 DOM。
 - 题库：`tests/test_bank_js.py` 测 JS 字面量解析；`tests/test_bank_importers.py` 在临时目录里造出同结构的四科 fixture（含 2023 那种没 `type` 的阅读组、2025 那种整卷没分值的卷子），测题数、题型、答案形状、缺答案、素材复制、坏题只跳它自己、幂等、`manual` 不被覆盖和报告；`tests/test_bank_api.py` 测列表不带答案、判分、`attempt_id` 幂等记账、统计各维度、校对、素材穿越和没导入时的 404；`tests/test_bank_topics.py` 测考点受控词表（按章分组 / 平铺、未知科目为空、作废和重导入后重算、老库补 `chapter` 列并补词表、`/bank/topics` 与 `GET /bank/questions?chapter=`）；`tests/test_bank_grade.py` 用 `FunctionModel` 按「有没有【学生作答】」分别回采分点清单和逐点判定，测采分点生成 / 缓存 / 兜底 / 校对 / 重新生成、`point_score` 的 hit / partial / miss 与半分取整、提示词里必须有的口径关键词（采分点、同义改写、照抄材料、字面相似度）、同义改写命中拿满分与只抄材料每点半分（验证服务端换算）、采分点编号漏 / 重、坐标越界、错误类型、模型看到题干 / 参考答案 / 学生答案 / 图片、图片落盘与 8 MB 上限、vision 关闭 409、同一题 429、超时 503、`viewed_answer` 只存档、文本错题进 `mistakes`、同 `attempt_id` 幂等。真实导入不是测试，数字见"历年真题题库"。
 - 题库（模拟考试）：`tests/test_bank_exams.py` 测四科 fixture 的整卷 / 仿真卷题数与分值、考点加权与年份分散、同题不重复、题库单薄时少给题不编题、组卷可复现、考场生命周期（保存 / 反复改 / 交卷 / 批改 / 成绩）、交卷前所有接口的答案隔离、多选严格判分、超时 `late`、图片作答落盘 / 改文字时保留图片 / 8 MB 上限、`llm_vision` 关闭时批改图片 409、docx 是有效 zip 且含 `word/document.xml`、`?answers=1` 交卷前 409、权限与 404 / 409 / 422；考试记掌握度那部分直接在 `memory.db` 里断言：交卷后答对的单选题加一次正确、答错的单选进 `mistakes`、多选答错只加概念、没作答的题不记、交卷重发 409 不重复记账，逐题批改按得分率定 Hard（`stability` 对 `fsrs.first_review(HARD)`）和 Again、低分进 `mistakes` 且 `options=[]`、`answer` / `choice` 是 `{"text": ...}`，学习存储关闭时考试照常、`/learning/mistakes` 501。
+- 题库（语义检索）：`tests/test_embeddings.py` 用 `httpx.MockTransport` 测嵌入请求（模型、批量、`dimensions`、按 `index` 排序、错误和连不上都变成 `EmbeddingUnavailable`），用假 embedder（字符直方图当向量）测 `embedding_text` / 指纹、建索引只嵌一次、换模型或 `force` 重嵌、改题干重嵌、`limit` 的 `remaining`、作废题不嵌也不出现在结果里、未配置时 501 和 `semantic: false`、嵌入失败退回关键词、关键词 + 语义都中的 `matched: "both"`、只有语义能命中的、结果不带答案、`semantic_search` 工具只在配了嵌入时注册且输出带相关度和参考答案。**不调真实嵌入服务**。
 - 验证 Tauri 窗口：启动 exe 前设 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`，再用 CDP 驱动页面和截图。
 
 ## 待定事项

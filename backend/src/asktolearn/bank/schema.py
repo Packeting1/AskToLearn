@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS questions (
     images TEXT NOT NULL DEFAULT '[]',
     tags TEXT NOT NULL DEFAULT '[]',
     topic TEXT NOT NULL DEFAULT '',
+    -- 408 的章（「数据结构」「计算机组成原理」之类），其它科目是 NULL。
+    chapter TEXT,
     source TEXT,
     verify TEXT NOT NULL DEFAULT 'single_source',
     retired INTEGER NOT NULL DEFAULT 0,
@@ -51,6 +53,16 @@ CREATE TABLE IF NOT EXISTS questions (
 CREATE INDEX IF NOT EXISTS questions_paper ON questions (paper_id, number);
 CREATE INDEX IF NOT EXISTS questions_kind ON questions (kind);
 CREATE INDEX IF NOT EXISTS questions_topic ON questions (topic);
+
+-- 考点受控词表：由导入的题自动统计出来，`chapter` 空串表示这一科没有章节（平铺）。
+-- 每次导入一份试卷后重建该科的行，其它科不动。
+CREATE TABLE IF NOT EXISTS topics (
+    subject TEXT NOT NULL,
+    chapter TEXT NOT NULL DEFAULT '',
+    topic TEXT NOT NULL,
+    questions INTEGER NOT NULL,
+    PRIMARY KEY (subject, chapter, topic)
+);
 
 -- 每次作答都留一份：选择、文字、图片、得分和批改结果。`id` 由客户端给（聊天里是 toolCallId），
 -- 同一次作答重发不重复记账。`choice` / `grade` 是 JSON。

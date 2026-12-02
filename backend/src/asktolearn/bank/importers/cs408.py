@@ -264,6 +264,7 @@ def _single(
         if copied is not None:
             images.append(copied)
     point = meta.label(meta.points, item.get("point")) or "408"
+    chapter = meta.label(meta.chapters, item.get("chapter"))
     return ImportedQuestion(
         number=number,
         kind="single",
@@ -275,12 +276,13 @@ def _single(
         tags=unique(
             [
                 point,
-                meta.label(meta.chapters, item.get("chapter")),
+                chapter,
                 meta.label(meta.books, item.get("book")),
                 "计算机408",
             ]
         ),
         topic=point,
+        chapter=chapter or None,
         source=f"{SOURCE_SINGLE}#{identifier}",
         verify=verify,
     )

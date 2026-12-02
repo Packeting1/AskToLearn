@@ -69,6 +69,7 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
   const behavior = useRef(new ExamBehaviorRecorder());
   const boardQuestion = useRef<string>(undefined);
   const file = useRef<HTMLInputElement>(null);
+  const main = useRef<HTMLElement>(null);
   const locked = submitting || grading !== undefined;
 
   const page: ExamPage | undefined = pages[index];
@@ -368,7 +369,7 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
       </header>
 
       <div className="exam-body">
-        <main className="exam-main">
+        <main ref={main} className="exam-main">
           <div className="exam-question-head">
             <h3>{questionTitle(question)}</h3>
             <div className="bank-head-tags">
@@ -428,6 +429,11 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
                 placeholder="写下你的答案，作答会自动保存。"
                 value={answer?.text ?? ""}
                 disabled={locked}
+                // 触屏上作答框一获得焦点样式就把它排到最上面（bank-exam.css），滚动位置要同时归零，
+                // 否则它排上去了、视口还停在下面。
+                onFocus={() => {
+                  if (main.current) main.current.scrollTop = 0;
+                }}
                 onChange={(event) => write(question.id, event.target.value)}
               />
               <div className="exam-image-row">

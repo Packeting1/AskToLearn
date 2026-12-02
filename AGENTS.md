@@ -154,6 +154,86 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
   asktolearn-backend
 ```
 
+### 题库导入（服务器，一键）
+
+前提：镜像已从含 `asktolearn.bank.cli` 的 main 构建（`docker build -t asktolearn-backend backend`），qbank 压缩包已上传到服务器。
+
+```bash
+set -e
+TOKEN='<访问令牌>'          # 不要把真实令牌写进仓库
+ZIP=/home/qbank-upload.zip
+QB=/home/qbank
+VOL=asktolearn-data         # 用 docker inspect asktolearn --format '{{range .Mounts}}{{.Name}} {{.Destination}}{{println}}{{end}}' 确认
+
+[ -f "$ZIP" ] || { echo "找不到 $ZIP"; exit 1; }
+
+# 1) 解压：Windows 压缩包里的反斜杠换成 /，未标 UTF-8 的中文文件名按 UTF-8 解
+python3 - <<'PY'
+import os, shutil, zipfile
+src, dst = "/home/qbank-upload.zip", "/home/qbank"
+shutil.rmtree(dst, ignore_errors=True); os.makedirs(dst)
+root = os.path.realpath(dst)
+with zipfile.ZipFile(src) as z:
+    for info in z.infolist():
+        name = info.filename
+        if not (info.flag_bits & 0x800):
+            try: name = name.encode("cp437").decode("utf-8")
+            except Exception: pass
+        name = name.replace("\\", "/").lstrip("/")
+        if not name or name.endswith("/"): continue
+        target = os.path.join(dst, *name.split("/"))
+        if not os.path.realpath(target).startswith(root + os.sep):
+            raise SystemExit("压缩包里有越界路径：" + name)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with z.open(info) as s, open(target, "wb") as f: shutil.copyfileobj(s, f)
+print("解压完成")
+PY
+
+# 2) 关键来源必须都在
+test -f "$QB/Nishino0525Nanase__kaoyan-politics/dist/questions.json"
+test -f "$QB/chiyunxian__408/data/questions.json"
+test -f "$QB/2157yy__408/public/question-details.json"
+test -d "$QB/LIziak112__structured-kaoyan-english/data/2026-2"
+test -d "$QB/1deaaa__22408/历年408真题"
+chmod -R a+rX "$QB"
+
+# 3) 0 字节的 bank.db 是探针顺手建的空库，删掉；config.json 不动
+docker stop asktolearn >/dev/null 2>&1 || true
+docker run --rm -v "$VOL":/data asktolearn-backend sh -lc \
+  'test -s /data/bank.db || rm -f /data/bank.db; ls -l /data'
+
+# 4) 后台导入（终端断了也不影响），日志用 docker logs 看
+docker rm -f bank-import >/dev/null 2>&1 || true
+docker run -d --name bank-import --user 0 \
+  -v "$VOL":/data -v "$QB":/qbank:ro asktolearn-backend \
+  python -m asktolearn.bank.cli import --root /qbank --since 2016 \
+  --out /data/bank.db --assets /data/bank-assets --report /data/bank-report.json
+docker logs -f bank-import      # 最后一行应为「共 44 份试卷、1710 道题」，Ctrl+C 退出
+docker rm -f bank-import
+docker run --rm --user 0 -v "$VOL":/data asktolearn-backend chown -R 10001:10001 /data
+
+# 5) 容器要带题库路径；旧容器没有 ASKTOLEARN_BANK_* 就带三个环境变量重建
+if docker inspect asktolearn --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -q '^ASKTOLEARN_BANK_PATH='; then
+  docker start asktolearn
+else
+  echo "旧容器没有 ASKTOLEARN_BANK_*，需带 ASKTOLEARN_BANK_PATH/ASSETS/REPORT 重建"
+fi
+
+# 6) 验证
+curl -s https://<服务器地址>/capabilities \
+  -H "Authorization: Bearer $TOKEN" | grep -o '"bank":true'
+curl -s https://<服务器地址>/bank/papers \
+  -H "Authorization: Bearer $TOKEN" \
+  | python3 -c 'import json,sys; print("试卷数:", len(json.load(sys.stdin)["papers"]))'
+
+# 7) 建立索引
+$t = '<令牌>'; $b = 'https://<服务器地址>'
+curl.exe -s "$b/bank/embeddings/status" -H "Authorization: Bearer $t"
+curl.exe -s -X POST "$b/bank/embeddings/index" -H "Authorization: Bearer $t" `
+  -H 'Content-Type: application/json' -d '{"limit":200}'
+```
+
+
 - 多阶段构建：构建阶段用 `uv sync --locked --no-dev --no-editable` 把项目装进 `.venv`（配置页的静态文件在包里），运行阶段只复制 `.venv`。依赖层和代码层分开，改代码不重新下载依赖。基础镜像是 `python:<PYTHON_VERSION>-slim`（`ARG PYTHON_VERSION`，默认 3.14，和 `backend/.python-version` 保持一致）和 `ghcr.io/astral-sh/uv:0.12`；两个阶段的 Python 路径必须一致，`.venv` 才能原样复制。
 - 容器里 `ASKTOLEARN_HOST=0.0.0.0`，所以**必须设 `ASKTOLEARN_ACCESS_TOKEN`**，否则后端按设计拒绝启动（这是预期行为，不是 bug）。
 - 配置页保存的设置在 `/data/config.json`（`ASKTOLEARN_CONFIG_FILE`），里面有 API Key。要持久化就挂载卷：用命名卷最省事；挂载宿主机目录时要让 uid 10001 可写（`chown 10001:10001 <目录>`），否则保存会报"无法保存配置"。容器以非 root 用户（uid 10001）运行。开了长期记忆的话，记忆库（`ASKTOLEARN_MEMORY_PATH`，默认相对启动目录的 `data/memory.db`）也要放进同一个卷，最好显式设成 `/data/memory.db`。
@@ -171,6 +251,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - **固定版本。** `pydantic-ai` 用兼容范围，`pydantic-ai-harness` 固定到具体小版本（如 `~=0.77.0`）。升级时读发布说明，单独提交。
 - 后端用 `pydantic-ai-slim` 加所需 extras，不装全量 `pydantic-ai`，以控制 sidecar 体积。
 - **模型不写死。** 模型标识、base URL、API Key 全部来自配置。优先通过 OpenAI 兼容接口接入国内模型（DeepSeek、通义、Kimi 等），可配置回退模型。
+- **一次性模型调用收拢在 `services/llm.py`**：压缩摘要、学习分析、问卷生成、主观题批改、画板旁观都走 `run_once(model, instructions=..., prompt=..., model_settings=..., output_type=..., max_wait=...)`；`quick_model_settings` / `session_id_for` 也在这里（`api/chat.py` 仍 re-export `SUMMARY_THINKING` 等旧名字）。新建这类调用时不要再手写 `Agent(...).run`，超时和结构化输出参数交给 `run_once`。
 - 当前用的模型：OpenCode Go 上的 `deepseek-v4.1-flash`（`https://opencode.ai/inference/go/openai/v1`，支持图片，默认开启思考，思考强度只有 low / high / max，**没有关闭选项**）。配置页里有"OpenCode Go"预设；也可用 `https://opencode.ai/inference/openai/v1`（Zen，按量付费）。方法见 `backend/.env.example`。
   - DeepSeek 系列要设 `ASKTOLEARN_LLM_PROVIDER=deepseek`：用 `DeepSeekProvider`，才有正确的思考字段（`reasoning_content`）和 `reasoning_effort`。默认的 `openai` 方言会静默忽略 `thinking` 设置，所以 `ASKTOLEARN_LLM_THINKING` 在其他方言下直接报配置错误。`deepseek` 方言没有 API Key 时（也没有环境变量 `DEEPSEEK_API_KEY`）构造 provider 就会失败，所以配置页里不能先保存方言再补密钥，要一起保存。
   - OpenCode Go 面向编程助手，要求客户端带**自己的 User-Agent**（不能是通用 SDK 名），并要求每个对话带稳定的 `x-opencode-session`。对应配置 `ASKTOLEARN_LLM_USER_AGENT`（如 `AskToLearn/0.1`）和 `ASKTOLEARN_LLM_SESSION_HEADER`（`x-opencode-session`）：会话头的值由 `/chat` 请求里的对话 `id` 经 UUIDv5 得到，同一对话稳定，不把原始 id 发给网关。Go 还要求工作区隐私设置里 Regions 选 Global。免费的 `*-free` 模型只能在 OpenCode 里用，别的客户端收到 403。**已对真实的 Go 网关实测**（2026-12-01，通过已部署的后端，`llm_thinking` 留空即用服务商默认）：带 UA 和会话头的请求被接受，思考默认开启（有 reasoning 事件），文字和图片提问都能回答；一道简短题总耗时约 14 秒，约一半在思考。显式设置 `reasoning_effort` 没测过。Go 是否把本应用的流量当作允许的用途，要用户自己确认。
@@ -256,7 +337,6 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 
 ## 模拟考试（阶段四 4d）
 
-- **一次性模型调用收拢在 `services/llm.py`**：压缩摘要、学习分析、问卷生成、主观题批改、画板旁观都走 `run_once(model, instructions=..., prompt=..., model_settings=..., output_type=..., max_wait=...)`；`quick_model_settings` / `session_id_for` 也在这里（`api/chat.py` 仍 re-export `SUMMARY_THINKING` 等旧名字）。新建这类调用时不要再手写 `Agent(...).run`，超时和结构化输出参数交给 `run_once`。
 - 表在题库的 SQLite 里（`bank/schema.py` 末尾，`CREATE TABLE IF NOT EXISTS`，老库第一次连上就补出来）：`exams(id 主键, title, subject, kind("real"|"simulated"), paper_ids JSON, blueprint JSON, duration_min, total_score, status("in_progress"|"submitted"|"graded"), started_at, submitted_at, graded_at, score, created_at, observation JSON, board_image TEXT)`，索引 `(subject, status, created_at)`；`exam_questions(exam_id, question_id, number, score, 主键(exam_id, question_id))`；`exam_answers(exam_id, question_id, choice JSON, text, image_path, elapsed_ms, viewed_answer, correct, score, grade JSON, observation JSON, 主键(exam_id, question_id))`。**契约调整**：契约里 `exam_answers` 只有学生的作答，实现里多了 `correct` / `score` / `grade` 三列——交卷判分和批改的结果要按题落下来，成绩页才不用把 `attempts` 再对一遍；这三列只由服务端写，交卷前不返回。`observation` 是学生自己的作答过程（停留、首次作答、改动、画板用量），交卷前只返回本人的记录，不是答案；`exams.observation` 是交卷后模型写的观察，`exams.board_image` 是草稿画板截图的相对路径。老库由 `BankStore.migrate_chapter` 在第一次连接时补这几列（先无锁查列，缺了才 `BEGIN IMMEDIATE` 重查再 `ALTER TABLE`）。
 - 组卷（`bank/exams.py`，纯函数、不碰数据库）：四科时长都 180 分钟。`real` 取整份真题卷，题号分值照搬，总分取 `papers.score_total`；`simulated` 拿该科最近一年卷面的题型题数、每单位分值做槽位，从全库非作废**且有答案**的题里抽。抽题单位是「带材料的整块大题」（完形、阅读、Part B 有材料，小题离开材料没法做，必须整块取；题数对不上的同年同类材料块不用），其余一题一个单位。考点权重是近十年（`HISTORY_YEARS=10`）每个考点出过的题数，用最大余数法把槽位数分给考点，再按考点挑题、同考点跨年补；**同题绝不重复**，年份按「用得少的优先」分散。随机种子是 `"<科目>:<最近年份>"`，所以同一份题库重复组卷结果一样。题库里确实没有同类题时宁可少一题（`_pick` 返回 None 就跳过），**绝不编题**。返回的 `blueprint` 写实际抽到的题数、分值、题型、年份和考点分布（`rule` / `questions` / `score_total` / `kinds` / `years` / `topics`，仿真卷多 `source_year`、`subject`、`note`），原样存进 `exams.blueprint` 并在详情里返回。
 - 接口（都在 `api/bank_exams.py`，同一访问令牌；题库没导入时 404）：
@@ -275,6 +355,14 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 答案隔离：交卷前的所有返回（创建、列表、详情、保存作答、交卷）里不出现 `answer` / `explanation` / `solution` / `correct` 字段；`tests/test_bank_exams.py` 逐个接口递归断言。`GET /bank/exams/{id}/export.docx?answers=1` 也在交卷前 409。
 - Word 导出（`bank/export.py`，`python-docx==1.2.0`，已写进 `pyproject.toml`）：标题、科目/时长/总分、按大题的标题和材料（完形正文的 `{{n}}` 换成下划线）、题号题干选项、题干附图嵌入（一张坏图跳过，不让整份失败）、答题卡页（题号 + 空的作答格）、`?answers=1` 时的答案与解析页（"参考答案"字样，选择给字母）。公式按 LaTeX 原文（`$...$`）放进文字，不渲染；中文字体不写死，用默认样式；PDF 由前端打印视图生成，后端不做。文件名 `exam-<id>.docx`。真实题库四科仿真卷导出 51–755 KB（408 图多）。
 - 已知不足：整场考试要前端一题一题调 `grade`（后端不批量批，符合"一次一题看进度"的约定）；没有参考答案或选项在原图里的题只能不计分；仿真卷只在同一科目里抽题（不跨科拼卷）；没有考试时长中途修改、没有作废题重算（`retired` 在组卷时就排除了）；打印的答案卷只覆盖成绩页给出的失分题（接口不返回整卷答案，整卷答案用 Word 导出）。
+
+## 作答过程观察（阶段五）
+
+- 目的：交卷后不只给分，还能看到「哪题停留久、什么时候才开始写、改了什么、草稿怎么用、失分集中在哪里」，并把这些结论记进长期记忆，之后的讲解和学习分析可以接着用。用户明确说过不需要考虑「越界监控」的顾虑；只采集作答过程，不采集输入框以外的东西。
+- 行为数据 `observations.ExamBehavior`（`bank/observations.py`）：`view_ms`（前台停留）、`first_input_ms`（第一次动笔距第一次看到题）、`input_ms`（第一次到最后一次动笔）、`edits`（选项 + 文字 + 图片的改动次数）、`choice_changes[{at_ms, choice}]`（每次改成了什么）、`text_changes[{at_ms, length, text?}]`（按保存节奏留最近 40 次，`text` 截到 300 字；不逐键存）、`focus_away`（切题 / 切后台）、`board_used` / `board_strokes` / `board_ms`。全部有 `ge` / `le` 限制，`extra="forbid"`；列表按最近 100 / 200 条裁剪，防止前端卡住或重复上报把一条记录撑大。前端的 `lib/examBehavior.ts` 是纯记录器，切换题目 / `visibilitychange` 时进出，测试覆盖停留、首次作答、改答轨迹、切后台和画板。
+- 考试成绩页的「分析我的作答」走 `POST /bank/exams/{id}/observation`：`observations.build_prompt` 把卷面、每题行为、作答和得分拼成纯文本（不含答案原文以外的敏感内容），`observations.generate` 用 `services.tutor_agent.model` 单轮、无工具、无记忆、`quick_model_settings` 最低思考档、30 秒超时；失败抛 `ObservationUnavailable` → 503。草稿画板截图只在 `llm_vision` 打开时以 `BinaryContent` 交给模型，读不到或格式不对就当没有。
+- 生成结果同时存 `exams.observation`（`{text, generated_at}`），并在记忆开着时 `memory.add_note(..., kind="habit")`（正文最多 480 字）；写记忆失败只记 warning，不影响返回。记忆每轮注入，所以之后的对话会自然带上「这个学生模拟考时…」的印象。
+- 前端：考场每道题一页，切题 / 切后台会累计停留，选择题和文字改动随 `PUT answers` 的 `observation` 一起上报（800ms 防抖），交卷前再对每道看过的题 `PUT observe`（尽力而为，失败不挡交卷）。草稿画板是考场里的全屏轻量画布（`components/exam/ExamBoard.tsx`，白纸、撤销、清空，`prepareImage` 压成 JPEG），收起时把截图和笔数 / 时长记到当时那道题；交卷时把最后一版截图随 `submit` 的 `board_image` 交上去。成绩页在批改完成后自动生成观察，失败或想重写时用「分析我的作答 / 重新分析」。
 
 ## 真题题库前端（阶段四 4b / 4c / 4d）
 

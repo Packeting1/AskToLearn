@@ -102,10 +102,14 @@ export async function transcribe(
   return typeof body.text === "string" ? body.text : "";
 }
 
-/** 让模型看一眼画板：没发现明显错误、超时或出错时返回 null。 */
+/**
+ * 让模型看一眼画板：没发现明显错误、超时或出错时返回 null。
+ * `context` 是最近几轮对话（学生的问题 + AI 的解答），旁观拿它对照画板上的推导。
+ */
 export async function boardGlance(
   image: string,
   question?: string,
+  context?: string,
   request: FetchLike = backendRequest,
   signal?: AbortSignal,
 ): Promise<string | null> {
@@ -113,7 +117,7 @@ export async function boardGlance(
     await request("/board/glance", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ image, question }),
+      body: JSON.stringify({ image, question, context }),
       signal,
     }),
   );

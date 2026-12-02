@@ -419,6 +419,16 @@ function Workspace({
     return user && textOf(user);
   };
 
+  /** 旁观还要看到最近的问答，才能核对画板上的推导和最终结果，而不是只看题目猜。 */
+  const glanceContext = () => {
+    const messages = latest.current?.id === session.id ? latest.current.messages : session.messages;
+    return messages
+      .filter((message) => message.role === "user" || message.role === "assistant")
+      .slice(-4)
+      .map((message) => `${message.role === "user" ? "学生" : "AI"}：${textOf(message)}`)
+      .join("\n\n");
+  };
+
   /** 随请求带给后端的环境；画板只属于主会话，文件是正在打开的阅读器。 */
   const contextFor = (withBoard: boolean) => () =>
     clientContext({
@@ -594,6 +604,7 @@ function Workspace({
   const onOpenChild = useStableCallback((id: string) => void openChild(id));
   const onAskBoard = useStableCallback((file: File) => askFromBoard(file));
   const getQuestion = useStableCallback(lastQuestion);
+  const getGlanceContext = useStableCallback(glanceContext);
   const getReference = useStableCallback(() => {
     const messages = latest.current?.id === session.id ? latest.current.messages : session.messages;
     return boardReference(messages);
@@ -782,6 +793,7 @@ function Workspace({
           glanceMinGapMs={preferences.glanceMinGapSeconds * 1000}
           busy={answering}
           getQuestion={getQuestion}
+          getGlanceContext={getGlanceContext}
           onAskNote={onAskNote}
           mode={boardMode}
           canToggleMode={wide}

@@ -68,6 +68,8 @@ interface BoardPanelProps {
   busy: boolean;
   /** 带给旁观的上下文：最近一条提问。 */
   getQuestion: () => string | undefined;
+  /** 带给旁观的最近几轮对话（学生的问题 + AI 的解答），旁观拿它对照画板上的推导。 */
+  getGlanceContext: () => string | undefined;
   /** 把旁观提示连同画板图片预填进主会话输入框。 */
   onAskNote: (file: File, note: string) => void;
   mode: BoardMode;
@@ -81,8 +83,8 @@ interface BoardPanelProps {
   onClose: () => void;
 }
 
-/** 旁观用的图小一点，省流量；看出明显错误不需要高清。 */
-const WATCH_WIDTH = 640;
+/** 旁观的图要能看清分数和正负号：640 宽在 iPad 上太糊，手写的最后一行容易看错。 */
+const WATCH_WIDTH = 1024;
 const NOTE_FADE_MS = 60_000;
 const SCROLLBAR_FADE_MS = 800;
 const DEFAULT_ASK = "看看我写得对不对";
@@ -103,6 +105,7 @@ export const BoardPanel = memo(function BoardPanel({
   glanceMinGapMs,
   busy,
   getQuestion,
+  getGlanceContext,
   onAskNote,
   mode,
   canToggleMode,
@@ -424,7 +427,11 @@ export const BoardPanel = memo(function BoardPanel({
       const image = await boardImage(strokes, { width: WATCH_WIDTH });
       if (!image) return null;
       const data = await toBase64(image);
-      return boardGlance(`data:${image.type};base64,${data}`, getQuestion()?.slice(0, 300));
+      return boardGlance(
+        `data:${image.type};base64,${data}`,
+        getQuestion()?.slice(0, 300),
+        getGlanceContext()?.slice(0, 2000),
+      );
     },
     onNote: setNote,
     onEmpty: () => setLookResult("clear"),

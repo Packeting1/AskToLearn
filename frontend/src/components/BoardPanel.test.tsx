@@ -65,6 +65,7 @@ function props(overrides: Partial<Parameters<typeof BoardPanel>[0]> = {}) {
     glanceMinGapMs: 60_000,
     busy: false,
     getQuestion: () => "求极限",
+    getGlanceContext: () => "学生：求极限\nAI：答案是 1",
     onAskNote: () => {},
     mode: "side" as const,
     canToggleMode: true,
@@ -444,7 +445,11 @@ describe("BoardPanel 的旁观提示条", () => {
     const onAskNote = vi.fn();
     render({ onAskNote });
     await wait(QUIET_MS);
-    expect(glanceMock).toHaveBeenCalledWith("data:image/png;base64,QQ==", "求极限");
+    expect(glanceMock).toHaveBeenCalledWith(
+      "data:image/png;base64,QQ==",
+      "求极限",
+      "学生：求极限\nAI：答案是 1",
+    );
     expect(host.textContent).toContain("AI 觉得：第二步符号错了");
 
     await act(async () => button("问问AI")?.click());
@@ -650,6 +655,7 @@ describe("BoardPanel 的重渲染", () => {
       glanceMinGapMs: 60_000,
       busy: false,
       getQuestion: () => "求极限",
+      getGlanceContext: () => "学生：求极限\nAI：答案是 1",
       onAskNote: () => {},
       mode: "side" as const,
       canToggleMode: true,

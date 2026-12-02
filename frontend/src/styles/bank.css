@@ -44,30 +44,41 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 8px 10px;
+  min-height: var(--row-min);
+  padding: var(--space-2) 10px;
   text-align: left;
-  border: 1px solid var(--ant-color-border-secondary);
-  border-radius: 10px;
+  border: 1px solid var(--separator-hairline);
+  border-radius: var(--radius-sm);
   background: var(--ant-color-bg-container);
   color: inherit;
   font: inherit;
   cursor: pointer;
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    border-color var(--dur-press) var(--ease-out);
 }
 
-.bank-search-list button:hover {
-  border-color: var(--ant-color-primary);
+@media (hover: hover) and (pointer: fine) {
+  .bank-search-list button:hover {
+    border-color: var(--accent);
+  }
+}
+
+.bank-search-list button:active {
+  transform: scale(0.99);
+  border-color: var(--accent);
 }
 
 .bank-search-title {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--text-footnote);
   font-weight: 600;
 }
 
 .bank-search-stem {
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--muted);
 }
 
@@ -166,47 +177,59 @@
   gap: 6px;
 }
 
+/* 选项：和出题卡同一套——44pt、圆角 12、按下缩一点点并换底色。 */
 .bank-option {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
   align-items: center;
-  min-height: 44px;
-  padding: 8px 12px;
+  min-height: var(--row-min);
+  padding: var(--space-2) var(--space-3);
   color: inherit;
   text-align: left;
   cursor: pointer;
   background: var(--panel);
-  border: 1px solid var(--ant-color-border-secondary);
-  border-radius: 12px;
+  border: 1px solid var(--separator-hairline);
+  border-radius: var(--radius-md);
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    background-color var(--dur-press) var(--ease-out),
+    border-color var(--dur-press) var(--ease-out);
 }
 
 .bank-options.is-compact .bank-option {
   min-height: 40px;
-  padding: 4px 10px;
-  font-size: 13px;
-  border-radius: 10px;
+  padding: var(--space-1) 10px;
+  font-size: var(--text-footnote);
+  border-radius: var(--radius-sm);
 }
 
 .bank-options.is-letters .bank-option {
   justify-content: center;
-  min-width: 44px;
+  min-width: var(--row-min);
 }
 
 .bank-option:disabled {
   cursor: default;
 }
 
-.bank-option:not(:disabled):hover {
-  border-color: var(--ant-color-primary);
+@media (hover: hover) and (pointer: fine) {
+  .bank-option:not(:disabled):hover {
+    border-color: var(--accent);
+  }
+}
+
+.bank-option:not(:disabled):active {
+  background: var(--quote);
+  transform: scale(0.99);
 }
 
 .bank-option:focus-visible {
-  outline: 2px solid var(--ant-color-primary);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
 .bank-option.is-picked {
-  border-color: var(--ant-color-primary);
+  border-color: var(--accent);
   background: var(--ant-color-primary-bg);
 }
 
@@ -276,11 +299,11 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 10px 12px;
+  padding: var(--space-3) var(--space-4);
   margin: 0;
   list-style: none;
   background: var(--quote);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
 }
 
 .bank-legend li {
@@ -301,22 +324,22 @@
 }
 
 .bank-reference {
-  padding: 8px 10px;
-  margin: 8px 0;
+  padding: var(--space-2) 10px;
+  margin: var(--space-2) 0;
   background: var(--quote);
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
 }
 
 .bank-label {
   display: block;
-  margin-bottom: 4px;
-  font-size: 12px;
+  margin-bottom: var(--space-1);
+  font-size: var(--text-caption);
   color: var(--muted);
 }
 
 .bank-note {
   margin: 6px 0 0;
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--muted);
 }
 
@@ -350,25 +373,34 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 8px 0;
-  margin-top: 12px;
+  padding: var(--space-2) 0;
+  margin-top: var(--space-3);
   background: var(--panel);
-  border-top: 1px solid var(--ant-color-border-secondary);
+  border-top: 0.5px solid var(--border);
 }
 
 .bank-number {
-  min-width: 44px;
-  height: 44px;
+  min-width: var(--row-min);
+  height: var(--row-min);
   color: inherit;
   cursor: pointer;
   background: var(--panel);
-  border: 1px solid var(--ant-color-border-secondary);
-  border-radius: 10px;
+  border: 1px solid var(--separator-hairline);
+  border-radius: var(--radius-sm);
+  font-variant-numeric: tabular-nums;
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    background-color var(--dur-press) var(--ease-out);
+}
+
+.bank-number:active {
+  transform: scale(0.94);
+  background: var(--quote);
 }
 
 .bank-number.is-current {
-  color: var(--ant-color-primary);
-  border-color: var(--ant-color-primary);
+  color: var(--accent);
+  border-color: var(--accent);
 }
 
 .bank-number.is-done::after {
@@ -472,13 +504,13 @@
 .bank-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: min(440px, calc(100vw - 120px));
-  padding: 12px 14px;
-  margin: 10px 0;
+  padding: var(--space-3) var(--space-4);
+  margin: var(--space-2) 0;
   background: var(--quote);
-  border: 1px solid var(--ant-color-border-secondary);
-  border-radius: 14px;
+  border: 1px solid var(--separator-hairline);
+  border-radius: var(--radius-lg);
 }
 
 .bank-status {

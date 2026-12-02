@@ -104,7 +104,7 @@ export function ConversationPanel({
         <span>AskToLearn</span>
       </div>
 
-      <Button block icon={<PlusOutlined />} onClick={onNew}>
+      <Button block className="sidebar-new" icon={<PlusOutlined />} onClick={onNew}>
         新对话
       </Button>
 
@@ -127,6 +127,7 @@ export function ConversationPanel({
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有历史会话" />
         ) : (
           <>
+            <p className="sidebar-section-title">最近</p>
             <Conversations
               activeKey={activeId}
               items={items.map((item) => ({ key: item.id, label: item.title }))}

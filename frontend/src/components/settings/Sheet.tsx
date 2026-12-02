@@ -11,6 +11,8 @@ interface SheetProps {
   onBack?: () => void;
   /** 标题栏右侧的额外按钮。 */
   extra?: ReactNode;
+  /** 页面自己用大标题时，把导航栏那行小字藏起来（文字仍留给读屏和对话框的 aria-label）。 */
+  hideTitle?: boolean;
   children: ReactNode;
 }
 
@@ -18,7 +20,7 @@ interface SheetProps {
  * 设置和个人资料共用的整屏面板：宽窗口居中成一张卡片，窄窗口铺满可见视口。
  * 关掉后焦点回到打开它的那个按钮（antd 的 Modal 以前负责这件事）。
  */
-export function Sheet({ title, onClose, onBack, extra, children }: SheetProps) {
+export function Sheet({ title, onClose, onBack, extra, hideTitle, children }: SheetProps) {
   const sheet = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -54,7 +56,7 @@ export function Sheet({ title, onClose, onBack, extra, children }: SheetProps) {
           ) : (
             <span className="sheet-head-side" />
           )}
-          <h2 className="sheet-title">{title}</h2>
+          <h2 className={hideTitle ? "sheet-title is-hidden" : "sheet-title"}>{title}</h2>
           <div className="sheet-head-side sheet-head-extra">
             {extra}
             <Button type="text" icon={<CloseOutlined />} aria-label="关闭" onClick={onClose} />

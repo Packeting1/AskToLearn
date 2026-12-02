@@ -260,7 +260,10 @@ function isShown(block: AnswerBlock, showThinking: boolean): boolean {
 function EmptyState({ starters, onStart }: { starters: Starter[]; onStart: (text: string) => void }) {
   return (
     <div className="welcome">
+      {/* borderless：默认的 filled 会给欢迎语套一张浅灰卡片，像落地页上的横幅；
+          iOS 的空状态是直接压在背景上的，图标、标题、说明三段就够。 */}
       <Welcome
+        variant="borderless"
         icon={<ReadOutlined className="welcome-icon" />}
         title="遇到不会的题目，直接问我"
         description="文字、语音、拍照都可以；回答会边生成边显示，需要时可以朗读。"

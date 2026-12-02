@@ -6,17 +6,17 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from typing import Any, cast
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from pydantic_ai import Agent, BinaryContent, ModelSettings
+from pydantic_ai import BinaryContent, ModelSettings
 from pydantic_ai.models import Model
 
 from asktolearn.bank.exam_store import ExamAnswer, ExamQuestion, ExamRow, QuestionKey
 from asktolearn.bank.models import SUBJECTS, is_choice
 from asktolearn.bank.text import letters
+from asktolearn.services.llm import run_once
 
 logger = logging.getLogger(__name__)
 
@@ -227,18 +227,22 @@ async def generate(
     board_image: BinaryContent | None = None,
 ) -> str:
     """让模型写一段行为观察；模型报错、超时、空回复都抛 `ObservationUnavailable`。"""
-    agent: Agent[None, str] = Agent(model, instructions=OBSERVATION_INSTRUCTIONS)
     content: list[str | BinaryContent] = [prompt]
     if board_image is not None:
         content.append("学生的草稿画板截图（最后一屏的笔迹）：")
         content.append(board_image)
     try:
-        async with asyncio.timeout(OBSERVATION_TIMEOUT):
-            result = await agent.run(content, model_settings=model_settings)
-    except Exception as error:  # 超时、网关错误、空回复都按不可用处理
+        text = await run_once(
+            model,
+            instructions=OBSERVATION_INSTRUCTIONS,
+            prompt=content,
+            model_settings=model_settings,
+            max_wait=OBSERVATION_TIMEOUT,
+        )
+    except Exception as error:  # 超时、网关错误都按不可用处理
         logger.warning("生成考试观察失败", exc_info=error)
         raise ObservationUnavailable("没能生成行为观察，请稍后再试") from error
-    text = result.output.strip()
+    text = text.strip()
     if not text:
         raise ObservationUnavailable("没能生成行为观察，请稍后再试")
     return text

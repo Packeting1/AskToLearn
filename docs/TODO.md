@@ -240,7 +240,9 @@ Perplexity 的问题：
 - [x] **长对话压缩四项进配置页**：`compaction_enabled`（复选框）、`llm_context_tokens`、`compaction_ratio`、`compaction_timeout` 进 `Settings`、`runtime.VALUE_FIELDS`（含范围校验与默认值）、`admin.html`「长对话压缩」分组、`.env.example`；`ASKTOLEARN_COMPACTION_PATH` 仍只能用环境变量。
 - [~] **画板 iPad 四个问题**（用户实测）：① 触控笔短时离屏换笔画，第二笔没反应，要重新下笔；②「现在看看」应横向排在「随消息自动附带」「画板旁观」右侧，不占额外一行；③ 顶部按钮在 iPad 上第一下只聚焦、第二下才生效；④ iPadOS 触控笔菜单贴在软件底部时把界面顶上去、底部留白，应悬浮在输入框附近不挤占一行。已交给子代理在 `stream/p5-board-gesture` 上修，待合并。
 - [x] **画板指针状态机拆分**（结构改进）：`boardGesture.ts` 纯 reducer + 24 条用例，`BoardPanel` 手势 ref 从 11 个降到 4 个，提交 `8ad2d77`（未合并）。
-- [ ] **后端学习层拆分与一次性模型调用收拢**：子代理在 `stream/p5-backend-refactor` 上做，待完成 / 合并。
+- [x] **后端学习层拆分与一次性模型调用收拢**：`services/llm.py`（`quick_model_settings` / `session_id_for` / `run_once`）与 `services/learning.py` 门面 + concepts / mistakes / answers / profile_store 拆分，已合并，656 项后端测试通过。
+- [~] **App 浮层状态机**：子代理在 `stream/p5-app-overlays` 上把 sheet / 问卷 / 子会话 / 画板 / 阅读器的打开顺序、Esc 和焦点恢复收拢到一个可测 hook，待合并。
+- [~] **笔记本分页与题库客户端缓存**：子代理在 `stream/p5-notebook-bank` 上做 `GET /notebook` 分页和只读题库接口的 TTL / in-flight 缓存，待合并。
 
 ## 九、工作约定
 

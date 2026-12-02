@@ -582,12 +582,43 @@ class BankStore:
         if not fields:
             return current
         assignments = ", ".join(f"{name} = ?" for name in fields)
+        old = {
+            "stem": current.stem,
+            "answer": json.dumps(current.answer, ensure_ascii=False, sort_keys=True),
+            "explanation": current.explanation or "",
+            "verify": current.verify,
+            "retired": str(int(current.retired)),
+        }
+        changed = {
+            name: (old[name], _revision_value(name, value))
+            for name, value in fields.items()
+            if old[name] != _revision_value(name, value)
+        }
         with contextlib.closing(self._connect()) as connection, connection:
             connection.execute(
                 f"UPDATE questions SET {assignments} WHERE id = ?",
                 (*fields.values(), question_id),
             )
+            at = _now()
+            connection.executemany(
+                "INSERT INTO question_revisions (question_id, field, old_value, new_value, at)"
+                " VALUES (?, ?, ?, ?, ?)",
+                [
+                    (question_id, name, before, after, at)
+                    for name, (before, after) in changed.items()
+                ],
+            )
         return self.question(question_id)
+
+    def revisions(self, question_id: str) -> list[tuple[str, str, str, str]]:
+        """这道题的人工修订历史，旧的在前：(field, old, new, at)。"""
+        with contextlib.closing(self._connect()) as connection:
+            rows = connection.execute(
+                "SELECT field, old_value, new_value, at FROM question_revisions"
+                " WHERE question_id = ? ORDER BY id",
+                (question_id,),
+            ).fetchall()
+        return [(str(row[0]), str(row[1] or ""), str(row[2] or ""), str(row[3])) for row in rows]
 
     # ---- 作答与评分表 ----
 
@@ -714,6 +745,20 @@ class BankStore:
         if not target.is_relative_to(root) or not target.is_file():
             return None
         return target
+
+
+def _revision_value(field: str, value: object) -> str:
+    """把要写进 questions 的值统一成字符串，和读出来的老值比，避免把没变的也记成修订。"""
+    if field == "retired":
+        return str(int(bool(value)))
+    if field == "answer":
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                return value
+        return json.dumps(value, ensure_ascii=False, sort_keys=True)
+    return str(value or "")
 
 
 def _coverage(rows: list[tuple[Any, ...]]) -> tuple[SubjectCoverage, ...]:

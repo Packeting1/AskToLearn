@@ -124,6 +124,8 @@ button:disabled { opacity: 0.5; cursor: progress; }
 .bank-item.retired { opacity: 0.5; }
 .bank-meta { font: 12px ui-monospace, Consolas, monospace; color: var(--muted); }
 .bank-stem { margin: 4px 0; white-space: pre-wrap; word-break: break-word; }
+.bank-history { margin: 6px 0 0; font-size: 12px; opacity: 0.8; }
+.bank-history ul { margin: 4px 0 0; padding-left: 18px; }
 .bank-images { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; flex-wrap: wrap; }
 .bank-images img { max-width: 240px; border: 1px solid var(--line); border-radius: 4px; }
 button.link { border: 0; padding: 0; background: none; color: var(--accent); text-decoration: underline; }

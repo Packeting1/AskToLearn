@@ -122,4 +122,16 @@ CREATE TABLE IF NOT EXISTS exam_answers (
     grade TEXT,
     PRIMARY KEY (exam_id, question_id)
 );
+
+-- 人工校对的修订记录：改了什么、原来是什么。`field` 是 stem / answer / explanation /
+-- verify / retired，老值和新值都存成文本，够挂在校对页上回看。
+CREATE TABLE IF NOT EXISTS question_revisions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    question_id TEXT NOT NULL,
+    field TEXT NOT NULL,
+    old_value TEXT,
+    new_value TEXT,
+    at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS question_revisions_question ON question_revisions (question_id, id);
 """

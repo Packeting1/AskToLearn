@@ -200,6 +200,42 @@
         <div class="result" data-result="web" hidden></div>
       </section>
 
+      <section class="card" id="embedding">
+        <h2>语义检索</h2>
+        <p class="hint">
+          用 OpenAI 兼容的嵌入接口给题库的题算向量，学生用一句话描述题意时按意思找题（和关键词一起排序）。
+          <strong>题目文本会发到这个服务</strong>，用第三方接口前先确认能不能接受。
+          地址和模型都填才启用；只填一半按未配置处理，真题检索退回关键词。
+        </p>
+        <label class="field">
+          <span>接口地址</span>
+          <input data-field="embedding_base_url" placeholder="https://api.openai.com/v1">
+        </label>
+        <label class="field">
+          <span>模型</span>
+          <input data-field="embedding_model" placeholder="text-embedding-3-small">
+        </label>
+        <div class="field">
+          <label class="name" for="embedding-api-key">API Key</label>
+          <input id="embedding-api-key" data-secret="embedding_api_key" type="password" autocomplete="new-password">
+          <label class="inline clear"><input type="checkbox" data-clear="embedding_api_key">清除已保存的密钥</label>
+        </div>
+        <label class="field">
+          <span>向量维度（可选）</span>
+          <input data-field="embedding_dimensions" inputmode="numeric" placeholder="0">
+          <small>0 表示不传 dimensions，用服务端的默认维度；换了维度就要重新建索引。</small>
+        </label>
+        <p class="hint">
+          填好并保存后，在题库命令行里建索引：
+          <code>uv run --no-sync python -m asktolearn.bank.cli embed</code>。
+          改了题面或换了模型，再跑一次就会只补变过的题（加 <code>--force</code> 全部重嵌）。
+        </p>
+        <div class="row">
+          <button type="button" data-test="embedding">测试嵌入服务</button>
+        </div>
+        <div class="result" data-result="embedding" hidden></div>
+      </section>
+
       <div class="savebar">
         <button type="submit" id="save">保存并生效</button>
         <span id="save-status" role="status"></span>

@@ -254,6 +254,22 @@ body {
   --safe-left: env(safe-area-inset-left, 0px);
 }
 
+/* iPadOS 26 窗口化：后端把 tao 的窗口控件样式换成 unified 后，系统按钮浮在窗口左上角，
+   而且不计入安全区。hooks/useWindowControls 判断出来时给 <html> 加 data-window-controls，
+   外壳和所有整屏浮层从这里拿到往下让的量；全屏（窗口和屏幕一样大）时它是 0。
+   高度取 44：按钮约 28pt，上下留边。改这里要同时看 lib/windowControls.ts。 */
+:root {
+  --window-controls-top: 0px;
+  --vv-top-safe: var(--vv-top, 0px);
+  --vv-height-safe: var(--vv-height, 100%);
+}
+
+:root[data-window-controls] {
+  --window-controls-top: 44px;
+  --vv-top-safe: calc(var(--vv-top, 0px) + var(--window-controls-top));
+  --vv-height-safe: calc(var(--vv-height, 100%) - var(--window-controls-top));
+}
+
 /* antd 的 <App> 会再包一层 div，不撑满的话页面只有半屏高。 */
 .app-root {
   height: 100%;
@@ -266,19 +282,19 @@ body {
 
 .shell {
   position: fixed;
-  top: var(--vv-top, 0px);
+  top: var(--vv-top-safe);
   right: 0;
   left: 0;
   display: flex;
-  height: var(--vv-height, 100%);
+  height: var(--vv-height-safe);
 }
 
 /* 弹窗和抽屉也跟着可见视口，输入框在键盘上面。 */
 :root .ant-modal-wrap,
 :root .ant-drawer {
-  top: var(--vv-top, 0px);
+  top: var(--vv-top-safe);
   bottom: auto;
-  height: var(--vv-height, 100%);
+  height: var(--vv-height-safe);
 }
 
 /* 抽屉的位移曲线换成 iOS 面板那条：起步极陡，尾巴慢慢收住，300ms 上下仍然像"弹"进来。
@@ -810,13 +826,13 @@ body {
 /* 全屏：铺满可见视口（软键盘、Pencil 工具栏弹出时按 --vv-height 缩），下面保持挂载但不显示。 */
 .board-panel.board-full {
   position: fixed;
-  top: var(--vv-top, 0px);
+  top: var(--vv-top-safe);
   right: 0;
   bottom: auto;
   left: 0;
   z-index: 70;
   width: auto;
-  height: var(--vv-height, 100%);
+  height: var(--vv-height-safe);
   padding-top: var(--safe-top);
   padding-right: var(--safe-right);
   padding-left: var(--safe-left);

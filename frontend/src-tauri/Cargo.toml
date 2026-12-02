@@ -24,6 +24,11 @@ tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
 
+# iOS 上要在运行时替换 tao 的窗口控件样式（见 src/lib.rs 的 ios_window_controls），
+# 只需要 Objective-C 运行时；Windows / macOS 构建不会编到它。
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

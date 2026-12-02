@@ -32,6 +32,7 @@ import { type ActiveChild, sheetBack, useOverlays } from "./hooks/useOverlays";
 import { useStableCallback } from "./hooks/useStableCallback";
 import { useSurveyStatus } from "./hooks/useSurveyStatus";
 import { useViewportFit } from "./hooks/useViewportFit";
+import { useWindowControls } from "./hooks/useWindowControls";
 import { useWindowWidth } from "./hooks/useWindowWidth";
 import {
   type BackendConfig,
@@ -1054,6 +1055,8 @@ export default function App() {
   const dark = useDarkMode(preferences.theme);
   const typeScale = useDynamicType();
   useViewportFit();
+  // iPadOS 26 窗口化时给系统窗口按钮让一条（后端把窗口控件样式换成了 unified）。
+  useWindowControls();
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";

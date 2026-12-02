@@ -4,6 +4,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 
 import { useBoardHistory } from "../hooks/useBoardHistory";
 import { useBoardWatcher } from "../hooks/useBoardWatcher";
+import { useStylusGuard } from "../hooks/useStylusGuard";
 import { usePress } from "../hooks/usePress";
 import { boardGlance } from "../lib/api";
 import {
@@ -117,6 +118,7 @@ export const BoardPanel = memo(function BoardPanel({
   const full = mode === "full";
   const panelRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  useStylusGuard(canvasRef);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const viewHeight = size.width > 0 ? size.height / size.width : 1;
   const [tool, setTool] = useState<BoardTool>("pen");

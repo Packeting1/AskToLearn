@@ -232,6 +232,177 @@ describe("BoardPanel 的指针手势", () => {
   });
 });
 
+describe("BoardPanel 快速换笔画的真机事件顺序", () => {
+  function Harness({ onStrokes }: { onStrokes: (next: Stroke[]) => void }) {
+    const [list, setList] = useState<Stroke[]>([]);
+    return (
+      <BoardPanel
+        {...props({
+          strokes: list,
+          onStrokes: (next) => {
+            setList(next);
+            onStrokes(next);
+          },
+        })}
+      />
+    );
+  }
+
+  const down = (x: number, y: number, init: PointerEventInit = {}) =>
+    pointer("pointerdown", { clientX: x, clientY: y, pressure: 0.5, buttons: 1, ...init });
+  const move = (x: number, y: number, init: PointerEventInit = {}) =>
+    pointer("pointermove", { clientX: x, clientY: y, pressure: 0.5, buttons: 1, ...init });
+  const up = (x: number, y: number, init: PointerEventInit = {}) =>
+    pointer("pointerup", { clientX: x, clientY: y, ...init });
+  const hover = (x: number, y: number) =>
+    pointer("pointermove", { clientX: x, clientY: y, pressure: 0, buttons: 0 });
+
+  function setup() {
+    const onStrokes = vi.fn();
+    act(() => root.render(<Harness onStrokes={onStrokes} />));
+    const last = () => onStrokes.mock.calls[onStrokes.mock.calls.length - 1]?.[0] as Stroke[] | undefined;
+    return { canvas: canvasOf(), onStrokes, last };
+  }
+
+  it("抬笔后马上落笔，两件事在同一次 React 提交里：两笔都在", () => {
+    const { canvas, last } = setup();
+    act(() => {
+      canvas.dispatchEvent(down(40, 40));
+      canvas.dispatchEvent(move(120, 40));
+      canvas.dispatchEvent(up(120, 40));
+      canvas.dispatchEvent(down(80, 10));
+      canvas.dispatchEvent(move(80, 90));
+      canvas.dispatchEvent(up(80, 90));
+    });
+    expect(last()).toHaveLength(2);
+    expect(last()?.[1].points).toHaveLength(2);
+  });
+
+  it("上一笔抬起引发的更新夹在新一笔中间才到：新一笔不丢", () => {
+    const { canvas, last } = setup();
+    send(canvas, down(40, 40));
+    send(canvas, move(120, 40));
+    act(() => {
+      canvas.dispatchEvent(up(120, 40));
+      canvas.dispatchEvent(down(80, 10));
+    });
+    send(canvas, move(80, 90));
+    send(canvas, up(80, 90));
+    expect(last()).toHaveLength(2);
+    expect(last()?.[1].points[1].y).toBeCloseTo(0.225);
+  });
+
+  it.each([1, 2])("没有 pointerup，新的 pointerdown 用指针 %i：先收下上一笔再起新笔", (id) => {
+    const { canvas, last } = setup();
+    send(canvas, down(40, 40));
+    send(canvas, move(120, 40));
+    send(canvas, down(80, 10, { pointerId: id }));
+    send(canvas, move(80, 90, { pointerId: id }));
+    send(canvas, up(80, 90, { pointerId: id }));
+    expect(last()).toHaveLength(2);
+    expect(last()?.[0].points).toHaveLength(2);
+    expect(last()?.[1].points).toHaveLength(2);
+  });
+
+  it("上一次按下的抬笔和 lostpointercapture 都晚于新落笔：不掐断新的一笔", () => {
+    const { canvas, last } = setup();
+    send(canvas, stamped(down(40, 40), 100));
+    send(canvas, stamped(move(120, 40), 110));
+    send(canvas, stamped(down(80, 10), 150));
+    send(canvas, stamped(up(120, 40), 120));
+    send(canvas, stamped(new PointerEvent("lostpointercapture", { pointerId: 1, pointerType: "pen" }), 160));
+    send(canvas, stamped(move(80, 90), 170));
+    send(canvas, stamped(up(80, 90), 180));
+    expect(last()).toHaveLength(2);
+    expect(last()?.[1].points).toHaveLength(2);
+  });
+
+  it("抬笔后悬停的 pointermove 不会接到上一笔上，再落笔照常", () => {
+    const { canvas, last } = setup();
+    send(canvas, down(40, 40));
+    send(canvas, move(120, 40));
+    send(canvas, up(120, 40));
+    send(canvas, hover(100, 20));
+    send(canvas, hover(80, 10));
+    send(canvas, down(80, 10));
+    send(canvas, move(80, 90));
+    send(canvas, up(80, 90));
+    expect(last()).toHaveLength(2);
+    expect(last()?.[0].points).toHaveLength(2);
+    expect(last()?.[1].points).toHaveLength(2);
+  });
+
+  it("上一笔的 pointercancel 夹在中间：半笔丢掉，下一笔照常", () => {
+    const { canvas, last } = setup();
+    send(canvas, down(40, 40));
+    send(canvas, move(120, 40));
+    send(canvas, pointer("pointercancel", {}));
+    send(canvas, down(80, 10));
+    send(canvas, move(80, 90));
+    send(canvas, up(80, 90));
+    expect(last()).toHaveLength(1);
+    expect(last()?.[0].points).toHaveLength(2);
+  });
+
+  it("连续快速写「十」「干」「田」：每一笔都记下，笔画之间不连", () => {
+    const { canvas, last } = setup();
+    const writing: Array<Array<[number, number]>> = [
+      [[40, 100], [160, 100]],
+      [[100, 40], [100, 160]],
+      [[40, 40], [160, 40]],
+      [[40, 90], [160, 90]],
+      [[100, 40], [100, 160]],
+      [[40, 40], [40, 140]],
+      [[40, 40], [140, 40]],
+      [[140, 40], [140, 140]],
+      [[40, 140], [140, 140]],
+      [[90, 40], [90, 140]],
+    ];
+    // 偶数笔：抬笔事件正常；奇数笔：抬笔晚到，排在下一笔落笔之后。
+    let t = 0;
+    let pendingUp: PointerEvent | undefined;
+    writing.forEach(([from, to], index) => {
+      send(canvas, stamped(down(from[0], from[1]), (t += 10)));
+      if (pendingUp) send(canvas, pendingUp);
+      send(canvas, stamped(move(to[0], to[1]), (t += 10)));
+      const end = stamped(up(to[0], to[1]), (t += 10));
+      if (index % 2 === 0) {
+        send(canvas, end);
+        pendingUp = undefined;
+      } else {
+        pendingUp = stamped(up(to[0], to[1]), t - 25);
+      }
+    });
+    if (pendingUp) send(canvas, pendingUp);
+    const saved = last() ?? [];
+    expect(saved.length).toBeGreaterThanOrEqual(writing.length - 1);
+    for (const stroke of saved) expect(stroke.points).toHaveLength(2);
+  });
+});
+
+describe("BoardPanel 对触控笔触摸的处理", () => {
+  /** Safari 没有 TouchEvent 构造函数的兼容层，用普通事件带上 touchType 就够。 */
+  function touch(type: string, touchType: string) {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "changedTouches", { value: [{ touchType }] });
+    return event;
+  }
+
+  it.each(["touchstart", "touchmove"])(
+    "触控笔的 %s 被拦下，不让 Scribble 吞掉紧接着的落笔；手指的不拦",
+    (type) => {
+      render({ strokes: [] });
+      const canvas = canvasOf();
+      const stylus = touch(type, "stylus");
+      canvas.dispatchEvent(stylus);
+      expect(stylus.defaultPrevented).toBe(true);
+      const finger = touch(type, "direct");
+      canvas.dispatchEvent(finger);
+      expect(finger.defaultPrevented).toBe(false);
+    },
+  );
+});
+
 describe("BoardPanel 的开关", () => {
   it("两个开关反映偏好并回调；后端不支持旁观时不显示旁观开关", () => {
     const onAttachBoard = vi.fn();

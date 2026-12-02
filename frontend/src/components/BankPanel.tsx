@@ -1,5 +1,5 @@
 import { ThunderboltOutlined } from "@ant-design/icons";
-import { Alert, Button, Drawer, Empty, Segmented, Select, Spin, Tabs } from "antd";
+import { Alert, Button, Drawer, Empty, Input, Segmented, Select, Spin, Tabs, Tag } from "antd";
 import { useEffect, useRef, useState } from "react";
 import "../styles/bank.css";
 import "../styles/bank-exam.css";
@@ -8,6 +8,7 @@ import {
   type Attempt,
   type BankPaper,
   type BankQuestion,
+  type Matched,
   type Page,
   type PaperDetail,
   type Subject,
@@ -17,9 +18,14 @@ import {
   fetchPaper,
   fetchPapers,
   fetchQuestion,
+  fetchQuestions,
   loadPage,
+  matchedLabel,
   newAttemptId,
   pagesOf,
+  questionTitle,
+  searchBank,
+  subjectLabel,
   submitAttempt,
 } from "../lib/bank";
 import { type ChapterTopics, fetchTopics, topicGroups } from "../lib/bankStats";
@@ -41,6 +47,31 @@ interface BankPanelProps {
   onTargetUsed?: () => void;
   /** 当前模型能不能看图（决定批改能不能收答案图片）。 */
   vision?: boolean;
+  /** 后端配了嵌入服务：搜索走混合检索，否则只按关键词。 */
+  embedding?: boolean;
+}
+
+const SEARCH_LIMIT = 20;
+/** 边打字边搜：停手这么久才发请求。 */
+const SEARCH_DEBOUNCE = 300;
+
+interface Found {
+  /** 这一批结果对应哪次输入，输入变了就先不显示，免得闪一下上次的结果。 */
+  query: string;
+  hits: { question: BankQuestion; matched: Matched }[];
+  semantic: boolean;
+  total: number;
+  error?: string;
+}
+
+/** 结果列表里的题干：去掉题图和公式定界符，太长截断。 */
+function preview(stem: string): string {
+  const text = stem
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\${1,2}/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text.length > 80 ? `${text.slice(0, 80)}…` : text;
 }
 
 /** 侧栏「真题」：练习（随机真题）、试卷（按年份整卷）、模拟考、规律（统计）。 */
@@ -52,6 +83,7 @@ export function BankPanel({
   target,
   onTargetUsed,
   vision = true,
+  embedding = false,
 }: BankPanelProps) {
   const [tab, setTab] = useState<Tab>("practice");
   const [subject, setSubject] = useState<Subject>("politics");
@@ -71,6 +103,9 @@ export function BankPanel({
   const [allPapers, setAllPapers] = useState<BankPaper[]>();
   const [paper, setPaper] = useState<{ detail: PaperDetail; at: number }>();
   const [paperBusy, setPaperBusy] = useState(false);
+  /** 搜索框里的字；清空就回到随机抽题。 */
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState<Found>();
   const drawRequest = useRef<AbortController>(undefined);
 
   // 换科目要连筛选一起清掉，否则会拿上一科的题型、考点去查新科目。
@@ -81,6 +116,8 @@ export function BankPanel({
     setTopic(undefined);
     setWalk({ pages: [], at: -1 });
     setNotice(undefined);
+    setFound(undefined);
+    setQuery("");
     setFailed(false);
   }
 
@@ -142,6 +179,49 @@ export function BankPanel({
       controller.abort();
     };
   }, [open, target, onTargetUsed]);
+
+  useEffect(() => {
+    const text = query.trim();
+    if (!open || tab !== "practice" || !text) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      const request = embedding
+        ? searchBank({ q: text, subject, limit: SEARCH_LIMIT }, controller.signal).then((body) => ({
+            query: text,
+            hits: body.results.map((hit) => ({ question: hit.question, matched: hit.matched })),
+            semantic: body.semantic,
+            total: body.total,
+          }))
+        : fetchQuestions({ q: text, subject, limit: SEARCH_LIMIT }, controller.signal).then((body) => ({
+            query: text,
+            hits: body.questions.map((question) => ({ question, matched: "keyword" as const })),
+            semantic: false,
+            total: body.total,
+          }));
+      request.then(
+        (result) => {
+          if (!controller.signal.aborted) setFound(result);
+        },
+        () => {
+          if (controller.signal.aborted) return;
+          setFound({
+            query: text,
+            hits: [],
+            semantic: false,
+            total: 0,
+            error: "搜索失败，确认后端已导入题库。",
+          });
+        },
+      );
+    }, SEARCH_DEBOUNCE);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, tab, query, subject, embedding]);
+
+  // 输入变了就先把上一批结果藏起来：它对应的是旧输入。
+  const shown = found && found.query === query.trim() ? found : undefined;
 
   const page = walk.pages[walk.at];
   const paperPages = paper ? pagesOf(paper.detail) : [];
@@ -207,6 +287,16 @@ export function BankPanel({
     void draw();
   }
 
+  /** 点一条搜索结果：接在抽过的题后面，方向键照样能往回翻。 */
+  async function openFound(question: BankQuestion) {
+    try {
+      const loaded = await loadPage(question);
+      setWalk((current) => ({ pages: [...current.pages, loaded], at: current.pages.length }));
+    } catch {
+      setNotice("这道题打不开，可能题库换过了。");
+    }
+  }
+
   const practice = (
     <div className="bank-pane">
       <Segmented
@@ -214,6 +304,14 @@ export function BankPanel({
         value={subject}
         onChange={(value) => changeSubject(value as Subject)}
         options={SUBJECTS.map((item) => ({ label: item.label, value: item.id }))}
+      />
+      <Input
+        allowClear
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        placeholder={embedding ? "描述题意找题，如「先换元再求极限」" : "搜题干里的关键词"}
+        aria-label="搜索真题"
+        prefix={<span className="bank-search-icon">🔍</span>}
       />
       <div className="bank-filter-row">
         <Select<number>
@@ -252,6 +350,42 @@ export function BankPanel({
       </div>
       {failed && <Alert type="warning" showIcon title="题库读不出来，确认后端已导入真题。" />}
       {notice && <Alert type="info" showIcon title={notice} />}
+      {query.trim() !== "" && (
+        <div className="bank-search">
+          {!shown && <Spin className="learning-loading" />}
+          {shown?.error && <Alert type="warning" showIcon title={shown.error} />}
+          {shown && !shown.error && shown.hits.length === 0 && (
+            <Alert
+              type="info"
+              showIcon
+              title={`没有找到和「${shown.query}」相关的题，换个说法或放宽筛选。`}
+            />
+          )}
+          {shown && shown.hits.length > 0 && (
+            <>
+              <p className="bank-search-note">
+                找到 {shown.total} 道
+                {shown.semantic ? "（关键词和语义一起排的序）" : "（只用了关键词）"}
+              </p>
+              <ul className="bank-search-list">
+                {shown.hits.map((hit) => (
+                  <li key={hit.question.id}>
+                    <button type="button" onClick={() => void openFound(hit.question)}>
+                      <span className="bank-search-title">
+                        {questionTitle(hit.question)}
+                        <Tag className={`bank-match bank-match-${hit.matched}`}>
+                          {matchedLabel(hit.matched)}
+                        </Tag>
+                      </span>
+                      <span className="bank-search-stem">{preview(hit.question.stem)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
       {page ? (
         <QuestionPage
           key={`${page.section.id}:${page.questions[0]?.id}`}
@@ -271,6 +405,8 @@ export function BankPanel({
         />
       ) : drawing ? (
         <Spin className="learning-loading" />
+      ) : query.trim() !== "" ? (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="点一条搜索结果打开这道题" />
       ) : (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="点「随机一题」，从历年真题里抽一道" />
       )}

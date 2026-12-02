@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { App as AntApp } from "antd";
 import { act } from "react";
 import { type Root, createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,9 +8,44 @@ import { BankPanel } from "./BankPanel";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
-/** 桩后端：只回试卷列表和考点词表，两科给不同形状（政治平铺、408 按章）。 */
+const paper = {
+  id: "math2-2016",
+  subject: "math2",
+  year: 2016,
+  title: "2016 数学二",
+  score_total: 150,
+  duration_min: 180,
+  questions: 23,
+};
+
+const question = {
+  id: "math2-2016-1",
+  paper_id: "math2-2016",
+  section_id: "math2-2016-s1",
+  subject: "math2",
+  year: 2016,
+  number: 1,
+  kind: "choice",
+  score: 4,
+  stem: "求 $\\lim_{x\\to 0}\\frac{\\sin x}{x}$ 的值",
+  options: ["0", "1", "2", "3"],
+  images: [],
+  tags: ["极限"],
+  topic: "极限",
+  verify: "ok",
+  retired: false,
+};
+
+let calls: string[] = [];
+let host: HTMLElement;
+let root: Root;
+
+function json(body: unknown) {
+  return Response.json(body);
+}
+
+/** 桩后端：试卷、考点词表（政治平铺、408 按章）、搜索和单题都覆盖。 */
 function serve() {
-  const calls: string[] = [];
   vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
     const url = String(input);
     calls.push(url);
@@ -19,17 +55,82 @@ function serve() {
         subject === "cs408"
           ? { chapters: [{ chapter: "线性表", topics: [{ topic: "链表", questions: 3 }] }] }
           : { chapters: [{ chapter: "", topics: [{ topic: "运动与静止", questions: 1 }] }] };
-      return Promise.resolve(new Response(JSON.stringify(body)));
+      return Promise.resolve(json(body));
     }
-    return Promise.resolve(new Response(JSON.stringify({ papers: [] })));
+    if (url.includes("/bank/search")) {
+      return Promise.resolve(
+        json({
+          results: [{ question, score: 0.03, matched: "semantic" }],
+          total: 1,
+          semantic: true,
+        }),
+      );
+    }
+    if (url.includes("/bank/questions/math2-2016-1")) {
+      return Promise.resolve(
+        json({
+          question,
+          section: {
+            id: "math2-2016-s1",
+            idx: 1,
+            title: "一、选择题",
+            kind: "choice",
+            score: 4,
+            material: null,
+            instructions: null,
+            questions: [question],
+          },
+        }),
+      );
+    }
+    if (url.includes("/bank/questions")) {
+      return Promise.resolve(json({ questions: [question], total: 1 }));
+    }
+    if (url.includes("/bank/papers")) return Promise.resolve(json({ papers: [paper] }));
+    return Promise.resolve(json({ subject: "math2", by: "tag", groups: [] }));
   });
   return calls;
 }
 
-let host: HTMLElement;
-let root: Root;
+const flush = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+/** 搜索框有 300ms 防抖，等它发出去。 */
+const settle = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  });
+
+async function render(embedding = false) {
+  await act(async () => {
+    root.render(
+      <AntApp>
+        <BankPanel open onClose={() => {}} onAsk={() => {}} embedding={embedding} />
+      </AntApp>,
+    );
+  });
+  await flush();
+  // 抽屉是异步挂载的（rc-drawer 的动画和 portal），多等一帧才拿得到里面控件。
+  await act(async () => {});
+  await act(async () => {});
+}
+
+/** 输入框是受控的：直接改 value 再派发 input 事件，React 才认。 */
+async function type(text: string) {
+  const input = document.body.querySelector<HTMLInputElement>('input[aria-label="搜索真题"]');
+  expect(input).not.toBeNull();
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  await act(async () => {
+    setter?.call(input, text);
+    input?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settle();
+}
 
 beforeEach(() => {
+  calls = [];
+  serve();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -42,18 +143,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function render() {
-  act(() =>
-    root.render(<BankPanel open onClose={() => {}} onAsk={() => {}} />),
-  );
-  // 抽屉是异步挂载的（rc-drawer 的动画和 portal），多等一帧才拿得到里面控件。
-  await act(async () => {});
-  await act(async () => {});
-}
-
 describe("BankPanel 的考点筛选", () => {
   it("打开时按当前科目取考点词表，而不是统计里的全部标签", async () => {
-    const calls = serve();
     await render();
 
     expect(calls.some((url) => url.includes("/bank/topics?subject=politics"))).toBe(true);
@@ -61,7 +152,6 @@ describe("BankPanel 的考点筛选", () => {
   });
 
   it("换科目就换一份词表", async () => {
-    const calls = serve();
     await render();
 
     const label = document.querySelector<HTMLElement>('.ant-segmented-item-label[title="408"]');
@@ -74,5 +164,57 @@ describe("BankPanel 的考点筛选", () => {
     // 上一科的考点不能留在下拉里（分组和选项内容由 topicGroups 的单元测试覆盖）。
     const picked = document.querySelector(".bank-filter-row .ant-select-selection-item");
     expect(picked).toBeNull();
+  });
+});
+
+describe("真题练习页的搜索", () => {
+  it("配了嵌入服务时按关键词和语义搜，结果标出来源", async () => {
+    await render(true);
+    await type("换元求极限");
+
+    expect(calls.some((url) => url.includes("/bank/search") && url.includes("q="))).toBe(true);
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("2016 数学二 第 1 题");
+    expect(text).toContain("语义");
+    expect(text).toContain("关键词和语义一起排的序");
+  });
+
+  it("没配嵌入服务时退回只搜关键词", async () => {
+    await render(false);
+    await type("极限");
+
+    expect(calls.some((url) => url.includes("/bank/search"))).toBe(false);
+    expect(calls.some((url) => url.includes("/bank/questions") && url.includes("q="))).toBe(true);
+    expect(document.body.textContent).toContain("只用了关键词");
+  });
+
+  it("点一条结果打开这道题", async () => {
+    await render(true);
+    await type("求极限");
+
+    const hit = [...document.body.querySelectorAll("button")].find((item) =>
+      item.textContent?.includes("2016 数学二 第 1 题"),
+    );
+    await act(async () => hit?.click());
+    await flush();
+
+    expect(calls.some((url) => url.includes("/bank/questions/math2-2016-1"))).toBe(true);
+    expect(document.body.textContent).toContain("求");
+  });
+
+  it("没有命中时给一句说明", async () => {
+    vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes("/bank/search")) {
+        return Promise.resolve(json({ results: [], total: 0, semantic: true }));
+      }
+      if (url.includes("/bank/papers")) return Promise.resolve(json({ papers: [paper] }));
+      return Promise.resolve(json({ subject: "math2", by: "tag", groups: [] }));
+    });
+    await render(true);
+    await type("量子力学");
+
+    expect(document.body.textContent).toContain("没有找到");
   });
 });

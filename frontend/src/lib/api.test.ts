@@ -26,6 +26,7 @@ describe("fetchCapabilities", () => {
         learning: true,
         board_glance: true,
         bank: true,
+        embedding: true,
       }),
     ]);
     expect(await fetchCapabilities(request)).toEqual({
@@ -40,6 +41,7 @@ describe("fetchCapabilities", () => {
       learning: true,
       boardGlance: true,
       bank: true,
+      embedding: true,
     });
   });
 

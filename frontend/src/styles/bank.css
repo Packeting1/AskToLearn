@@ -17,6 +17,76 @@
   gap: 8px;
 }
 
+/* 搜索框左边的小图标只是提示"这里能搜"，不占点击区域。 */
+.bank-search-icon {
+  opacity: 0.5;
+}
+
+.bank-search-note {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.bank-search-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.bank-search-list button {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  text-align: left;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 10px;
+  background: var(--ant-color-bg-container);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.bank-search-list button:hover {
+  border-color: var(--ant-color-primary);
+}
+
+.bank-search-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.bank-search-stem {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* 来源徽标：语义和两者都命中时要一眼分得清，颜色差别不能太细。 */
+.bank-match {
+  margin-inline-end: 0;
+  font-size: 11px;
+}
+
+.bank-match-semantic {
+  color: var(--ant-color-primary);
+  border-color: currentColor;
+}
+
+.bank-match-both {
+  color: var(--ant-color-success);
+  border-color: currentColor;
+}
+
 .bank-question {
   display: flex;
   flex-direction: column;

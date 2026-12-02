@@ -19,6 +19,8 @@ from asktolearn.bank.exams import PoolQuestion, assemble_simulated
 from asktolearn.bank.models import ImportedPaper, ImportedQuestion, ImportedSection
 from asktolearn.bank.store import BankStore
 from asktolearn.config import OFFLINE_MODEL, Settings
+from asktolearn.services import fsrs
+from asktolearn.services.learning import LearningStore
 
 ANALYSIS_ANSWER = "材料体现了实践是认识的基础"
 MARKER = "【学生作答】"
@@ -41,6 +43,30 @@ GRADED: dict[str, Any] = {
     "comments": [],
     "errors": [{"type": "method", "evidence": "最后没有收束"}],
     "summary": "原理和材料都对，结论缺一句。",
+}
+
+# 得分率 0.5–0.8：hit + partial + miss。
+GRADED_HARD: dict[str, Any] = {
+    "steps": [
+        {"number": 1, "verdict": "hit", "comment": "原理对"},
+        {"number": 2, "verdict": "partial", "comment": "材料用了一半"},
+        {"number": 3, "verdict": "miss", "comment": "没写结论"},
+    ],
+    "comments": [],
+    "errors": [],
+    "summary": "原理对，材料只用了半句。",
+}
+
+# 得分率低于 0.5：一个采分点都没踩到。
+GRADED_ALL_MISS: dict[str, Any] = {
+    "steps": [
+        {"number": 1, "verdict": "miss", "comment": "没写原理"},
+        {"number": 2, "verdict": "miss", "comment": "没结合材料"},
+        {"number": 3, "verdict": "miss", "comment": "没写结论"},
+    ],
+    "comments": [],
+    "errors": [{"type": "concept", "evidence": "原理写错了"}],
+    "summary": "没踩到采分点。",
 }
 
 
@@ -298,7 +324,7 @@ def _seed(tmp_path: Path) -> None:
         store.save_paper(paper)
 
 
-def _replies(messages: list[ModelMessage], _: AgentInfo) -> ModelResponse:
+def _prompt(messages: list[ModelMessage]) -> str:
     prompt = ""
     for message in messages:
         for part in getattr(message, "parts", ()):
@@ -308,7 +334,20 @@ def _replies(messages: list[ModelMessage], _: AgentInfo) -> ModelResponse:
             elif isinstance(content, list):
                 parts = cast("list[Any]", content)
                 prompt += "\n".join(item if isinstance(item, str) else "<image>" for item in parts)
-    payload = GRADED if MARKER in prompt else RUBRIC
+    return prompt
+
+
+def _replies(messages: list[ModelMessage], _: AgentInfo) -> ModelResponse:
+    payload = GRADED if MARKER in _prompt(messages) else RUBRIC
+    return ModelResponse(parts=[ToolCallPart("final_result", payload)])
+
+
+def _by_score(messages: list[ModelMessage], _: AgentInfo) -> ModelResponse:
+    """按学生答案里的字样挑批改结果：用来分别验证 Hard（0.6）和 Again（0）。"""
+    prompt = _prompt(messages)
+    if MARKER not in prompt:
+        return ModelResponse(parts=[ToolCallPart("final_result", RUBRIC)])
+    payload = GRADED_HARD if "半对" in prompt else GRADED_ALL_MISS
     return ModelResponse(parts=[ToolCallPart("final_result", payload)])
 
 
@@ -325,6 +364,24 @@ def _client(tmp_path: Path, *, fake_model: bool = False, **overrides: Any) -> Te
             app.state.services, tutor_agent=Agent(FunctionModel(_replies), deps_type=type(None))
         )
     return TestClient(app, "http://localhost")
+
+
+def _learning_client(
+    tmp_path: Path, *, fake_model: bool = False, replies: Any = None
+) -> TestClient:
+    client = _client(
+        tmp_path, fake_model=fake_model, memory_enabled=True, memory_path=tmp_path / "memory.db"
+    )
+    if replies is not None:
+        services = cast("Any", client.app.state.services)  # type: ignore[attr-defined]
+        client.app.state.services = dataclasses.replace(  # type: ignore[attr-defined]
+            services, tutor_agent=Agent(FunctionModel(replies), deps_type=type(None))
+        )
+    return client
+
+
+def _learning(tmp_path: Path) -> LearningStore:
+    return LearningStore(tmp_path / "memory.db")
 
 
 def _exam(client: TestClient, **body: Any) -> dict[str, Any]:
@@ -784,3 +841,121 @@ def test_the_list_shows_history_without_answers(tmp_path: Path) -> None:
     assert item["id"] == exam["id"]
     assert item["questions"] == 4
     assert item["total_score"] == 14.0
+
+
+def test_submitting_records_mastery_and_mistakes(tmp_path: Path) -> None:
+    _seed(tmp_path)
+    client = _learning_client(tmp_path)
+    math = _exam(client, kind="real", subject="math2", paper_id="math2-2020")
+    politics = _exam(client, kind="real", subject="politics", paper_id="politics-2020")
+    # 第 1 题答对、第 2 题答错；填空和解答题空着（没作答的等于跳过，不记）。
+    client.put(
+        f"/bank/exams/{math['id']}/answers",
+        json={"question_id": "math2-2020-1", "choice": 1, "elapsed_ms": 1000},
+    )
+    client.put(
+        f"/bank/exams/{math['id']}/answers",
+        json={"question_id": "math2-2020-2", "choice": 0, "elapsed_ms": 2000},
+    )
+    # 政治：单选答对，多选只选了一个（答错，但只记掌握度、不进错题本）。
+    client.put(
+        f"/bank/exams/{politics['id']}/answers",
+        json={"question_id": "politics-2020-1", "choice": 0},
+    )
+    client.put(
+        f"/bank/exams/{politics['id']}/answers",
+        json={"question_id": "politics-2020-3", "choice": [0]},
+    )
+
+    assert client.post(f"/bank/exams/{math['id']}/submit").status_code == 200
+    assert client.post(f"/bank/exams/{politics['id']}/submit").status_code == 200
+    # 交卷只能交一次，重发也不重复记账。
+    assert client.post(f"/bank/exams/{math['id']}/submit").status_code == 409
+
+    learning = _learning(tmp_path)
+    stats = learning.stats()
+    assert (stats.attempts, stats.correct, stats.concepts) == (4, 2, 4)
+    concepts = {concept.name: concept for concept in learning.recent(20)}
+    assert concepts["极限"].correct == 1
+    assert concepts["导数"].correct == 0
+    assert concepts["马原"].correct == 1
+    assert concepts["毛中特"].correct == 0
+    # 没作答的题不记：数学二的解答题、政治的分析题都不该冒出知识点。
+    assert "定积分" not in concepts
+    assert "史纲" not in concepts
+
+    mistakes = learning.mistakes(20)
+    assert [mistake.id for mistake in mistakes] == [f"exam:{math['id']}:math2-2020-2"]
+    wrong = mistakes[0]
+    assert (wrong.concept, wrong.question, wrong.options) == (
+        "导数",
+        "第 2 题题干",
+        ["1", "2", "3", "4"],
+    )
+    assert (wrong.answer, wrong.choice, wrong.explanation) == (2, 0, "")
+
+    listed = client.get("/learning/mistakes").json()["mistakes"]
+    assert [(item["id"], item["question_id"]) for item in listed] == [(wrong.id, "math2-2020-2")]
+
+
+def test_grading_an_exam_records_mastery_by_score(tmp_path: Path) -> None:
+    _seed(tmp_path)
+    client = _learning_client(tmp_path, replies=_by_score)
+    exam = _exam(client, kind="real", subject="math2", paper_id="math2-2020")
+    client.put(
+        f"/bank/exams/{exam['id']}/answers",
+        json={"question_id": "math2-2020-3", "text": "半对", "elapsed_ms": 4000},
+    )
+    client.put(
+        f"/bank/exams/{exam['id']}/answers",
+        json={"question_id": "math2-2020-4", "text": "全错"},
+    )
+    client.post(f"/bank/exams/{exam['id']}/submit")
+
+    # 得分率 0.6：算过、按 Hard 排期，不进错题本。
+    half = client.post(f"/bank/exams/{exam['id']}/grade")
+    assert half.status_code == 200, half.text
+    assert (half.json()["graded"]["score"], half.json()["graded"]["correct"]) == (3.0, True)
+    # 一个采分点都没踩到：算没掌握，进错题本。
+    none = client.post(f"/bank/exams/{exam['id']}/grade")
+    assert none.status_code == 200, none.text
+    assert (none.json()["graded"]["score"], none.json()["graded"]["correct"]) == (0.0, False)
+
+    learning = _learning(tmp_path)
+    stats = learning.stats()
+    assert (stats.attempts, stats.correct, stats.concepts) == (2, 1, 2)
+    concepts = {concept.name: concept for concept in learning.recent(20)}
+    assert concepts["极限"].stability == fsrs.first_review(fsrs.Rating.HARD).stability
+    assert concepts["定积分"].stability == fsrs.first_review(fsrs.Rating.AGAIN).stability
+
+    mistakes = client.get("/learning/mistakes").json()["mistakes"]
+    assert len(mistakes) == 1
+    wrong = mistakes[0]
+    assert wrong["id"] == f"exam:{exam['id']}:math2-2020-4"
+    assert wrong["question_id"] == "math2-2020-4"
+    assert (wrong["concept"], wrong["options"]) == ("定积分", [])
+    assert wrong["answer"] == {"text": "用换元法算得 2"}
+    assert wrong["choice"] == {"text": "全错"}
+    assert wrong["explanation"] == "没踩到采分点。"
+
+    # 批改完再调一次：没有待批的题，什么都不做，也不会重复记一次。
+    again = client.post(f"/bank/exams/{exam['id']}/grade")
+    assert again.status_code == 200
+    assert again.json()["graded"] is None
+    assert learning.stats() == stats
+
+
+def test_an_exam_works_without_learning_storage(tmp_path: Path) -> None:
+    _seed(tmp_path)
+    client = _client(tmp_path)
+    exam = _exam(client, kind="real", subject="math2", paper_id="math2-2020")
+    client.put(
+        f"/bank/exams/{exam['id']}/answers",
+        json={"question_id": "math2-2020-2", "choice": 0},
+    )
+
+    submitted = client.post(f"/bank/exams/{exam['id']}/submit")
+
+    assert submitted.status_code == 200
+    assert submitted.json()["exam"]["score"] == 0.0
+    assert client.get("/learning/mistakes").status_code == 501

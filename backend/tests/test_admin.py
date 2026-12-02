@@ -70,6 +70,7 @@ def test_config_view_never_contains_secrets() -> None:
         "stt_api_key": False,
         "tts_api_key": False,
         "web_search_api_key": False,
+        "embedding_api_key": False,
     }
     assert view["values"]["llm_base_url"] == "https://gw.example/v1"
     assert view["values"]["stt_model"] == "asr"
@@ -90,6 +91,7 @@ def test_save_takes_effect_immediately_and_persists_across_restarts() -> None:
         "ask_student": True,
         "board_glance": True,
         "bank": False,
+        "embedding": False,
     }
 
     response = client.put(
@@ -122,6 +124,7 @@ def test_save_takes_effect_immediately_and_persists_across_restarts() -> None:
         "ask_student": True,
         "board_glance": False,
         "bank": False,
+        "embedding": False,
     }
 
     saved = json.loads(_config_file().read_text(encoding="utf-8"))
@@ -142,6 +145,7 @@ def test_save_takes_effect_immediately_and_persists_across_restarts() -> None:
         "ask_student": True,
         "board_glance": False,
         "bank": False,
+        "embedding": False,
     }
     assert (
         restarted.get("/admin/api/config").json()["values"]["tts_ref_audio"]
@@ -484,6 +488,7 @@ def test_probe_with_unreachable_server_is_a_readable_failure() -> None:
         "latency_ms": None,
         "thinking": None,
         "transcript": None,
+        "dimensions": None,
         "audio_base64": None,
         "media_type": None,
     }

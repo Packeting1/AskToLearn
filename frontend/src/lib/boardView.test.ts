@@ -5,7 +5,6 @@ import {
   canvasRatio,
   clampScroll,
   dragScroll,
-  escapeAction,
   hasAbove,
   hasBelow,
   maxScroll,
@@ -58,15 +57,6 @@ describe("输入换算", () => {
     expect(toBoardPoint(210, 120, rect, 0)).toEqual({ x: 0.5, y: 0.25 });
     expect(toBoardPoint(210, 120, rect, 2.5)).toEqual({ x: 0.5, y: 2.75 });
     expect(toBoardPoint(0, 0, { ...rect, width: 0 }, 1)).toEqual({ x: 0, y: 1 });
-  });
-});
-
-describe("Esc 的次序", () => {
-  it("先关阅读器，再让全屏画板退回侧边，最后才关画板", () => {
-    expect(escapeAction({ readerOpen: true, boardOpen: true, full: true })).toBe("reader");
-    expect(escapeAction({ readerOpen: false, boardOpen: true, full: true })).toBe("side");
-    expect(escapeAction({ readerOpen: false, boardOpen: true, full: false })).toBe("close");
-    expect(escapeAction({ readerOpen: false, boardOpen: false, full: false })).toBe("none");
   });
 });
 

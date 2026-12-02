@@ -456,6 +456,19 @@ export const BoardPanel = memo(function BoardPanel({
     commit([...strokes, stroke]);
   }
 
+  /** 系统手势、掌压或 Pencil 工具栏打断了这一笔：丢掉半笔，不要当成正常抬笔存下来。 */
+  function handleCancel(event: React.PointerEvent<HTMLCanvasElement>) {
+    pointers.current.delete(event.pointerId);
+    if (pan.current?.pointerId === event.pointerId) pan.current = undefined;
+    if (tap.current?.pointerId === event.pointerId) tap.current = undefined;
+    drawingPointer.current = undefined;
+    erasing.current = false;
+    erased.current = false;
+    selectionStart.current = undefined;
+    cancelDraft();
+    setViewTick((tick) => tick + 1);
+  }
+
   const [note, setNote] = useState<string>();
   useEffect(() => {
     if (!note) return;
@@ -500,7 +513,9 @@ export const BoardPanel = memo(function BoardPanel({
     setLookResult(undefined);
     try {
       const found = await glanceNow();
-      if (!found) setLookResult("clear");
+      // undefined = 自动旁观正在跑，这次没看；别误报「没发现问题」。
+      if (found === undefined) setLookResult(undefined);
+      else if (!found) setLookResult("clear");
     } catch {
       setLookResult("failed");
     } finally {
@@ -608,7 +623,8 @@ export const BoardPanel = memo(function BoardPanel({
           onPointerDown={handleDown}
           onPointerMove={handleMove}
           onPointerUp={handleUp}
-          onPointerCancel={handleUp}
+          onPointerCancel={handleCancel}
+          onLostPointerCapture={(event) => pointers.current.delete(event.pointerId)}
         />
         {selection && (
           <div

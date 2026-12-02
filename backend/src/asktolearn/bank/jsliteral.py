@@ -15,6 +15,7 @@ _IDENT = re.compile(r"[A-Za-z_$][\w$]*")
 _NUMBER = re.compile(r"-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
 _WHITESPACE = " \t\r\n\f\v\u00a0\u3000"
 _KEYWORDS: dict[str, Any] = {"true": True, "false": False, "null": None, "undefined": None}
+_HEX = set("0123456789abcdefABCDEF")
 _ESCAPES = {
     "n": "\n",
     "t": "\t",
@@ -80,12 +81,14 @@ class _Scanner:
                 escape = text[pos]
                 if escape == "\n":
                     pos += 1
-                elif escape == "u":
-                    out.append(chr(int(text[pos + 1 : pos + 5], 16)))
-                    pos += 5
-                elif escape == "x":
-                    out.append(chr(int(text[pos + 1 : pos + 3], 16)))
-                    pos += 3
+                elif escape in ("u", "x"):
+                    size = 4 if escape == "u" else 2
+                    digits = text[pos + 1 : pos + 1 + size]
+                    # 坏的转义要当解析错误：抛 ValueError 会穿出单题容错，整次导入都中断。
+                    if len(digits) != size or any(digit not in _HEX for digit in digits):
+                        raise JsParseError(f"\\{escape} 转义不合法", pos)
+                    out.append(chr(int(digits, 16)))
+                    pos += 1 + size
                 elif escape in _ESCAPES:
                     out.append(_ESCAPES[escape])
                     pos += 1

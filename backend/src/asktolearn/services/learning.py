@@ -430,7 +430,8 @@ class LearningStore:
                 snapshot.choice,
                 snapshot.explanation,
             )
-        elif text_mistake is not None:
+        # 主观题错题只在没做对时写：得分 0.5–0.8 算「勉强会」，不该出现在错题本里。
+        elif text_mistake is not None and not correct:
             mistake_row = (
                 text_mistake.question,
                 "[]",

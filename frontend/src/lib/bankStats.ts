@@ -1,6 +1,6 @@
 import { type FetchLike, backendFetch, getConfig } from "./backend";
 import { type BankQuestion, type Subject, fetchQuestions } from "./bank";
-import { call } from "./learning";
+import { call } from "./http";
 
 export interface StatGroup {
   key: string;

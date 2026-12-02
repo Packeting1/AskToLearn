@@ -121,6 +121,39 @@ def test_reimporting_and_retiring_questions_recount_the_vocabulary(tmp_path: Pat
     assert [chapter.chapter for chapter in store.topics("cs408")] == ["线性表"]
 
 
+def test_questions_missing_from_a_reimport_are_retired(tmp_path: Path) -> None:
+    store = _seed(tmp_path)
+
+    # 来源里删掉（或解析失败）第 3 题后再导一次：旧行要藏起来，不能留在统计和搜索里。
+    store.save_paper(
+        _paper(
+            "cs408",
+            2016,
+            [
+                _question(1, topic="链表", chapter="线性表"),
+                _question(2, topic="线性表的基本操作", chapter="线性表"),
+            ],
+        )
+    )
+
+    questions, total = store.questions(subject="cs408", year=2016)
+    assert total == 2
+    assert "cs408-2016-3" not in [question.id for question in questions]
+    stale = store.question("cs408-2016-3")
+    assert stale is not None and stale.retired is True
+    assert [chapter.chapter for chapter in store.topics("cs408")] == ["线性表"]
+
+
+def test_a_manual_question_survives_a_reimport_that_drops_it(tmp_path: Path) -> None:
+    store = _seed(tmp_path)
+    store.patch("cs408-2016-3", answer={"choices": [1]})
+
+    store.save_paper(_paper("cs408", 2016, [_question(1, topic="链表", chapter="线性表")]))
+
+    kept = store.question("cs408-2016-3")
+    assert kept is not None and kept.retired is False and kept.verify == "manual"
+
+
 def test_an_old_bank_gains_the_chapter_column(tmp_path: Path) -> None:
     path = tmp_path / "bank.db"
     store = _seed(tmp_path)

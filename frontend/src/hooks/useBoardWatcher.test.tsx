@@ -141,7 +141,7 @@ describe("useBoardWatcher", () => {
   it("「现在看看」立即看一次，同一份笔迹不再自动看，之后仍受最小间隔限制", async () => {
     glance.mockResolvedValueOnce("符号错了");
     render({ signature: "1" });
-    let note: string | null = null;
+    let note: string | null | undefined = null;
     await act(async () => {
       note = await api.glanceNow();
     });
@@ -180,5 +180,26 @@ describe("useBoardWatcher", () => {
       expect(await api.glanceNow()).toBeNull();
     });
     expect(glance).toHaveBeenCalledTimes(2);
+  });
+
+  it("并发时第二次点击不算「没发现问题」", async () => {
+    let release!: (value: string | null) => void;
+    glance.mockImplementationOnce(
+      () =>
+        new Promise<string | null>((resolve) => {
+          release = resolve;
+        }),
+    );
+    render({ signature: "1" });
+    let first: string | null | undefined;
+    await act(async () => {
+      const running = api.glanceNow();
+      expect(await api.glanceNow()).toBeUndefined();
+      release("符号错了");
+      first = await running;
+    });
+
+    expect(first).toBe("符号错了");
+    expect(onEmpty).not.toHaveBeenCalled();
   });
 });

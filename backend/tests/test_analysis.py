@@ -120,7 +120,10 @@ def test_a_failing_model_answers_503(tmp_path: Path) -> None:
     response = client.post("/learning/analysis")
 
     assert response.status_code == 503
-    assert "网关超时" in response.json()["detail"]
+    detail = response.json()["detail"]
+    assert "模型没能写出分析" in detail
+    # 上游的错误原文可能带地址或响应体，只进日志，不展示给学生。
+    assert "网关超时" not in detail
     assert _analysis_rows(tmp_path) == 0
 
 

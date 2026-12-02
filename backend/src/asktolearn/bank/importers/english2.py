@@ -20,6 +20,7 @@ from asktolearn.bank.models import (
     as_list,
     as_object,
     as_str,
+    ordered_options,
     parse_choice_letters,
     unique,
 )
@@ -180,7 +181,7 @@ def _section(
         parts = [as_str(part).strip() for part in as_list(group.get("passage"))]
         material = "\n\n".join(part for part in parts if part) or None
     group_options = as_object(group.get("options"))
-    shared_options = tuple(as_str(group_options[key]) for key in sorted(group_options))
+    shared_options = ordered_options(group_options)
     group_images = _image_names(group.get("images"))
     questions: list[ImportedQuestion] = []
     for value in as_list(group.get("questions")):
@@ -222,11 +223,7 @@ def _question(
 ) -> ImportedQuestion:
     number = as_int(item.get("number")) or 0
     raw_options = as_object(item.get("options"))
-    options = (
-        tuple(as_str(raw_options[key]) for key in sorted(raw_options))
-        if raw_options
-        else shared_options
-    )
+    options = ordered_options(raw_options) if raw_options else shared_options
     images: list[str] = []
     for name in [
         *group_images,

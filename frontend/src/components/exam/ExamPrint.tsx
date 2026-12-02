@@ -85,9 +85,11 @@ export function ExamPrint({ detail, result, withAnswers, onDone }: ExamPrintProp
               <BankMarkdown text={section.material} blanks />
             </div>
           )}
-          {section.questions.map((question) => (
-            <PrintQuestion key={question.id} question={question} />
-          ))}
+          {section.questions
+            .filter((question) => !question.retired)
+            .map((question) => (
+              <PrintQuestion key={question.id} question={question} />
+            ))}
         </section>
       ))}
 
@@ -102,12 +104,14 @@ export function ExamPrint({ detail, result, withAnswers, onDone }: ExamPrintProp
           </thead>
           <tbody>
             {detail.sections.flatMap((section) =>
-              section.questions.map((question) => (
-                <tr key={question.id}>
-                  <td>{question.number}</td>
-                  <td>{answerLabel(answers.get(question.id))}</td>
-                </tr>
-              )),
+              section.questions
+                .filter((question) => !question.retired)
+                .map((question) => (
+                  <tr key={question.id}>
+                    <td>{question.number}</td>
+                    <td>{answerLabel(answers.get(question.id))}</td>
+                  </tr>
+                )),
             )}
           </tbody>
         </table>

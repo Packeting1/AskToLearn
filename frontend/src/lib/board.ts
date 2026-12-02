@@ -255,13 +255,14 @@ export function inkBounds(strokes: Stroke[]): BoardRect | undefined {
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  for (const { points } of strokes) {
-    for (const { x, y } of points) {
-      minX = Math.min(minX, x);
-      minY = Math.min(minY, y);
-      maxX = Math.max(maxX, x);
-      maxY = Math.max(maxY, y);
-    }
+  for (const stroke of strokes) {
+    if (stroke.points.length === 0) continue;
+    // 每笔的包围盒有缓存，这里只合并矩形，不再逐点重扫一遍。
+    const bounds = strokeBounds(stroke);
+    minX = Math.min(minX, bounds.x);
+    minY = Math.min(minY, bounds.y);
+    maxX = Math.max(maxX, bounds.x + bounds.width);
+    maxY = Math.max(maxY, bounds.y + bounds.height);
   }
   if (minX > maxX) return undefined;
   const x = Math.max(0, minX - EXPORT_MARGIN);

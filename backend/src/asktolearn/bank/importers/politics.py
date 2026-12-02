@@ -16,6 +16,7 @@ from asktolearn.bank.models import (
     as_list,
     as_object,
     as_str,
+    ordered_options,
     parse_choice_letters,
     unique,
 )
@@ -101,7 +102,7 @@ def _question(item: dict[str, Any]) -> ImportedQuestion:
     if not stem:
         raise ValueError("题干是空的")
     raw_options = as_object(item.get("options"))
-    options = tuple(as_str(raw_options[key]) for key in sorted(raw_options))
+    options = ordered_options(raw_options)
     if kind == "analysis":
         text = as_str(item.get("referenceAnswer") or item.get("explanation")).strip()
         answer: dict[str, Any] = {"text": text} if text else {}

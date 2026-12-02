@@ -78,15 +78,27 @@ export function useSelectionQuote(containerRef: RefObject<HTMLElement | null>) {
       window.getSelection()?.removeAllRanges();
     };
 
+    // 触屏上清掉原生选区后点别处不会再有 selectionchange；这里把停靠的操作条收掉，
+    // 否则它会一直挂在输入框上方。点操作条自己不算。
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest(".selection-toolbar")) return;
+      if (!isTouchDevice()) return;
+      if (window.getSelection()?.toString()) return;
+      setPending(undefined);
+    };
+
     // 选区变了一定会有 selectionchange（鼠标、键盘、触摸都一样），不用再听 pointerup / keyup；
     // 滚动不改选区，但操作条的位置要跟着挪。
     document.addEventListener("selectionchange", schedule);
     document.addEventListener("touchend", finishTouchSelection);
+    document.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("scroll", schedule, true);
     return () => {
       if (timer !== undefined) window.clearTimeout(timer);
       document.removeEventListener("selectionchange", schedule);
       document.removeEventListener("touchend", finishTouchSelection);
+      document.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("scroll", schedule, true);
     };
   }, [containerRef]);

@@ -8,6 +8,7 @@
 import contextlib
 import logging
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Annotated, Any
 
@@ -63,6 +64,26 @@ def check_askable(question: Question | None) -> str | None:
     return None
 
 
+def snapshot_of(
+    *,
+    stem: str,
+    options: Sequence[str],
+    explanation: str,
+    given: Sequence[int],
+    correct_choices: Sequence[int],
+) -> QuizSnapshot | None:
+    """错题本里的快照只收单选格式；多选题、选项数对不上的一律不存（只记掌握度）。"""
+    if len(given) != 1 or len(correct_choices) != 1:
+        return None
+    return QuizSnapshot(
+        question=stem,
+        options=list(options),
+        answer=correct_choices[0],
+        choice=given[0],
+        explanation=explanation,
+    )
+
+
 def record_attempt(
     learning: LearningStore | None,
     question: Question,
@@ -76,16 +97,17 @@ def record_attempt(
     correct = set(given) == set(correct_choices)
     if learning is None:
         return correct
-    snapshot = None
-    # 错题本里的快照是单选格式，多选题存进去会显示成单选的错题，所以只记掌握度。
-    if not correct and len(given) == 1 and len(correct_choices) == 1:
-        snapshot = QuizSnapshot(
-            question=question.stem,
-            options=list(question.options),
-            answer=correct_choices[0],
-            choice=given[0],
+    snapshot = (
+        None
+        if correct
+        else snapshot_of(
+            stem=question.stem,
+            options=question.options,
             explanation=question.explanation or question.solution or "",
+            given=given,
+            correct_choices=correct_choices,
         )
+    )
     try:
         learning.record_quiz(f"bank:{attempt_id}", concept, correct, elapsed_ms, snapshot=snapshot)
     except (sqlite3.Error, OSError, ValueError):

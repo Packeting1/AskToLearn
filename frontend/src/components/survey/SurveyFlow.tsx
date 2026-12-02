@@ -78,6 +78,11 @@ export function SurveyFlow({ onClose, onAskAI }: SurveyFlowProps) {
     return queue.current;
   }, [push]);
 
+  // 离开问卷先把防抖里的答案写完：App 关掉问卷后会立刻重读状态，抢在前面就会显示成还没填。
+  const close = useCallback(() => {
+    void flush().finally(onClose);
+  }, [flush, onClose]);
+
   const reload = useCallback(async () => {
     try {
       const found = await fetchSurvey();
@@ -103,14 +108,14 @@ export function SurveyFlow({ onClose, onAskAI }: SurveyFlowProps) {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     panel.current?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) onClose();
+      if (event.key === "Escape" && !event.defaultPrevented) close();
     };
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
       if (opener?.isConnected) opener.focus();
     };
-  }, [onClose]);
+  }, [close]);
 
   function change(question: SurveyQuestion, value: unknown) {
     const clean = cleanAnswer(question, value);
@@ -293,7 +298,7 @@ export function SurveyFlow({ onClose, onAskAI }: SurveyFlowProps) {
           <Button type="primary" onClick={onAskAI}>
             让 AI 根据这些重新分析我的情况
           </Button>
-          <Button onClick={onClose}>回到对话</Button>
+          <Button onClick={close}>回到对话</Button>
         </div>
       </div>
     );
@@ -320,7 +325,7 @@ export function SurveyFlow({ onClose, onAskAI }: SurveyFlowProps) {
                 重新作答
               </Button>
             )}
-            <Button type="text" icon={<CloseOutlined />} aria-label="以后再说" onClick={onClose}>
+            <Button type="text" icon={<CloseOutlined />} aria-label="以后再说" onClick={close}>
               以后再说
             </Button>
           </div>

@@ -54,10 +54,10 @@ function describe(data, status) {
   return "请求失败（HTTP " + status + "）";
 }
 
-async function request(method, path, body) {
+async function request(method, path, body, base = "/admin/api") {
   let response;
   try {
-    response = await fetch("/admin/api" + path, {
+    response = await fetch(base + path, {
       method,
       headers: authHeaders(),
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -87,8 +87,10 @@ function fill(view) {
     el.value = "";
     el.placeholder = isSet ? "已设置，留空则不修改" : "未设置";
     const clear = form.querySelector('[data-clear="' + name + '"]');
-    clear.checked = false;
-    clear.parentElement.hidden = !isSet;
+    if (clear) {
+      clear.checked = false;
+      clear.parentElement.hidden = !isSet;
+    }
   }
   document.getElementById("config-file").textContent = view.config_file || "（未配置保存位置，无法保存）";
 }
@@ -103,7 +105,7 @@ function collect() {
     const name = el.dataset.secret;
     const clear = form.querySelector('[data-clear="' + name + '"]');
     if (el.value) keys[name] = el.value;
-    else if (clear.checked) keys[name] = "";
+    else if (clear && clear.checked) keys[name] = "";
   }
   return { values, secrets: keys };
 }
@@ -137,6 +139,7 @@ function describeProbe(target, result) {
     );
   }
   if (target === "stt" && result.ok) lines.push("识别结果：" + (result.transcript || "（空，静音正常）"));
+  if (target === "embedding" && result.ok) lines.push("返回 " + result.dimensions + " 维向量");
   if (result.detail) lines.push("服务端返回：" + result.detail);
   return { title, lines };
 }
@@ -167,6 +170,56 @@ async function runTest(button) {
   }
 }
 
+const embeddingStatus = document.querySelector("[data-embedding-status]");
+
+async function loadEmbeddingStatus() {
+  if (!embeddingStatus) return;
+  try {
+    const status = await bankRequest("GET", "/embeddings/status");
+    embeddingStatus.textContent =
+      "嵌入状态：" +
+      status.model +
+      "，已嵌 " +
+      status.embedded +
+      " / 共 " +
+      status.questions +
+      " 题";
+  } catch (error) {
+    embeddingStatus.textContent = "嵌入状态：" + error.message;
+  }
+}
+
+async function runEmbeddingIndex(button) {
+  const out = form.querySelector('[data-result="embedding-index"]');
+  button.disabled = true;
+  show(out, true, "建索引中…", []);
+  out.className = "result";
+  try {
+    for (;;) {
+      const result = await bankRequest("POST", "/embeddings/index", { limit: 200 });
+      show(out, true, "建索引中…", [
+        "已嵌 " +
+          result.embedded +
+          "，跳过 " +
+          result.skipped +
+          "，失败 " +
+          result.failed +
+          "，还剩 " +
+          result.remaining,
+      ]);
+      if (result.remaining <= 0) {
+        show(out, result.failed === 0, "索引完成", ["这一轮有 " + result.failed + " 题没嵌上"]);
+        break;
+      }
+    }
+  } catch (error) {
+    show(out, false, error.message, []);
+  } finally {
+    button.disabled = false;
+    loadEmbeddingStatus();
+  }
+}
+
 async function save(event) {
   event.preventDefault();
   saveButton.disabled = true;
@@ -193,6 +246,7 @@ async function load() {
     saveStatus.className = "fail";
     saveStatus.textContent = error.message;
   }
+  loadEmbeddingStatus();
 }
 
 document.getElementById("preset").addEventListener("change", (event) => {
@@ -207,6 +261,9 @@ document.getElementById("preset").addEventListener("change", (event) => {
 
 for (const button of form.querySelectorAll("[data-test]")) {
   button.addEventListener("click", () => runTest(button));
+}
+for (const button of form.querySelectorAll("[data-index]")) {
+  button.addEventListener("click", () => runEmbeddingIndex(button));
 }
 form.addEventListener("submit", save);
 
@@ -224,23 +281,7 @@ const bankSummary = document.getElementById("bank-summary");
 const bankReview = document.getElementById("bank-review");
 
 async function bankRequest(method, path, body) {
-  let response;
-  try {
-    response = await fetch("/bank" + path, {
-      method,
-      headers: authHeaders(),
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-  } catch {
-    throw new Error("无法连接后端，请确认它还在运行");
-  }
-  const data = await response.json().catch(() => null);
-  if (response.status === 401) {
-    tokenBox.hidden = false;
-    throw new Error("需要有效的访问令牌");
-  }
-  if (!response.ok) throw new Error(describe(data, response.status));
-  return data;
+  return request(method, path, body, "/bank");
 }
 
 function cell(text) {

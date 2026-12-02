@@ -1,5 +1,5 @@
 import { type FetchLike, backendFetch, getConfig } from "./backend";
-import { call } from "./learning";
+import { call } from "./http";
 import { composeQuestion, limitQuote } from "./quote";
 
 export interface BookmarkSource {

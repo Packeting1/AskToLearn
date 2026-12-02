@@ -185,7 +185,9 @@ describe("成绩页", () => {
     expect(calls.some((call) => call.url.includes("/grade"))).toBe(true);
   });
 
-  it("打印试卷不含答案，打印答案与解析带正确答案", async () => {
+  it(
+    "打印试卷不含答案，打印答案与解析带正确答案",
+    async () => {
     await render();
     await act(async () => button("打印试卷")?.click());
     const sheet = document.body.querySelector(".exam-print");
@@ -206,24 +208,24 @@ describe("成绩页", () => {
 
     await act(async () => button("打印答案与解析")?.click());
     // 打印答案卷前会提醒「只含失分题」，确认后才生成打印视图。
-    // Modal.confirm 是异步挂到 body 上的，整套测试一起跑时渲染会慢一些，这里等久一点。
+    const confirm = () =>
+      Array.from(document.querySelectorAll("button")).find(
+        (item) => item.textContent?.replace(/\s+/g, "") === "继续打印",
+      );
     await act(async () => {
-      const confirm = () =>
-        Array.from(document.querySelectorAll("button")).find(
-          (item) => item.textContent?.replace(/\s+/g, "") === "继续打印",
-        );
-      for (let tries = 0; tries < 160 && !confirm(); tries += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      }
+      await vi.waitFor(() => expect(confirm()).toBeTruthy(), { timeout: 5000, interval: 50 });
       confirm()?.click();
-      for (let tries = 0; tries < 40 && !document.body.querySelector(".exam-print"); tries += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      }
+      await vi.waitFor(() => expect(document.body.querySelector(".exam-print")).not.toBeNull(), {
+        timeout: 5000,
+        interval: 50,
+      });
     });
     const answerSheet = document.body.querySelector(".exam-print");
     expect(answerSheet?.textContent).toContain("答案与解析");
     expect(answerSheet?.textContent).toContain("正确答案：A");
-  });
+    },
+    15000,
+  );
 
   it("导出 Word 带答案时请求 answers=1", async () => {
     Object.defineProperty(URL, "createObjectURL", {

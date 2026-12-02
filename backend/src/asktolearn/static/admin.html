@@ -226,14 +226,17 @@
           <small>0 表示不传 dimensions，用服务端的默认维度；换了维度就要重新建索引。</small>
         </label>
         <p class="hint">
-          填好并保存后，在题库命令行里建索引：
+          填好并保存后点「建索引」（部署在容器里也能用），或在题库命令行里跑
           <code>uv run --no-sync python -m asktolearn.bank.cli embed</code>。
-          改了题面或换了模型，再跑一次就会只补变过的题（加 <code>--force</code> 全部重嵌）。
+          改了题面或换了模型，再跑一次就会只补变过的题（命令加 <code>--force</code> 全部重嵌）。
         </p>
+        <p class="hint" data-embedding-status>嵌入状态：读取中…</p>
         <div class="row">
+          <button type="button" data-index="embedding">建索引</button>
           <button type="button" data-test="embedding">测试嵌入服务</button>
         </div>
         <div class="result" data-result="embedding" hidden></div>
+        <div class="result" data-result="embedding-index" hidden></div>
       </section>
 
       <div class="savebar">

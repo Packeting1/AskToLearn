@@ -87,7 +87,8 @@ _ROLE_LABELS = {"user": "学生", "assistant": "老师", "system": "系统"}
 def estimate_tokens(messages: Sequence[UIMessage]) -> int:
     """粗估一段历史的 token 数。
 
-    只统计正文、思考过程和图片；工具调用的输入输出是元数据，通常也不长，不计。
+    正文、思考过程、图片和工具输出都要算：工具输出会经 `present_history` 变成文字再发给
+    模型，整道真题、搜索结果、整页网页都能有几千字，漏掉它会让压缩触发得太晚。
     """
     total = 0
     for message in messages:
@@ -97,6 +98,10 @@ def estimate_tokens(messages: Sequence[UIMessage]) -> int:
                 total += _IMAGE_TOKENS
             elif isinstance(part, TextUIPart | ReasoningUIPart):
                 total += _text_tokens(part.text)
+            elif isinstance(part, ToolUIPart | DynamicToolUIPart):
+                output = getattr(part, "output", None)
+                if output is not None:
+                    total += _text_tokens(str(output))
     return total
 
 

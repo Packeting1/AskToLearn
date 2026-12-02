@@ -490,6 +490,8 @@ export function ChatView({
   /** 重新生成最后一条回答（也是出错后的「重试」）：已有的半截回答被新的取代。 */
   function regenerateLast() {
     clearError();
+    // 旧的追问建议是照着上一版回答猜的，回答要换就先收起来。
+    suggestions.dismiss();
     followLatest();
     forceRead.current = false;
     setSpeechError(undefined);

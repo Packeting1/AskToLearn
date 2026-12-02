@@ -62,10 +62,14 @@ def test_prompt_keeps_going_when_the_store_fails() -> None:
     assert "学生画像" not in prompt
 
 
-def test_clean_drops_blank_long_and_duplicate_questions() -> None:
-    long = "问" * (suggest.MAX_QUESTION_CHARS + 1)
-    kept = suggest.clean(["  换个\n讲法  ", long, "", "换个 讲法", "出个例子", "还能用在哪"])
+def test_clean_keeps_at_most_three_short_questions() -> None:
+    # 建议显示成输入框上方的一行气泡：三条以内、每条几个字，长的直接不要。
+    long = "这是一句很长很长的建议问题，长到一行放不下"
+    kept = suggest.clean(
+        ["  换个\n讲法  ", long, "", "换个 讲法", "出个例子", "还能用在哪", "有陷阱吗"]
+    )
 
+    assert suggest.MAX_QUESTIONS == 3
     assert kept == ["换个 讲法", "出个例子", "还能用在哪"]
 
 

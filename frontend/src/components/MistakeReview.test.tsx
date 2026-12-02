@@ -99,6 +99,14 @@ describe("错题本里的主观题", () => {
     expect(onRegrade).toHaveBeenCalledWith("politics-2024-34", "我的作答文字");
   });
 
+  it("错题带题目 id 时不再按题干搜索，直接打开批改页", async () => {
+    const { onRegrade } = await render([{ ...textMistake, question_id: "politics-2024-34" }]);
+    await act(async () => button("再批一次")?.click());
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+    expect(calls).toHaveLength(0);
+    expect(onRegrade).toHaveBeenCalledWith("politics-2024-34", "我的作答文字");
+  });
+
   it("题库里找不到这道题时给一句说明，不调外面的入口", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(Response.json({ questions: [] })));
     const { onRegrade } = await render([textMistake]);

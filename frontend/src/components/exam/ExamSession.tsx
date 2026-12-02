@@ -8,10 +8,12 @@ import { ExamRoom } from "./ExamRoom";
 interface ExamSessionProps {
   examId: string;
   onClose: () => void;
+  /** 失分题上的「问 AI」；不传就不显示。 */
+  onAsk?: (text: string) => void;
 }
 
 /** 一场模拟考试：未交卷进考场，交卷后进成绩页；「再考一次」换一场卷子。 */
-export function ExamSession({ examId, onClose }: ExamSessionProps) {
+export function ExamSession({ examId, onClose, onAsk }: ExamSessionProps) {
   const [id, setId] = useState(examId);
   const [detail, setDetail] = useState<ExamDetail>();
   const [error, setError] = useState<string>();
@@ -76,6 +78,7 @@ export function ExamSession({ examId, onClose }: ExamSessionProps) {
       notice={notice}
       onGradingDone={() => setNotice(undefined)}
       onExit={onClose}
+      onAsk={onAsk}
       onRestart={(exam) => {
         setNotice(undefined);
         setId(exam.id);

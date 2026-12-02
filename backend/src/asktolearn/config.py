@@ -134,6 +134,9 @@ class Settings(BaseSettings):
     embedding_api_key: SecretStr | None = None
     # 0 表示不发 dimensions，用服务端的默认维度。
     embedding_dimensions: int = Field(default=0, ge=0)
+    # 查询侧的 instruction（如 bge 的「为这个句子生成表示以用于检索文章：」）。
+    # 只拼在检索的查询向量前，不进题面文本、不进指纹，改它不用重跑索引。
+    embedding_query_instruction: str | None = None
 
     # 非本机访问后端时必须设置，客户端通过 `Authorization: Bearer <token>` 提供。
     access_token: SecretStr | None = None

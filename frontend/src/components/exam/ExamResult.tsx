@@ -1,6 +1,6 @@
 import { DownloadOutlined, PrinterOutlined, ReloadOutlined } from "@ant-design/icons";
 import { Alert, Button, Empty, Modal, Popconfirm, Progress, Spin, Tag } from "antd";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   type Exam,
@@ -13,6 +13,7 @@ import {
   deleteExam,
   downloadExamDocx,
   examKindLabel,
+  fetchExamObservation,
   fetchExamResult,
   formatSpent,
   gradeExam,
@@ -43,12 +44,16 @@ export function ExamResult({ detail, notice, onExit, onRestart, onGradingDone }:
   const [printing, setPrinting] = useState<"paper" | "answers">();
   const [confirmingAnswers, setConfirmingAnswers] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [observing, setObserving] = useState(false);
+  const [observation, setObservation] = useState(exam.observation);
+  const autoObserved = useRef(false);
 
   const load = useCallback(
     (clearError = true) =>
       fetchExamResult(exam.id).then(
         (data) => {
           setResult(data);
+          if (data.observation) setObservation(data.observation);
           if (clearError) setError(undefined);
         },
         (failure) => setError(failure instanceof Error ? failure.message : "成绩取不出来"),
@@ -59,6 +64,36 @@ export function ExamResult({ detail, notice, onExit, onRestart, onGradingDone }:
   useEffect(() => {
     void load();
   }, [load]);
+
+  const analyze = useCallback(
+    async (regenerate = false) => {
+      setObserving(true);
+      setError(undefined);
+      try {
+        const next = await fetchExamObservation(exam.id, regenerate);
+        setObservation(next);
+        setResult((current) =>
+          current
+            ? { ...current, observation: next, exam: { ...current.exam, observation: next } }
+            : current,
+        );
+      } catch (failure) {
+        setError(failure instanceof Error ? failure.message : "没能生成作答观察");
+      } finally {
+        setObserving(false);
+      }
+    },
+    [exam.id],
+  );
+
+  // 批改完成后主动写一次观察；失败不挡成绩页，按钮还能重试。
+  useEffect(() => {
+    if (autoObserved.current || observation || observing || !result) return;
+    if (result.exam.status !== "graded" || result.pending.length > 0) return;
+    autoObserved.current = true;
+    // 放在微任务里：effect 里直接改状态会触发 set-state-in-effect 规则，也会多排一帧。
+    queueMicrotask(() => void analyze());
+  }, [analyze, observation, observing, result]);
 
   async function gradeRest() {
     if (!result) return;
@@ -193,6 +228,27 @@ export function ExamResult({ detail, notice, onExit, onRestart, onGradingDone }:
             <p className="bank-note">
               有 {result.unscored.length} 道选择题没有参考答案，不计分：
               {result.unscored.map((item) => `第 ${item.number} 题`).join("、")}
+            </p>
+          )}
+        </section>
+
+        <section className="exam-result-block exam-observation">
+          <div className="bank-item-head">
+            <h4>AI 对你作答过程的观察</h4>
+            <Button size="small" loading={observing} onClick={() => void analyze(observation !== null)}>
+              {observation ? "重新分析" : "分析我的作答"}
+            </Button>
+          </div>
+          {observation ? (
+            <>
+              <p className="exam-observation-text">{observation.text}</p>
+              <p className="bank-note">
+                依据每题停留、开始作答的时间、改答过程、失分点和草稿画板，不评价性格。
+              </p>
+            </>
+          ) : (
+            <p className="bank-note">
+              交卷后可以让 AI 根据你的作答过程写一段观察：哪几题犹豫、改过几次、草稿怎么用、失分集中在哪里。
             </p>
           )}
         </section>

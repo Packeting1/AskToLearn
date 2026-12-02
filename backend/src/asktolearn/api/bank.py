@@ -859,7 +859,14 @@ async def search_bank(
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = 10,
 ) -> SearchOut:
     """关键词 + 语义混合检索。嵌入没配或出错时只返回关键词结果，`semantic` 标 false。"""
-    result = await embeddings.search(bank, services.embedder, q, subject=subject, limit=limit)
+    result = await embeddings.search(
+        bank,
+        services.embedder,
+        q,
+        subject=subject,
+        limit=limit,
+        query_instruction=services.settings.embedding_query_instruction,
+    )
     return SearchOut(
         results=[
             SearchHitOut(question=question_out(hit.question), score=hit.score, matched=hit.matched)

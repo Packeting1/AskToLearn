@@ -104,6 +104,9 @@ beforeEach(() => {
     if (url.endsWith("/bank/exams/e1/answers")) {
       return Promise.resolve(json({ question_id: body?.question_id, choice: body?.choice ?? null }));
     }
+    if (url.endsWith("/bank/exams/e1/observe")) {
+      return Promise.resolve(new Response(null, { status: 204 }));
+    }
     if (url.endsWith("/bank/exams/e1/submit")) {
       return Promise.resolve(
         json({
@@ -194,6 +197,36 @@ describe("考场", () => {
     expect(puts).toHaveLength(1);
     expect(puts[0].body).toMatchObject({ question_id: "q1", choice: 2 });
     expect(puts[0].body?.elapsed_ms).toBeTypeOf("number");
+    // 行为随作答一起上报：改过哪些选项、停留多久，都在 observation 里。
+    const observation = puts[0].body?.observation as {
+      view_ms: number;
+      edits: number;
+      choice_changes: { choice: unknown }[];
+    };
+    expect(observation.view_ms).toBeTypeOf("number");
+    expect(observation.edits).toBe(2);
+    expect(observation.choice_changes.map((item) => item.choice)).toEqual([0, 2]);
+  });
+
+  it("交卷时把没作答但看过的题的行为也报上去", async () => {
+    vi.useFakeTimers();
+    await render();
+    await act(async () => {
+      numbers()[1].click();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    await act(async () => {
+      button("交卷")?.click();
+    });
+    await act(async () => {
+      bodyButton("确认交卷")?.click();
+      await Promise.resolve();
+    });
+    const observed = calls.filter((call) => call.url.endsWith("/observe"));
+    expect(observed.map((call) => call.body?.question_id).sort()).toEqual(["q1", "q2"]);
+    expect(observed[0].body?.observation).toMatchObject({ view_ms: expect.any(Number) });
   });
 
   it("文字作答保存后，切题会先 flush", async () => {

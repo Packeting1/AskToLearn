@@ -244,7 +244,12 @@ class PlanEntry(BaseModel):
     text: Text
 
 
-def _register_bank_tools(agent: TutorAgent, bank: BankStore, embedder: Embedder | None) -> None:
+def _register_bank_tools(
+    agent: TutorAgent,
+    bank: BankStore,
+    embedder: Embedder | None,
+    query_instruction: str | None = None,
+) -> None:
     """真题工具只在配置了题库时注册；库还没导入时由工具自己说一句，不让提问失败。"""
 
     @agent.tool_plain(name="exam_stats", description=EXAM_STATS_DESCRIPTION)
@@ -297,7 +302,14 @@ def _register_bank_tools(agent: TutorAgent, bank: BankStore, embedder: Embedder 
         limit: Annotated[int, Field(ge=1, le=MAX_SEARCH)] = 5,
     ) -> str:
         try:
-            result = await embeddings.search(bank, embedder, query, subject=subject, limit=limit)
+            result = await embeddings.search(
+                bank,
+                embedder,
+                query,
+                subject=subject,
+                limit=limit,
+                query_instruction=query_instruction,
+            )
         except (BankMissing, sqlite3.Error):
             logger.warning("语义检索失败", exc_info=True)
             return NO_BANK
@@ -340,6 +352,7 @@ def register_tools(
     plan: PlanStore | None = None,
     bank: BankStore | None = None,
     embedder: Embedder | None = None,
+    embedding_query_instruction: str | None = None,
 ) -> None:
     """出题、询问、展示图形和导图总是有；看画板要模型能看图；记忆和画像的工具要开了记忆；
     真题工具要配了题库，按语义找题还要配了嵌入服务。"""
@@ -360,4 +373,4 @@ def register_tools(
     if plan is not None:
         _register_plan_tool(agent, plan)
     if bank is not None:
-        _register_bank_tools(agent, bank, embedder)
+        _register_bank_tools(agent, bank, embedder, embedding_query_instruction)

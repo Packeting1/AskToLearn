@@ -246,7 +246,7 @@ describe("考试接口", () => {
     });
 
     const submitted = respond({ exam, pending: [], unscored: [], late: false });
-    await submitExam("e1", submitted.request);
+    await submitExam("e1", undefined, submitted.request);
     expect(submitted.calls[0].url).toBe("/bank/exams/e1/submit");
     expect(submitted.calls[0].init?.method).toBe("POST");
   });

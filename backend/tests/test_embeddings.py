@@ -4,7 +4,7 @@ import asyncio
 import json
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -129,7 +129,10 @@ def _seed(tmp_path: Path) -> BankStore:
 
 
 def _client(
-    tmp_path: Path, embedder: FakeEmbedder | None, monkeypatch: pytest.MonkeyPatch | None = None
+    tmp_path: Path,
+    embedder: FakeEmbedder | None,
+    monkeypatch: pytest.MonkeyPatch | None = None,
+    **overrides: Any,
 ) -> TestClient:
     """`embedder` 为 None 时按「没配嵌入」建应用；给了就把 build_embedder 换成它。"""
     embedding: dict[str, Any] = (
@@ -141,7 +144,8 @@ def _client(
         llm_model=OFFLINE_MODEL,
         bank_path=tmp_path / "bank.db",
         bank_assets=tmp_path / "bank-assets",
-        **embedding,  # type: ignore[arg-type]
+        **embedding,
+        **overrides,
     )
     if embedder is not None:
         assert monkeypatch is not None
@@ -392,6 +396,29 @@ def test_with_an_embedder_capabilities_say_so(
         _client(tmp_path, FakeEmbedder(), monkeypatch).get("/capabilities").json()["embedding"]
         is True
     )
+
+
+def test_the_query_instruction_only_wraps_the_search_query(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(tmp_path)
+    client = _client(
+        tmp_path,
+        FakeEmbedder(),
+        monkeypatch,
+        embedding_query_instruction="为这个句子生成表示以用于检索相关文章：",
+    )
+    assert client.post("/bank/embeddings/index", json={}).json()["embedded"] == 3
+    embedder = cast(FakeEmbedder, client.app.state.services.embedder)  # type: ignore[attr-defined]
+    assert embedder is not None
+    # 索引侧不加 instruction。
+    assert all("Instruct:" not in text for batch in embedder.calls for text in batch)
+
+    embedder.calls.clear()
+    body = client.get("/bank/search", params={"q": "极限"}).json()
+
+    assert body["semantic"] is True
+    assert embedder.calls == [["Instruct: 为这个句子生成表示以用于检索相关文章：\nQuery: 极限"]]
 
 
 def test_search_falls_back_to_keywords_without_an_embedder(tmp_path: Path) -> None:

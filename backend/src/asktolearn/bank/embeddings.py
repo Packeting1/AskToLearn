@@ -273,13 +273,17 @@ async def search(
     *,
     subject: str | None = None,
     limit: int = 10,
+    query_instruction: str | None = None,
 ) -> SearchResult:
     keyword = store.search_keywords(query, subject=subject, limit=KEYWORD_LIMIT)
     semantic: list[Question] = []
     used = False
     if embedder is not None:
+        # 有的模型要求查询侧带 instruction（索引侧不带）；只影响这一次查询向量，不进指纹。
+        instruction = (query_instruction or "").strip()
+        text = f"Instruct: {instruction}\nQuery: {query}" if instruction else query
         try:
-            vector = await embed_one(embedder, query)
+            vector = await embed_one(embedder, text)
         except EmbeddingUnavailable:
             logger.warning("嵌入失败，这次只用关键词检索", exc_info=True)
         else:

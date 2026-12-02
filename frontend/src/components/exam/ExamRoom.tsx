@@ -1,4 +1,4 @@
-import { CameraOutlined, LeftOutlined, RightOutlined, SaveOutlined } from "@ant-design/icons";
+import { CameraOutlined, EditOutlined, LeftOutlined, RightOutlined, SaveOutlined } from "@ant-design/icons";
 import { Alert, Button, Input, Modal, Progress, Spin, Tag } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -16,13 +16,16 @@ import {
   gradeExam,
   hasAnswer,
   saveExamAnswer,
+  saveExamObservation,
   submitExam,
   unansweredCount,
   TIME_WARNING_SECONDS,
 } from "../../lib/bankExam";
+import { ExamBehaviorRecorder } from "../../lib/examBehavior";
 import { kindLabel, isChoice, isGrouped, isMultiple, questionTitle, type Subject } from "../../lib/bank";
 import { prepareImage } from "../../lib/images";
 import { BankMarkdown, ChoiceOptions, MaterialBlock, QuestionImages } from "../BankParts";
+import { ExamBoard } from "./ExamBoard";
 
 /** 作答防抖：打字停下来 800 毫秒再存，切题和交卷前强制 flush。 */
 const SAVE_DEBOUNCE_MS = 800;
@@ -55,11 +58,15 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
   const [grading, setGrading] = useState<{ done: number; total: number }>();
   const [error, setError] = useState<string>();
   const [preparing, setPreparing] = useState(false);
+  const [boardOpen, setBoardOpen] = useState(false);
+  const [boardImage, setBoardImage] = useState<string>();
   const { left, sync } = useExamCountdown(exam.remaining_seconds);
   const pending = useRef(new Map<string, Omit<SaveAnswerInput, "question_id">>());
   const timer = useRef<number>(undefined);
   const marks = useRef<Record<string, number>>({});
   const spent = useRef<Record<string, number>>({});
+  const behavior = useRef(new ExamBehaviorRecorder());
+  const boardQuestion = useRef<string>(undefined);
   const file = useRef<HTMLInputElement>(null);
   const locked = submitting || grading !== undefined;
 
@@ -82,7 +89,12 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
     setSaveState("saving");
     try {
       for (const [questionId, input] of items) {
-        await saveExamAnswer(exam.id, { ...input, question_id: questionId, elapsed_ms: elapsed(questionId) });
+        await saveExamAnswer(exam.id, {
+          ...input,
+          question_id: questionId,
+          elapsed_ms: elapsed(questionId),
+          observation: behavior.current.value(questionId, performance.now()) ?? undefined,
+        });
       }
       setSaveState("saved");
       return true;
@@ -107,6 +119,15 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
     if (questionId) marks.current[questionId] = performance.now();
   }, [index, pages]);
 
+  // 每道题的实际停留时间由行为记录器算：切题、切后台、交卷都不漏。
+  useEffect(() => {
+    const questionId = pages[index]?.question.id;
+    if (!questionId) return;
+    const recorder = behavior.current;
+    recorder.enter(questionId, performance.now());
+    return () => recorder.leave(questionId, performance.now());
+  }, [index, pages]);
+
   useEffect(
     () => () => {
       if (pending.current.size > 0) void flushRef.current();
@@ -117,7 +138,13 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
   // 切回前台时以服务端的剩余时间为准，本地暂停的那段不算进显示。
   useEffect(() => {
     function onVisible() {
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState === "hidden") {
+        const questionId = pages[index]?.question.id;
+        if (questionId) behavior.current.focusAway(questionId, performance.now());
+        return;
+      }
+      const questionId = pages[index]?.question.id;
+      if (questionId) behavior.current.enter(questionId, performance.now());
       fetchExam(exam.id).then(
         (latest) => sync(latest.exam.remaining_seconds),
         () => undefined,
@@ -125,7 +152,7 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
     }
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [exam.id, sync]);
+  }, [exam.id, index, pages, sync]);
 
   function queue(questionId: string, patch: Omit<SaveAnswerInput, "question_id">) {
     pending.current.set(questionId, { ...pending.current.get(questionId), ...patch });
@@ -149,6 +176,7 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
       : [choice];
     // 多选至少留一个：空数组会被后端拒绝，而失败的保存会一直重试、把交卷卡住。
     if (next.length === 0) return;
+    behavior.current.choice(questionId, multiple ? next : next[0], performance.now());
     setAnswers((state) => ({
       ...state,
       [questionId]: { ...(state[questionId] ?? blankAnswer(questionId)), choice: next },
@@ -157,6 +185,7 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
   }
 
   function write(questionId: string, text: string) {
+    behavior.current.text(questionId, text, performance.now());
     setAnswers((state) => ({
       ...state,
       [questionId]: { ...(state[questionId] ?? blankAnswer(questionId)), text },
@@ -169,6 +198,7 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
     setError(undefined);
     try {
       const prepared = await prepareImage(picked);
+      behavior.current.image(questionId, performance.now());
       setAnswers((state) => ({
         ...state,
         [questionId]: { ...(state[questionId] ?? blankAnswer(questionId)), image_path: "pending" },
@@ -179,6 +209,24 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
     } finally {
       setPreparing(false);
     }
+  }
+
+  function openBoard() {
+    const questionId = pages[index]?.question.id;
+    if (!questionId || locked) return;
+    boardQuestion.current = questionId;
+    behavior.current.leave(questionId, performance.now());
+    setBoardOpen(true);
+  }
+
+  function closeBoard(snapshot: { image: string; strokes: number; ms: number } | null) {
+    const questionId = boardQuestion.current;
+    if (questionId) behavior.current.enter(questionId, performance.now());
+    if (snapshot && questionId) {
+      behavior.current.board(questionId, snapshot.strokes, snapshot.ms);
+      setBoardImage(snapshot.image);
+    }
+    setBoardOpen(false);
   }
 
   function toggleMark(questionId: string) {
@@ -219,9 +267,17 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
       setSubmitting(false);
       return;
     }
+    // 行为上报是尽力而为：漏一两道题也不能把交卷卡住。
+    const now = performance.now();
+    await Promise.allSettled(
+      behavior.current.ids().map((questionId) => {
+        const value = behavior.current.value(questionId, now);
+        return value ? saveExamObservation(exam.id, questionId, value) : Promise.resolve();
+      }),
+    );
     let result: Awaited<ReturnType<typeof submitExam>>;
     try {
-      result = await submitExam(exam.id);
+      result = await submitExam(exam.id, boardImage);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "交卷失败，请稍后再试");
       setSubmitting(false);
@@ -293,6 +349,9 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
           </span>
           <Button type="primary" danger disabled={locked} onClick={() => setConfirmOpen(true)}>
             交卷
+          </Button>
+          <Button icon={<EditOutlined />} disabled={locked} onClick={openBoard}>
+            草稿
           </Button>
           <Button onClick={onExit} disabled={submitting}>
             退出
@@ -448,6 +507,8 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
         <p>{missing > 0 ? `还有 ${missing} 题没作答，交卷后不能再改。` : "题目都答过了，交卷后不能再改。"}</p>
         {warning && <p className="grade-note">时间不多了，交卷后按服务端记录的用时判是否超时。</p>}
       </Modal>
+
+      {boardOpen && <ExamBoard number={page.question.number} onClose={closeBoard} />}
 
       {grading && (
         <div className="exam-grading" role="status" aria-live="polite">

@@ -1,6 +1,7 @@
 import { ensureOk } from "./api";
 import { type BankQuestion, type BankSection, type Subject, kindLabel, letters, subjectLabel } from "./bank";
 import { type FetchLike, backendFetch, getConfig } from "./backend";
+import type { QuestionBehavior } from "./examBehavior";
 import { call, getJson } from "./http";
 
 export type ExamKind = "real" | "simulated";
@@ -17,6 +18,11 @@ export interface ExamBlueprint {
   source_year?: number;
   subject?: string;
   note?: string;
+}
+
+export interface ExamObservation {
+  text: string;
+  generated_at: string;
 }
 
 export interface Exam {
@@ -39,6 +45,8 @@ export interface Exam {
   /** 倒计时；已交卷是 0，超时未交是负数。交卷时以服务端为准。 */
   remaining_seconds: number;
   late: boolean;
+  /** 交卷后生成的行为观察；还没生成时是 null。 */
+  observation?: ExamObservation | null;
 }
 
 export interface ExamAnswer {
@@ -47,6 +55,8 @@ export interface ExamAnswer {
   text: string | null;
   image_path: string | null;
   elapsed_ms: number | null;
+  /** 学生自己的作答过程（停留、改动、画板），不是答案。 */
+  observation?: QuestionBehavior | null;
 }
 
 export interface ExamDetail {
@@ -154,6 +164,8 @@ export interface ExamResult {
   mistakes: ExamMistake[];
   pending: ExamPending[];
   unscored: ExamPending[];
+  observation?: ExamObservation | null;
+  behaviors?: { question_id: string; number: number; behavior: QuestionBehavior }[];
 }
 
 export interface SaveAnswerInput {
@@ -163,6 +175,8 @@ export interface SaveAnswerInput {
   /** `data:image/png|jpeg` 的 data URI。 */
   image?: string;
   elapsed_ms?: number;
+  /** 这次保存时带上这道题的行为快照。 */
+  observation?: QuestionBehavior;
 }
 
 /** 考场上的一页：一道题（材料在它所属的大题上）。 */
@@ -202,8 +216,51 @@ export async function saveExamAnswer(
   return (await call(request, `/bank/exams/${encodeURIComponent(id)}/answers`, "PUT", input)).json();
 }
 
-export async function submitExam(id: string, request: FetchLike = backendRequest): Promise<SubmitResult> {
-  return (await call(request, `/bank/exams/${encodeURIComponent(id)}/submit`, "POST")).json();
+/** 只记行为、不改作答：给看了但没写的题用。 */
+export async function saveExamObservation(
+  id: string,
+  questionId: string,
+  observation: QuestionBehavior,
+  request: FetchLike = backendRequest,
+): Promise<void> {
+  await call(request, `/bank/exams/${encodeURIComponent(id)}/observe`, "PUT", {
+    question_id: questionId,
+    observation,
+  });
+}
+
+/** 草稿画板截图：交卷前先存一版，交卷时再交最终一版。 */
+export async function saveExamBoard(
+  id: string,
+  image: string,
+  request: FetchLike = backendRequest,
+): Promise<{ image_path: string }> {
+  return (await call(request, `/bank/exams/${encodeURIComponent(id)}/board`, "POST", { image })).json();
+}
+
+export async function submitExam(
+  id: string,
+  boardImage?: string,
+  request: FetchLike = backendRequest,
+): Promise<SubmitResult> {
+  return (
+    await call(
+      request,
+      `/bank/exams/${encodeURIComponent(id)}/submit`,
+      "POST",
+      boardImage ? { board_image: boardImage } : undefined,
+    )
+  ).json();
+}
+
+export async function fetchExamObservation(
+  id: string,
+  regenerate = false,
+  request: FetchLike = backendRequest,
+): Promise<ExamObservation> {
+  return (
+    await call(request, `/bank/exams/${encodeURIComponent(id)}/observation`, "POST", { regenerate })
+  ).json();
 }
 
 export async function gradeNextExamQuestion(

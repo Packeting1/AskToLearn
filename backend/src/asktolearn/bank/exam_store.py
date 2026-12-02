@@ -38,6 +38,10 @@ class ExamRow:
     score: float | None
     created_at: str
     questions: int
+    # 交卷后模型写的行为观察 {text, generated_at}；还没生成时是 None。
+    observation: dict[str, Any] | None = None
+    # 草稿画板的截图（相对素材目录）；没开过画板时是 None。
+    board_image: str | None = None
 
 
 @dataclass(frozen=True)
@@ -72,6 +76,8 @@ class ExamAnswer:
     elapsed_ms: int | None
     correct: bool | None
     score: float | None
+    # 作答过程的行为记录；老作答没有这一项。
+    observation: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -122,7 +128,8 @@ WHERE q.retired = 0
 _EXAM_COLUMNS = (
     "e.id, e.title, e.subject, e.kind, e.paper_ids, e.blueprint, e.duration_min,"
     " e.total_score, e.status, e.started_at, e.submitted_at, e.graded_at, e.score,"
-    " e.created_at, (SELECT COUNT(*) FROM exam_questions q WHERE q.exam_id = e.id)"
+    " e.created_at, (SELECT COUNT(*) FROM exam_questions q WHERE q.exam_id = e.id),"
+    " e.observation, e.board_image"
 )
 
 _QUESTION_SQL = """
@@ -302,8 +309,8 @@ class ExamStore:
     def answers(self, exam_id: str) -> dict[str, ExamAnswer]:
         with contextlib.closing(self._connect()) as connection:
             rows = connection.execute(
-                "SELECT question_id, choice, text, image_path, elapsed_ms, correct, score"
-                " FROM exam_answers WHERE exam_id = ?",
+                "SELECT question_id, choice, text, image_path, elapsed_ms, correct, score,"
+                " observation FROM exam_answers WHERE exam_id = ?",
                 (exam_id,),
             ).fetchall()
         return {str(row[0]): _answer(row) for row in rows}
@@ -317,16 +324,18 @@ class ExamStore:
         text: str | None,
         image_path: str | None,
         elapsed_ms: int | None,
+        observation: dict[str, Any] | None = None,
     ) -> None:
         """按整题覆盖：前端每次提交这一题当前的作答，反复改就是反复覆盖。"""
         with contextlib.closing(self._connect()) as connection, connection:
             connection.execute(
                 "INSERT INTO exam_answers (exam_id, question_id, choice, text, image_path,"
-                " elapsed_ms, viewed_answer) VALUES (?, ?, ?, ?, ?, ?, 0)"
+                " elapsed_ms, viewed_answer, observation) VALUES (?, ?, ?, ?, ?, ?, 0, ?)"
                 " ON CONFLICT (exam_id, question_id) DO UPDATE SET"
                 " choice = excluded.choice, text = excluded.text,"
                 " image_path = excluded.image_path,"
-                " elapsed_ms = COALESCE(excluded.elapsed_ms, exam_answers.elapsed_ms)",
+                " elapsed_ms = COALESCE(excluded.elapsed_ms, exam_answers.elapsed_ms),"
+                " observation = COALESCE(excluded.observation, exam_answers.observation)",
                 (
                     exam_id,
                     question_id,
@@ -334,7 +343,33 @@ class ExamStore:
                     text,
                     image_path,
                     elapsed_ms,
+                    None if observation is None else json.dumps(observation, ensure_ascii=False),
                 ),
+            )
+
+    def save_observation(self, exam_id: str, question_id: str, observation: dict[str, Any]) -> None:
+        """只记行为（还没作答的题也要记）；不会碰作答、分数和批改结果。"""
+        with contextlib.closing(self._connect()) as connection, connection:
+            connection.execute(
+                "INSERT INTO exam_answers (exam_id, question_id, viewed_answer, observation)"
+                " VALUES (?, ?, 0, ?)"
+                " ON CONFLICT (exam_id, question_id) DO UPDATE SET"
+                " observation = excluded.observation",
+                (exam_id, question_id, json.dumps(observation, ensure_ascii=False)),
+            )
+
+    def save_board_image(self, exam_id: str, image_path: str) -> None:
+        with contextlib.closing(self._connect()) as connection, connection:
+            connection.execute(
+                "UPDATE exams SET board_image = ? WHERE id = ?", (image_path, exam_id)
+            )
+
+    def save_observation_summary(self, exam_id: str, text: str) -> None:
+        payload = {"text": text, "generated_at": _now()}
+        with contextlib.closing(self._connect()) as connection, connection:
+            connection.execute(
+                "UPDATE exams SET observation = ? WHERE id = ?",
+                (json.dumps(payload, ensure_ascii=False), exam_id),
             )
 
     def save_result(
@@ -405,6 +440,8 @@ def _exam(row: tuple[Any, ...]) -> ExamRow:
         score=row[12],
         created_at=str(row[13]),
         questions=int(row[14]),
+        observation=as_object(_json(row[15])) or None,
+        board_image=row[16],
     )
 
 
@@ -417,6 +454,7 @@ def _answer(row: tuple[Any, ...]) -> ExamAnswer:
         elapsed_ms=row[4],
         correct=None if row[5] is None else bool(row[5]),
         score=row[6],
+        observation=as_object(_json(row[7])) or None,
     )
 
 

@@ -13,6 +13,8 @@ import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import type { Capabilities } from "../lib/api";
+import type { ActionName, ActionOutput } from "../lib/actions";
+import { parseAction } from "../lib/actions";
 import type { Starter } from "../lib/learning";
 import { askNote, isEmptyBoard, parseMindmap, parseVisual } from "../lib/clientTools";
 import type { ConversationSummary } from "../lib/history";
@@ -21,6 +23,7 @@ import { splitQuote } from "../lib/quote";
 import type { SpeakerState } from "../hooks/useSpeaker";
 import { Markdown } from "./Markdown";
 import { MindMap } from "./MindMap";
+import { ActionSuggestionCard } from "./ActionSuggestionCard";
 import { BankCard } from "./BankCard";
 import { QuizCard } from "./QuizCard";
 import { Thinking } from "./Thinking";
@@ -40,6 +43,8 @@ interface MessageListProps {
   onOpenChild: (id: string) => void;
   /** 学生在卡片上作答，把结果交给对应的工具调用。 */
   onToolOutput?: (tool: ToolCall, output: unknown) => void;
+  /** 学生接受了 AI 的建议：由外面打开对应的地方；返回是否真的过去了。 */
+  onAction?: (action: ActionName) => boolean;
   /** 打开会话时就已经在的工具调用：这些题的作答耗时不可信。 */
   restoredToolIds?: ReadonlySet<string>;
   /** 空会话时显示欢迎语；子会话里换成一句提示。 */
@@ -187,9 +192,10 @@ interface AnswerPartProps {
   streaming: boolean;
   restoredToolIds: ReadonlySet<string>;
   onToolOutput?: (tool: ToolCall, output: unknown) => void;
+  onAction?: (action: ActionName) => boolean;
 }
 
-function AnswerPart({ block, streaming, restoredToolIds, onToolOutput }: AnswerPartProps) {
+function AnswerPart({ block, streaming, restoredToolIds, onToolOutput, onAction }: AnswerPartProps) {
   switch (block.kind) {
     case "text":
       return <Markdown final={!block.streaming}>{block.text}</Markdown>;
@@ -244,6 +250,20 @@ function AnswerPart({ block, streaming, restoredToolIds, onToolOutput }: AnswerP
         const mindmap = parseMindmap(block.tool.input);
         return <MindMap title={mindmap?.title ?? "思维导图"} root={mindmap?.root} />;
       }
+      if (block.tool.name === "propose_action") {
+        const suggestion = parseAction(block.tool.input);
+        return (
+          <ActionSuggestionCard
+            tool={block.tool}
+            onDecide={(output: ActionOutput) => {
+              onToolOutput?.(block.tool, output);
+              // 拒绝只回填，不用让模型接着说；接受才请外面打开那个地方。
+              if (!output.accepted || !suggestion) return true;
+              return onAction?.(suggestion.action) ?? false;
+            }}
+          />
+        );
+      }
       return <ToolChain items={[block.tool]} />;
   }
 }
@@ -292,6 +312,7 @@ export function MessageList({
   onStopSpeak,
   onOpenChild,
   onToolOutput,
+  onAction,
   restoredToolIds = NO_TOOLS,
   showWelcome = true,
   scrollToMessageId,
@@ -372,6 +393,7 @@ export function MessageList({
                     streaming={streaming}
                     restoredToolIds={restoredToolIds}
                     onToolOutput={onToolOutput}
+                    onAction={onAction}
                   />
                 ))}
                 {mine.length > 0 && <ChildChips sessions={mine} onOpen={onOpenChild} />}

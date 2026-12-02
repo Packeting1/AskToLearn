@@ -27,6 +27,12 @@ from asktolearn.bank.models import BankSubject
 from asktolearn.bank.store import BankMissing, BankStore
 from asktolearn.bank.text import NO_BANK, search_text, semantic_search_text, stats_text
 from asktolearn.services import bank_exercises
+from asktolearn.services.actions import (
+    ACTIONS,
+    MAX_ACTIONS,
+    PROPOSE_ACTION,
+    ProposeActionInput,
+)
 from asktolearn.services.bank_exercises import ASK_BANK_QUESTION, BankQuestionInput, check_askable
 from asktolearn.services.exercises import (
     ASK_QUESTION,
@@ -121,6 +127,16 @@ MAX_PLAN_NOTE_CHARS = 300
 PLAN_DAYS_BEFORE = 1
 PLAN_DAYS_AFTER = 400
 
+PROPOSE_ACTION_DESCRIPTION = (
+    """\
+给学生一张建议卡：问他要不要打开软件的某个地方、或开始下一步。他点「好」界面就带他过去，
+点「不用了」或不管它，卡片就收起。只能从这些动作里选："""
+    + "\n".join(f"- {name}：{doing}" for name, doing in ACTIONS.items())
+    + """
+建议不是已经做的事：不要说「已经帮你打开了」，界面在他点「好」之后才会过去。
+一次回答最多一条，同一个对话最多两条；同一个入口不要重复建议，学生拒绝过就不要再提。"""
+)
+
 
 class VisualInput(BaseModel):
     title: str = Field(min_length=1, max_length=60)
@@ -137,25 +153,50 @@ class VisualInput(BaseModel):
         return html
 
 
-def _student_calls(messages: list[ModelMessage]) -> list[ToolCallPart]:
-    """真正问到了学生的调用；入参不合格被打回重试的不算，它们没到学生面前。"""
-    returns = [
-        part
+def _retried_ids(messages: list[ModelMessage]) -> set[str]:
+    """入参不合格、被打回让模型重试的调用：它们没到学生面前，不算数。"""
+    return {
+        part.tool_call_id
         for message in messages
         if isinstance(message, ModelRequest)
         for part in message.parts
-        if isinstance(part, ToolReturnPart)
-    ]
-    retried = {part.tool_call_id for part in returns if part.outcome == "retried"}
+        if isinstance(part, ToolReturnPart) and part.outcome == "retried"
+    }
+
+
+def _tool_calls(messages: list[ModelMessage], name: str) -> list[ToolCallPart]:
+    retried = _retried_ids(messages)
     return [
         part
         for message in messages
         if isinstance(message, ModelResponse)
         for part in message.parts
         if isinstance(part, ToolCallPart)
-        and part.tool_name == ASK_STUDENT
+        and part.tool_name == name
         and part.tool_call_id not in retried
     ]
+
+
+def _student_calls(messages: list[ModelMessage]) -> list[ToolCallPart]:
+    """真正问到了学生的调用；入参不合格被打回重试的不算，它们没到学生面前。"""
+    return _tool_calls(messages, ASK_STUDENT)
+
+
+def _propose_calls(messages: list[ModelMessage]) -> list[ToolCallPart]:
+    """已经交到学生面前的建议卡；被忽略的也算，否则模型会一直重新弹同一件事。"""
+    return _tool_calls(messages, PROPOSE_ACTION)
+
+
+def _proposed_actions(calls: list[ToolCallPart]) -> set[str]:
+    actions: set[str] = set()
+    for call in calls:
+        try:
+            action = call.args_as_dict().get("action")
+        except ValueError:  # 入参不是 JSON，当作认不出的动作
+            continue
+        if isinstance(action, str):
+            actions.add(action)
+    return actions
 
 
 def _skipped_profile_keys(messages: list[ModelMessage], calls: list[ToolCallPart]) -> set[str]:
@@ -210,6 +251,19 @@ def _register_external_tools(
                 raise ModelRetry(f"画像里已经有「{label}」了，不用再问；换一个还不了解的项。")
             if ask.profile_key in _skipped_profile_keys(ctx.messages, calls):
                 raise ModelRetry(f"学生刚才跳过了「{label}」，这次对话里不要再问这一项。")
+        raise CallDeferred
+
+    @agent.tool(name=PROPOSE_ACTION, description=PROPOSE_ACTION_DESCRIPTION, retries=2)
+    def propose_action(ctx: RunContext[TutorDeps], suggestion: ProposeActionInput) -> str:
+        # ctx.messages 里已经有这一次的调用，别把它自己算进去。
+        calls = [c for c in _propose_calls(ctx.messages) if c.tool_call_id != ctx.tool_call_id]
+        if len(calls) >= MAX_ACTIONS:
+            raise ModelRetry(f"这次对话已经给过 {len(calls)} 张建议卡了，不要再提，把话说完就好。")
+        if suggestion.action in _proposed_actions(calls):
+            raise ModelRetry(
+                f"已经建议过「{ACTIONS[suggestion.action]}」了，同一个入口这次不要再提；"
+                "需要的换一个动作，或者干脆不建议。"
+            )
         raise CallDeferred
 
     if vision:

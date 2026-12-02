@@ -289,6 +289,68 @@ describe("ChatView 的询问卡片", () => {
   });
 });
 
+describe("ChatView 的建议卡", () => {
+  const suggestion = {
+    action: "open_plan",
+    title: "把接下来两周的计划定下来",
+    detail: "你刚做完一套卷，正好按这次的弱项排一下每天做什么。",
+  };
+  const click = (label: string) =>
+    act(() =>
+      ([...host.querySelectorAll("button")].find((b) => b.textContent?.replace(/\s/g, "") === label) as HTMLElement).click(),
+    );
+
+  it("点「好」调用 onAction 并回填 accepted，不让模型再说话", async () => {
+    const onAction = vi.fn(() => true);
+    render({ initialMessages: [pending("propose_action", "p1", suggestion)], onAction });
+
+    click("好，带我去");
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 60)));
+
+    expect(onAction).toHaveBeenCalledExactlyOnceWith("open_plan");
+    // 界面已经过去了，不需要模型再回一句，所以一个请求都不发。
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("已打开学习计划");
+
+    await ask("接着讲");
+    await settle(1);
+    expect(requests()[0].messages[0].parts[0]).toMatchObject({
+      toolCallId: "p1",
+      state: "output-available",
+      output: { accepted: true },
+    });
+  });
+
+  it("点「不用了」只回填 ignored，不碰界面", async () => {
+    const onAction = vi.fn(() => true);
+    render({ initialMessages: [pending("propose_action", "p1", suggestion)], onAction });
+
+    click("不用了");
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 60)));
+
+    expect(onAction).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("已忽略这条建议");
+
+    await ask("换个话题");
+    await settle(1);
+    expect(requests()[0].messages[0].parts[0]).toMatchObject({ output: { accepted: false } });
+  });
+
+  it("没理会就发新消息：建议卡标成忽略，只发这一次请求", async () => {
+    const onAction = vi.fn(() => true);
+    render({ initialMessages: [pending("propose_action", "p1", suggestion)], onAction });
+
+    await ask("先不去了");
+    await settle(1);
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 60)));
+
+    expect(onAction).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(requests()[0].messages[0].parts[0]).toMatchObject({ output: { accepted: false } });
+  });
+});
+
 describe("ChatView 的 view_board", () => {
   const snapshot: BoardSnapshot = { data: "QUJD", mediaType: "image/png" };
 

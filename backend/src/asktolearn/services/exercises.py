@@ -29,7 +29,7 @@ from pydantic_ai.ui.vercel_ai.request_types import (
 )
 
 from asktolearn.bank.store import BankStore
-from asktolearn.services import bank_exercises
+from asktolearn.services import actions, bank_exercises
 from asktolearn.services.bank_exercises import ASK_BANK_QUESTION
 from asktolearn.services.learning import (
     MAX_CONCEPT_CHARS,
@@ -215,6 +215,12 @@ def summary_line(part: _ToolPart) -> str | None:
         return f"问过学生：{question.question}，答：{_student_answer(part) or '跳过'}"
     if name == ASK_BANK_QUESTION:
         return bank_exercises.summary_line(part.input, _output(part)[1])
+    if name == actions.PROPOSE_ACTION:
+        title = actions.title_of(part.input)
+        if title is None:
+            return None
+        accepted = "学生接受了" if actions.is_accepted(_output(part)[1]) else "学生没接受"
+        return f"建议过：{title}（{accepted}）"
     return None
 
 
@@ -295,6 +301,8 @@ def _present(part: UIMessagePart, *, current_round: bool, bank: BankStore | None
     elif name == ASK_STUDENT:
         answer = _student_answer(part)
         text = f"学生回答：{answer}" if answer else STUDENT_SKIPPED
+    elif name == actions.PROPOSE_ACTION:
+        text = actions.result_text(output)
     elif name == VIEW_BOARD and isinstance(output, dict):
         fields: dict[str, Any] = output  # pyright: ignore[reportUnknownVariableType]
         if fields.get("empty") is True:

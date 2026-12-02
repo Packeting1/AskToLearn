@@ -846,7 +846,7 @@ class BankStore:
                 f" WHERE {clause} AND q.id > ? ORDER BY q.id LIMIT ?",
                 [model, *params, after, limit],
             ).fetchall()
-        return [(_public(row[:15]), row[15], row[16]) for row in rows]
+        return [(_public(row[:16]), row[16], row[17]) for row in rows]
 
     def save_embeddings(self, rows: Sequence[tuple[str, str, str, int, bytes, str]]) -> None:
         """`rows` 是 (题目 id, 模型, 文本指纹, 维度, 向量, 时间)。"""

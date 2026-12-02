@@ -45,6 +45,8 @@ class EmbeddingUnavailable(Exception):
 
 class Embedder(Protocol):
     model: str
+    # 模型支持按维度截断时这里是非零值；指纹要用它，只改维度也能触发重嵌。
+    dimensions: int
 
     async def embed(self, texts: Sequence[str]) -> list[list[float]]: ...
 
@@ -63,7 +65,7 @@ class OpenAICompatibleEmbedder:
         self._url = f"{base_url.rstrip('/')}/embeddings"
         self._api_key = api_key
         self.model = model
-        self._dimensions = dimensions
+        self.dimensions = dimensions
 
     def _headers(self) -> dict[str, str]:
         if self._api_key is None:
@@ -74,8 +76,8 @@ class OpenAICompatibleEmbedder:
         if not texts:
             return []
         body: dict[str, object] = {"model": self.model, "input": list(texts)}
-        if self._dimensions:
-            body["dimensions"] = self._dimensions
+        if self.dimensions:
+            body["dimensions"] = self.dimensions
         try:
             async with asyncio.timeout(EMBEDDING_TIMEOUT):
                 response = await self._client.post(self._url, headers=self._headers(), json=body)
@@ -160,9 +162,12 @@ def _plain(text: str) -> str:
     return _SPACES.sub(" ", " ".join(text.split())).strip()
 
 
-def text_hash(text: str, model: str) -> str:
-    """题面或模型变了就要重嵌，所以模型名也算进指纹。"""
-    return hashlib.sha256(f"{model}\n{text}".encode()).hexdigest()
+def text_hash(text: str, model: str, dimensions: int = 0) -> str:
+    """题面、模型或维度变了就要重嵌，三者都算进指纹。
+
+    维度不改模型名时，旧向量长度对不上、`_rank` 会跳过它；指纹里带维度才会自动重嵌。
+    """
+    return hashlib.sha256(f"{model}\n{dimensions}\n{text}".encode()).hexdigest()
 
 
 def pack(vector: Sequence[float]) -> bytes:
@@ -217,7 +222,7 @@ async def index_questions(
         pending: list[tuple[str, str, str]] = []
         for question, material, stored in candidates:
             text = embedding_text(question, material)
-            digest = text_hash(text, embedder.model)
+            digest = text_hash(text, embedder.model, embedder.dimensions)
             if not force and digest == stored:
                 skipped += 1
                 continue

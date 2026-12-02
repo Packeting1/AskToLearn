@@ -205,6 +205,7 @@ body {
 .board-foot,
 .reader-head,
 .selection-toolbar,
+.scroll-latest,
 .answer-actions,
 .ant-btn,
 .ant-segmented,
@@ -1170,6 +1171,71 @@ body {
 
 .chat-input > * {
   pointer-events: auto;
+}
+
+/* 往上翻记录后浮在右下角的「回到最新」。贴在输入区上面，层级在消息之上、输入区（z-index 5）之下，
+   询问卡这类输入区里的浮层在上面时不会和它抢位置。 */
+.scroll-latest {
+  position: absolute;
+  right: calc(16px + var(--safe-right));
+  bottom: calc(var(--input-h, 96px) + var(--space-2));
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  font-family: inherit;
+  font-size: var(--text-footnote);
+  color: var(--accent);
+  cursor: pointer;
+  background: var(--glass);
+  border: 0.5px solid var(--glass-edge);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(var(--material-blur)) saturate(180%);
+  backdrop-filter: blur(var(--material-blur)) saturate(180%);
+  transition: transform var(--dur-press) var(--ease-out);
+  animation: scroll-latest-in var(--dur-fast) var(--ease-out);
+}
+
+.scroll-latest .anticon {
+  font-size: 14px;
+}
+
+/* 回答还在生成、或者有新消息时的那个小圆点。 */
+.scroll-latest-dot {
+  width: 6px;
+  height: 6px;
+  background: var(--accent);
+  border-radius: var(--radius-pill);
+}
+
+.scroll-latest:active {
+  transform: scale(0.96);
+}
+
+.scroll-latest:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .scroll-latest:hover {
+    border-color: var(--accent);
+  }
+}
+
+@keyframes scroll-latest-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .chat-alert {
@@ -2209,6 +2275,11 @@ h4.learning-subhead {
     padding: 6px 14px;
   }
 
+  .scroll-latest {
+    min-height: 44px;
+    padding: 0 var(--space-4);
+  }
+
   .conversation-list .ant-conversations-item {
     min-height: 44px;
   }
@@ -2235,13 +2306,15 @@ h4.learning-subhead {
   .sheet-backdrop,
   .settings-detail,
   .survey-panel,
-  .survey-backdrop {
+  .survey-backdrop,
+  .scroll-latest {
     animation: none !important;
   }
 
   .chat-input .ant-sender,
   .quiz-option,
   .btw-chip,
+  .scroll-latest,
   .starters .ant-btn,
   .profile-card,
   .bank-option,
@@ -2263,6 +2336,7 @@ h4.learning-subhead {
   /* 按下不再缩放（缩放对前庭敏感的用户是实打实的位移），改成只换底色。 */
   .quiz-option:not(:disabled):active,
   .btw-chip:active,
+  .scroll-latest:active,
   .starters .ant-btn:active,
   .profile-card:active,
   .bank-option:not(:disabled):active,
@@ -2306,7 +2380,8 @@ h4.learning-subhead {
 @media (prefers-reduced-transparency: reduce) {
   .topbar,
   .chat-input .ant-sender,
-  .selection-toolbar {
+  .selection-toolbar,
+  .scroll-latest {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }

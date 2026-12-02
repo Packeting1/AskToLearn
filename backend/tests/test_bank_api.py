@@ -330,6 +330,9 @@ def test_an_attempt_is_recorded_only_once(tmp_path: Path) -> None:
             "SELECT tool_call_id, question, choice FROM mistakes"
         ).fetchall()
     assert mistakes == [("bank:same", "第 1 题题干", 0)]
+    # 题库来的错题能带回题目 id，「再做一遍 / 再批一次」不用按题干搜。
+    listed = client.get("/learning/mistakes").json()["mistakes"]
+    assert [(item["id"], item["question_id"]) for item in listed] == [("bank:same", "math2-2016-1")]
 
 
 def test_attempts_still_judge_without_learning_storage(tmp_path: Path) -> None:

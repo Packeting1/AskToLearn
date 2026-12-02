@@ -206,6 +206,8 @@ class Mistake:
     explanation: str
     at: str
     resolved_at: str | None
+    # 题库里的题目 id；聊天里自编的题没有，接口层按 tool_call_id 尽量补上。
+    question_id: str | None = None
 
 
 @dataclass(frozen=True)

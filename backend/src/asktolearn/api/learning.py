@@ -3,6 +3,9 @@
 和 `/memory` 一样走访问令牌，记忆没开启时返回 501；路由是同步函数，SQLite 等锁不堵事件循环。
 """
 
+import dataclasses
+import logging
+import sqlite3
 from datetime import datetime
 from typing import Annotated
 
@@ -11,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from asktolearn.api.auth import require_access_token
 from asktolearn.api.deps import get_services
+from asktolearn.bank.store import BankMissing, BankStore
 from asktolearn.runtime import Services
 from asktolearn.services.learning import (
     PROFILE_KEYS,
@@ -23,6 +27,8 @@ from asktolearn.services.learning import (
     ProfileItem,
     local_offset_minutes,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/learning", dependencies=[Depends(require_access_token)])
 
@@ -76,6 +82,34 @@ def _check_key(key: str) -> None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "没有这一项画像")
 
 
+# 错题的 id 就是记掌握度用的 tool_call_id：考试是 exam:<考试 id>:<题目 id>，
+# 练习的批改和作答是 grade:<作答 id> / bank:<作答 id>，聊天里自编的题没有前缀。
+EXAM_PREFIX = "exam:"
+ATTEMPT_PREFIXES = ("grade:", "bank:")
+
+
+def _attempt_question_id(bank: BankStore | None, attempt_id: str) -> str | None:
+    """题库的作答存档里查题目 id；题库没导入、查不到、老库都只当没有，不报错。"""
+    if bank is None or not attempt_id:
+        return None
+    try:
+        attempt = bank.attempt(attempt_id)
+    except (BankMissing, sqlite3.Error, OSError):
+        logger.warning("错题对不回题目：读作答存档失败", exc_info=True)
+        return None
+    return attempt.question_id if attempt is not None else None
+
+
+def _question_id(mistake_id: str, bank: BankStore | None) -> str | None:
+    if mistake_id.startswith(EXAM_PREFIX):
+        _, _, question_id = mistake_id[len(EXAM_PREFIX) :].partition(":")
+        return question_id or None
+    for prefix in ATTEMPT_PREFIXES:
+        if mistake_id.startswith(prefix):
+            return _attempt_question_id(bank, mistake_id[len(prefix) :])
+    return None
+
+
 @router.get("")
 def get_learning(learning: Annotated[LearningStore, Depends(_get_learning)]) -> LearningView:
     return LearningView(
@@ -127,10 +161,15 @@ def delete_concept(name: str, learning: Annotated[LearningStore, Depends(_get_le
 
 
 @router.get("/mistakes")
-def get_mistakes(learning: Annotated[LearningStore, Depends(_get_learning)]) -> MistakeList:
-    return MistakeList(
-        mistakes=learning.mistakes(MISTAKE_LIMIT), open_total=learning.open_mistakes()
-    )
+def get_mistakes(
+    learning: Annotated[LearningStore, Depends(_get_learning)],
+    services: Annotated[Services, Depends(get_services)],
+) -> MistakeList:
+    mistakes = [
+        dataclasses.replace(mistake, question_id=_question_id(mistake.id, services.bank))
+        for mistake in learning.mistakes(MISTAKE_LIMIT)
+    ]
+    return MistakeList(mistakes=mistakes, open_total=learning.open_mistakes())
 
 
 @router.post("/mistakes/{mistake_id}/answer")

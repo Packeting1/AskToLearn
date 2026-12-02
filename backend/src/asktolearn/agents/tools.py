@@ -21,9 +21,11 @@ from pydantic_ai.messages import (
 )
 
 from asktolearn.agents.context import TutorAgent, TutorDeps
+from asktolearn.bank import embeddings
+from asktolearn.bank.embeddings import Embedder
 from asktolearn.bank.models import BankSubject
 from asktolearn.bank.store import BankMissing, BankStore
-from asktolearn.bank.text import NO_BANK, search_text, stats_text
+from asktolearn.bank.text import NO_BANK, search_text, semantic_search_text, stats_text
 from asktolearn.services import bank_exercises
 from asktolearn.services.bank_exercises import ASK_BANK_QUESTION, BankQuestionInput, check_askable
 from asktolearn.services.exercises import (
@@ -77,6 +79,10 @@ EXAM_STATS_DESCRIPTION = """\
 SEARCH_QUESTIONS_DESCRIPTION = """\
 按科目、年份、题型、考点或关键词取历年真题全文（含参考答案和解析），用来挑题或讲题。
 出真题先在这里找到合适的题，再用 ask_bank_question 交给学生作答。年份题号记下来，回答里标明来源。"""
+
+SEMANTIC_SEARCH_DESCRIPTION = """\
+用学生自己的话找历年真题：按意思匹配，措辞不必和题干一致
+（如「先换元再求极限的选择题」）。条件明确时用 search_questions；每条结果带相关度，题号要核对。"""
 
 ASK_BANK_QUESTION_DESCRIPTION = """\
 把一道题库里的真题出给学生作答。只支持有参考答案的选择题，多选也支持。
@@ -238,7 +244,7 @@ class PlanEntry(BaseModel):
     text: Text
 
 
-def _register_bank_tools(agent: TutorAgent, bank: BankStore) -> None:
+def _register_bank_tools(agent: TutorAgent, bank: BankStore, embedder: Embedder | None) -> None:
     """真题工具只在配置了题库时注册；库还没导入时由工具自己说一句，不让提问失败。"""
 
     @agent.tool_plain(name="exam_stats", description=EXAM_STATS_DESCRIPTION)
@@ -281,6 +287,25 @@ def _register_bank_tools(agent: TutorAgent, bank: BankStore) -> None:
             raise ModelRetry(reason)
         raise CallDeferred
 
+    if embedder is None:
+        return
+
+    @agent.tool_plain(name="semantic_search", description=SEMANTIC_SEARCH_DESCRIPTION)
+    async def semantic_search(
+        query: Annotated[str, Field(description="用一句话描述要找的题")],
+        subject: BankSubject | None = None,
+        limit: Annotated[int, Field(ge=1, le=MAX_SEARCH)] = 5,
+    ) -> str:
+        try:
+            result = await embeddings.search(bank, embedder, query, subject=subject, limit=limit)
+        except (BankMissing, sqlite3.Error):
+            logger.warning("语义检索失败", exc_info=True)
+            return NO_BANK
+        top = result.hits[0].score if result.hits else 0.0
+        # 把 RRF 分换算成 1.00 顶格的相对分：模型读到 0.02 这种绝对值没法判断好坏。
+        hits = [(hit.question, hit.score / top if top else 0.0) for hit in result.hits]
+        return semantic_search_text(hits, result.total)
+
 
 def _register_plan_tool(agent: TutorAgent, plan: PlanStore) -> None:
     @agent.tool(name="set_plan", description=SET_PLAN_DESCRIPTION)
@@ -314,9 +339,10 @@ def register_tools(
     learning: LearningStore | None,
     plan: PlanStore | None = None,
     bank: BankStore | None = None,
+    embedder: Embedder | None = None,
 ) -> None:
     """出题、询问、展示图形和导图总是有；看画板要模型能看图；记忆和画像的工具要开了记忆；
-    真题工具要配了题库。"""
+    真题工具要配了题库，按语义找题还要配了嵌入服务。"""
 
     @agent.tool_plain(name=SHOW_VISUAL, description=SHOW_VISUAL_DESCRIPTION, retries=2)
     def show_visual(visual: VisualInput) -> str:
@@ -334,4 +360,4 @@ def register_tools(
     if plan is not None:
         _register_plan_tool(agent, plan)
     if bank is not None:
-        _register_bank_tools(agent, bank)
+        _register_bank_tools(agent, bank, embedder)

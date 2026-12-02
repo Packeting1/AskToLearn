@@ -51,6 +51,14 @@ BANK = """\
 - search_questions 取到的题：讲思路和解法，别把整段参考答案念一遍。
 """
 
+SEMANTIC_SEARCH = """\
+按意思找题（semantic_search）：
+- 学生只是描述题意（「那种先换元再求极限的题」）、说不清考点和关键词时用它；
+  条件明确（科目、年份、题型、考点）时仍用 search_questions。
+- 它按语义匹配，可能给出措辞很不一样的题。结果里的相关度只是排序分，
+  引用前核对科目、年份和题号，别把不相干的题当成他说的那道。
+"""
+
 # 范式要短：它只是让模型知道"自包含、带标注、控件够大"长什么样。
 _PLOT_EXAMPLE = """\
 <input id=a type=range min=-3 max=3 step=.1 value=1 style="width:100%;height:44px">
@@ -150,13 +158,22 @@ MEMORY_PROFILE = """\
 
 
 def build_instructions(
-    *, web: bool, vision: bool, memory: bool, learning: bool, bank: bool = False
+    *,
+    web: bool,
+    vision: bool,
+    memory: bool,
+    learning: bool,
+    bank: bool = False,
+    semantic_search: bool = False,
 ) -> str:
     """按能力开关拼装。出题、询问、可视化、思维导图四个工具总是有；看画板要模型能看图；
-    记忆工具要开了记忆，画像相关的（profile_key、set_profile）还要开了学习存储，真题工具要配了题库。"""
+    记忆工具要开了记忆，画像相关的（profile_key、set_profile）还要开了学习存储；
+    真题工具要配了题库，按语义找题还要配了嵌入服务。"""
     sections = [CORE + (WEB_INSTRUCTIONS if web else ""), EXPLAIN, QUIZ]
     if bank:
         sections.append(BANK)
+    if semantic_search:
+        sections.append(SEMANTIC_SEARCH)
     sections += [VISUAL, MINDMAP]
     if vision:
         sections.append(BOARD)

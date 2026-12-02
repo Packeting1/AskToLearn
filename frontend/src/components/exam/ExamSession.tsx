@@ -1,5 +1,6 @@
 import { Alert, Button } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
+import "../../styles/bank-exam.css";
 
 import { type ExamDetail, fetchExam } from "../../lib/bankExam";
 import { LoadingBlock } from "../Loading";

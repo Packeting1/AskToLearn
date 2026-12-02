@@ -1,4 +1,4 @@
-import { DownOutlined } from "@ant-design/icons";
+import { CheckCircleFilled, CloseCircleFilled, DownOutlined } from "@ant-design/icons";
 import { Button, Empty, Tag } from "antd";
 import { useId, useState } from "react";
 
@@ -7,6 +7,36 @@ import { mistakeAnswerLabel } from "../../lib/bankExam";
 import { mistakeDiscussionPrompt, stemPreview, yourAnswer } from "../../lib/examResult";
 import { BankMarkdown, QuestionImages } from "../BankParts";
 import { Fold } from "./ResultParts";
+
+const LETTERS = "ABCDEFGH";
+
+/** 失分题里的选项：只读，标出正确答案和学生的选择，方便直接对照。 */
+function MistakeOptions({ mistake }: { mistake: ExamMistake }) {
+  if (mistake.options.length === 0) return null;
+  const chosen = mistake.choice === null ? [] : Array.isArray(mistake.choice) ? mistake.choice : [mistake.choice];
+  const correct = mistake.answer.choices ?? [];
+  return (
+    <ul className="bank-options is-review" aria-label="选项">
+      {mistake.options.map((option, index) => {
+        const right = correct.includes(index);
+        const wrong = chosen.includes(index) && !right;
+        const classes = ["bank-option", chosen.includes(index) ? "is-picked" : "", right ? "is-correct" : "", wrong ? "is-wrong" : ""]
+          .filter(Boolean)
+          .join(" ");
+        return (
+          <li key={index} className={classes}>
+            <span className="bank-letter">{LETTERS[index] ?? index + 1}</span>
+            <span className="bank-option-text">
+              <BankMarkdown text={option} />
+            </span>
+            {right && <CheckCircleFilled aria-label="正确答案" />}
+            {wrong && <CloseCircleFilled aria-label="你选的，不对" />}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 interface ResultMistakesProps {
   title: string;
@@ -83,6 +113,7 @@ function MistakeCard({
             <BankMarkdown text={mistake.stem} />
           </div>
           <QuestionImages question={mistake} />
+          <MistakeOptions mistake={mistake} />
           <ul className="mistake-answers">
             <li className="mistake-wrong">你的作答：{mine}</li>
             <li className="mistake-right">正确答案：{mistakeAnswerLabel(mistake)}</li>

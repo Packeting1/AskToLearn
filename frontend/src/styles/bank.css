@@ -212,6 +212,12 @@
   cursor: default;
 }
 
+/* 失分题里的只读选项：配色和作答时一样，但点不了。 */
+.bank-options.is-review .bank-option {
+  cursor: default;
+  border-radius: var(--radius-md);
+}
+
 @media (hover: hover) and (pointer: fine) {
   .bank-option:not(:disabled):hover {
     border-color: var(--accent);

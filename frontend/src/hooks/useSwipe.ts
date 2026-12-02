@@ -3,6 +3,7 @@ import { type RefObject, useEffect, useRef } from "react";
 import {
   type SwipeDirection,
   type SwipePoint,
+  SWIPE_RULES,
   dragOffset,
   isHorizontalIntent,
   isSwipeBlocked,
@@ -28,6 +29,8 @@ const SETTLE_MS = 120;
 const EXIT_PX = 40;
 /** 划完那一下别让指尖落点的按钮收到 click（选项一点就交卷）。 */
 const CLICK_GUARD_MS = 400;
+/** 最多留这么多个采样点：判定看最远的位置和最后 120ms 的速度。 */
+const MAX_SAMPLES = 20;
 
 function reducedMotion(): boolean {
   return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -69,6 +72,8 @@ function attach(element: HTMLElement, latest: RefObject<SwipeOptions>): () => vo
 
   let pointerId: number | undefined;
   let samples: SwipePoint[] = [];
+  /** 手指一横过来就锁住方向：之后纵向漂移、末端回弹都不再改变判断。 */
+  let locked: SwipeSide | undefined;
   let multi = false;
   let dragging = false;
   let frame = 0;
@@ -87,6 +92,7 @@ function attach(element: HTMLElement, latest: RefObject<SwipeOptions>): () => vo
     window.cancelAnimationFrame(frame);
     frame = 0;
     dragging = false;
+    locked = undefined;
     element.removeAttribute("data-swiping");
     element.removeAttribute("data-swipe-settle");
     element.style.removeProperty("--swipe-x");
@@ -138,6 +144,7 @@ function attach(element: HTMLElement, latest: RefObject<SwipeOptions>): () => vo
     if (isSwipeBlocked(event.target, element) || options.ignore?.(event.target)) return;
     pointerId = event.pointerId;
     multi = false;
+    locked = undefined;
     samples = [{ x: event.clientX, y: event.clientY, t: timestamp(event) }];
     window.addEventListener("pointermove", onMove, { passive: true });
     window.addEventListener("pointerup", onUp);
@@ -148,13 +155,15 @@ function attach(element: HTMLElement, latest: RefObject<SwipeOptions>): () => vo
     if (event.pointerId !== pointerId || multi) return;
     const first = samples[0];
     const point = { x: event.clientX, y: event.clientY, t: timestamp(event) };
-    samples = [first, point];
+    samples.push(point);
+    if (samples.length > MAX_SAMPLES) samples.shift();
     const dx = point.x - first.x;
     const dy = point.y - first.y;
     if (!dragging) {
       if (reducedMotion() || !isHorizontalIntent(dx, dy)) return;
       const side: SwipeSide = dx < 0 ? "left" : "right";
       if (latest.current.canSwipe && !latest.current.canSwipe(side)) return;
+      locked = side;
       dragging = true;
       element.setAttribute("data-swiping", "");
     }
@@ -162,14 +171,24 @@ function attach(element: HTMLElement, latest: RefObject<SwipeOptions>): () => vo
     if (frame === 0) frame = window.requestAnimationFrame(paint);
   }
 
+  /**
+   * 横向意图一成立就拦掉原生滚动：`touch-action: pan-y` 已经让浏览器开始纵向滚动后，
+   * 手指斜一点页面就会跟着上下走，看起来像「左滑被判成了下滑」。
+   */
+  function onTouchMove(event: TouchEvent) {
+    if (!dragging) return;
+    if (event.cancelable) event.preventDefault();
+  }
+
   function onUp(event: PointerEvent) {
     if (event.pointerId !== pointerId) return;
     const last = { x: event.clientX, y: event.clientY, t: timestamp(event) };
-    const track = [samples[0], last];
+    const track = [...samples, last];
     const wasMulti = multi;
     const wasDragging = dragging;
+    const side = locked;
     stopTracking();
-    const direction = judgeSwipe(track, wasMulti ? 2 : 1);
+    const direction = judgeSwipe(track, wasMulti ? 2 : 1, SWIPE_RULES, wasMulti ? undefined : side);
     const options = latest.current;
     if (direction === "none" || (options.canSwipe && !options.canSwipe(direction))) {
       if (wasDragging) settle(0, 1, () => undefined);
@@ -192,8 +211,10 @@ function attach(element: HTMLElement, latest: RefObject<SwipeOptions>): () => vo
   }
 
   element.addEventListener("pointerdown", onDown);
+  element.addEventListener("touchmove", onTouchMove, { passive: false });
   return () => {
     element.removeEventListener("pointerdown", onDown);
+    element.removeEventListener("touchmove", onTouchMove);
     stopTracking();
     window.clearTimeout(timer);
     clearVisual();

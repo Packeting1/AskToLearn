@@ -12,8 +12,8 @@ import "../../styles/bank-exam.css";
 interface ExamHistoryProps {
   onClose: () => void;
   onBack: () => void;
-  /** 成绩页失分题上的「问 AI」。 */
-  onAsk?: (text: string) => void;
+  /** 成绩页失分题上的「问 AI」：开一个快捷提问，带上这场考试的 id。 */
+  onAsk?: (text: string, examId: string) => void;
 }
 
 const STATUS_COLOR: Record<string, string> = {
@@ -97,7 +97,7 @@ export function ExamHistory({ onClose, onBack, onAsk }: ExamHistoryProps) {
       {openId && (
         <ExamSession
           examId={openId}
-          onAsk={onAsk}
+          onAsk={onAsk ? (text) => onAsk(text, openId) : undefined}
           onClose={() => {
             setOpenId(undefined);
             void load();

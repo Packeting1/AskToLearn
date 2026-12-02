@@ -204,6 +204,8 @@ antd 的 `ConfigProvider` token（`App.tsx`）和这里对齐：同一个主色�
 - **`maximum-scale=1` 是有意的**：这是装进 Tauri / 主屏的应用，双击缩放会破坏固定布局。代价是不能捏合缩放文字，所以正文字号给了设置项。
 - **点击延迟 / 长按 / 手势**：`touch-action: manipulation`、`-webkit-tap-highlight-color: transparent`、控件 `user-select: none`（正文保留可选中）。
 - **聊天区的文字选择**：触屏上不用系统选区——iOS 的「拷贝 / 查询 / 翻译」菜单没法改也没法单独关掉，会和我们的操作条叠在一起，长按空白处还会顺手选中附近的字。`.chat-scroll` 在 `pointer: coarse` 下 `user-select: none`，由 `useSelectionQuote` 自己接管：长按 450ms 选出手指下的一个词（`Intl.Segmenter` 分词），范围按 `Range.getClientRects()` 一行铺一层淡强调色（`SelectionHandles` 用 portal 画在 body 上，`position: fixed`、视口坐标；不用 CSS Custom Highlight API，它在有些 WebView 里不上色），两端各一颗 44pt 命中区的圆点，拖它们按词边界加长 / 缩短。圆点、底色都用 tokens 里的 `--accent` / `--panel`，不另写颜色；文件阅读器（PDF / Word）保留原生选区，那是唯一的取字方式。
+- **快捷提问浮窗**（`.quick-chat`）：右下角 440×680，宽度封顶 `100vw - 32px`、高度按 `--vv-height` 收；头一行是标题 + 「关闭不保留」 + 全屏 / 关闭两个 44pt 图标按钮。它 portal 到 body、z-index 1250（压过抽屉 1000 和考场 1100），内容层实色，不要毛玻璃。
+- **回试卷成绩**（`.exam-return`）：输入框上方的一颗玻璃胶囊，`bottom: calc(var(--input-h, 96px) + 56px + var(--safe-bottom))`，比「回到最新」再高一点，两个同时出现时不叠；它只出现在从成绩页去了主对话之后。
 
 ---
 

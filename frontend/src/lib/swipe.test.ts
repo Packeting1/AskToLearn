@@ -47,6 +47,22 @@ describe("judgeSwipe", () => {
     expect(judgeSwipe(samples)).toBe("left");
   });
 
+  it("中途划得更远、松手回弹一点，仍按最远处算", () => {
+    const samples = [
+      { x: 100, y: 100, t: 0 },
+      { x: 40, y: 100, t: 120 },
+      { x: 70, y: 104, t: 200 },
+    ];
+    expect(judgeSwipe(samples)).toBe("left");
+    expect(judgeSwipe([{ x: 100, y: 100, t: 0 }, { x: 70, y: 104, t: 200 }])).toBe("none");
+  });
+
+  it("锁住方向后不再因为纵向漂移判成滚动", () => {
+    expect(judgeSwipe(line(-80, 60, 300))).toBe("none");
+    expect(judgeSwipe(line(-80, 60, 300), 1, undefined, "left")).toBe("left");
+    expect(judgeSwipe(line(80, 0, 300), 1, undefined, "left")).toBe("none");
+  });
+
   it("时间戳相同（一次性事件）按速度无穷大处理，距离仍要够", () => {
     expect(judgeSwipe(line(-30, 0, 0))).toBe("left");
     expect(judgeSwipe(line(-10, 0, 0))).toBe("none");
@@ -57,7 +73,8 @@ describe("跟手", () => {
   it("横向意图：位移 ≥10 且明显横着", () => {
     expect(isHorizontalIntent(-12, 3)).toBe(true);
     expect(isHorizontalIntent(-9, 0)).toBe(false);
-    expect(isHorizontalIntent(-20, 15)).toBe(false);
+    expect(isHorizontalIntent(-20, 15)).toBe(true);
+    expect(isHorizontalIntent(-20, 20)).toBe(false);
   });
 
   it("位移有阻尼和上限，方向不变", () => {

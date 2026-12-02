@@ -1,6 +1,7 @@
 import { EditOutlined, PlusOutlined } from "@ant-design/icons";
 import { Alert, Button, Empty, Popconfirm, Segmented, Select, Tag } from "antd";
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { type BankPaper, SUBJECTS, type Subject, fetchPapers } from "../lib/bank";
 import {
@@ -28,12 +29,14 @@ function examDate(exam: Exam): string {
 }
 
 interface BankExamPanelProps {
-  /** 成绩页失分题上的「问 AI」：把预填的提问交给上层新开会话。 */
-  onAsk?: (text: string) => void;
+  /** 成绩页失分题上的「问 AI」：交给上层开一个快捷提问，带上这场考试的 id。 */
+  onAsk?: (text: string, examId: string) => void;
+  /** 面板开着才把考试浮层挂到 body 上；关掉抽屉就收起来，重开时不会先露出面板。 */
+  active?: boolean;
 }
 
 /** 模拟考页签：新建整卷 / 仿真卷，以及历史与继续考。 */
-export function BankExamPanel({ onAsk }: BankExamPanelProps) {
+export function BankExamPanel({ onAsk, active = true }: BankExamPanelProps) {
   const [subject, setSubject] = useState<Subject>("politics");
   const [kind, setKind] = useState<ExamKind>("real");
   const [papers, setPapers] = useState<BankPaper[]>();
@@ -203,16 +206,19 @@ export function BankExamPanel({ onAsk }: BankExamPanelProps) {
         )}
       </section>
 
-      {openId && (
-        <ExamSession
-          examId={openId}
-          onAsk={onAsk}
-          onClose={() => {
-            setOpenId(undefined);
-            void fetchExamList().then(applyExams);
-          }}
-        />
-      )}
+      {openId &&
+        active &&
+        createPortal(
+          <ExamSession
+            examId={openId}
+            onAsk={onAsk ? (text) => onAsk(text, openId) : undefined}
+            onClose={() => {
+              setOpenId(undefined);
+              void fetchExamList().then(applyExams);
+            }}
+          />,
+          document.body,
+        )}
     </div>
   );
 }

@@ -3,7 +3,7 @@ import json
 import re
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -199,6 +199,43 @@ def test_blank_values_restore_defaults() -> None:
     assert values["tts_base_url"] is None
     assert values["tts_speed"] is None
     assert client.get("/capabilities").json()["tts"] is False
+
+
+def test_compaction_and_the_query_instruction_are_editable() -> None:
+    client = _client()
+    saved = client.put(
+        "/admin/api/config",
+        json={
+            "values": {
+                "embedding_query_instruction": "为这个句子生成表示以用于检索相关文章：",
+                "compaction_enabled": True,
+                "llm_context_tokens": "64000",
+                "compaction_ratio": "0.5",
+                "compaction_timeout": "15",
+            }
+        },
+    )
+    assert saved.status_code == 200, saved.text
+
+    values = client.get("/admin/api/config").json()["values"]
+    assert values["embedding_query_instruction"] == "为这个句子生成表示以用于检索相关文章："
+    assert values["compaction_enabled"] is True
+    assert values["llm_context_tokens"] == 64_000
+    assert values["compaction_ratio"] == 0.5
+    assert values["compaction_timeout"] == 15.0
+
+    services = cast("Any", client.app.state.services)  # type: ignore[attr-defined]
+    assert services.settings.compaction_enabled is True
+    assert services.settings.llm_context_tokens == 64_000
+    assert services.settings.embedding_query_instruction.startswith("为这个句子")
+
+    # 越界的数值和空的窗口不会把旧配置改坏。
+    rejected = client.put(
+        "/admin/api/config",
+        json={"values": {"compaction_ratio": "1.5", "llm_context_tokens": "0"}},
+    )
+    assert rejected.status_code == 422
+    assert client.get("/admin/api/config").json()["values"]["compaction_ratio"] == 0.5
 
 
 @pytest.mark.parametrize(

@@ -31,7 +31,7 @@ from asktolearn.api.bank_common import (
 from asktolearn.api.chat import quick_model_settings, session_id_for
 from asktolearn.api.deps import get_services
 from asktolearn.bank import exams as assembly
-from asktolearn.bank import grading
+from asktolearn.bank import grading, observations
 from asktolearn.bank.exam_store import (
     ExamAnswer,
     ExamQuestion,
@@ -86,6 +86,11 @@ class ExamPayload(BaseModel):
     paper_id: str | None = Field(default=None, max_length=100)
 
 
+class ObservationOut(BaseModel):
+    text: str
+    generated_at: str
+
+
 class ExamOut(BaseModel):
     id: str
     title: str
@@ -105,6 +110,8 @@ class ExamOut(BaseModel):
     # 倒计时；已交卷的卷子是 0，超时未交是负数（仍可交卷，交上去会标 late）。
     remaining_seconds: int
     late: bool
+    # 交卷后模型写的行为观察；还没生成时是 None。
+    observation: ObservationOut | None = None
 
 
 class ExamList(BaseModel):
@@ -117,6 +124,8 @@ class AnswerOut(BaseModel):
     text: str | None
     image_path: str | None
     elapsed_ms: int | None
+    # 学生自己的作答行为（停留、改动、画板），不是答案；交卷前只返回本人的记录。
+    observation: dict[str, Any] | None = None
 
 
 class ExamDetail(BaseModel):
@@ -133,6 +142,42 @@ class SaveAnswerPayload(BaseModel):
     text: str | None = Field(default=None, max_length=20_000)
     image: str | None = None
     elapsed_ms: int | None = Field(default=None, ge=0)
+    observation: observations.ExamBehavior | None = None
+
+
+class ObservePayload(BaseModel):
+    """还没作答、只记录了行为的题（例如只看了看就跳过）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    question_id: str = Field(min_length=1, max_length=100)
+    observation: observations.ExamBehavior
+
+
+class BoardPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    image: str
+
+
+class SubmitPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # 交卷时把草稿画板的最后一屏一起交上来；没有开过画板就不带。
+    board_image: str | None = None
+
+
+class ObservationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # 已经生成过时，只有明确要求才重新写一份。
+    regenerate: bool = False
+
+
+class BehaviorOut(BaseModel):
+    question_id: str
+    number: int
+    behavior: observations.ExamBehavior
 
 
 class PendingQuestion(BaseModel):
@@ -236,6 +281,10 @@ class ResultOut(BaseModel):
     mistakes: list[MistakeOut]
     pending: list[PendingQuestion]
     unscored: list[PendingQuestion]
+    # 交卷后模型写的行为观察；还没生成时是 None。
+    observation: ObservationOut | None = None
+    # 每题的上报行为（没上报的题不出现）。
+    behaviors: list[BehaviorOut] = []
 
 
 def _now() -> datetime:
@@ -276,6 +325,7 @@ def _exam_out(exam: ExamRow) -> ExamOut:
         created_at=exam.created_at,
         remaining_seconds=_remaining(exam),
         late=_late(exam),
+        observation=_observation_out(exam),
     )
 
 
@@ -378,18 +428,53 @@ def save_answer(exam_id: str, body: SaveAnswerPayload, bank: Bank, store: Store)
         text=text,
         image_path=image_path,
         elapsed_ms=body.elapsed_ms,
+        observation=(body.observation.model_dump() if body.observation is not None else None),
     )
     answer = store.answers(exam_id)[question.id]
     return _answer_out(answer)
 
 
+@router.put("/{exam_id}/observe", status_code=status.HTTP_204_NO_CONTENT)
+def save_exam_observation(exam_id: str, body: ObservePayload, store: Store) -> Response:
+    """只记行为（还没作答的题也要记）；不改作答、分数或批改结果。"""
+    exam = _exam_or_404(store, exam_id)
+    if exam.status != "in_progress":
+        raise HTTPException(status.HTTP_409_CONFLICT, "已经交卷，不能再记观察")
+    if not any(item.id == body.question_id for item in store.questions(exam_id)):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "这场考试里没有这道题")
+    store.save_observation(exam_id, body.question_id, body.observation.model_dump())
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/{exam_id}/board")
+def save_exam_board(exam_id: str, body: BoardPayload, bank: Bank, store: Store) -> dict[str, str]:
+    """存一张草稿画板截图，交卷后给行为观察看。"""
+    exam = _exam_or_404(store, exam_id)
+    if exam.status != "in_progress":
+        raise HTTPException(status.HTTP_409_CONFLICT, "已经交卷，不能再上传草稿")
+    image = inline_image(body.image)
+    suffix = "png" if image.media_type == "image/png" else "jpg"
+    path = bank.save_answer_image(f"exam:{exam_id}:board", image.data, suffix)
+    store.save_board_image(exam_id, path)
+    return {"image_path": path}
+
+
 @router.post("/{exam_id}/submit")
 def submit_exam(
-    exam_id: str, store: Store, services: Annotated[Services, Depends(get_services)]
+    exam_id: str,
+    bank: Bank,
+    store: Store,
+    services: Annotated[Services, Depends(get_services)],
+    body: SubmitPayload | None = None,
 ) -> SubmitOut:
     exam = _exam_or_404(store, exam_id)
     if exam.status != "in_progress":
         raise HTTPException(status.HTTP_409_CONFLICT, "这场考试已经交过卷了")
+    if body is not None and body.board_image:
+        image = inline_image(body.board_image)
+        suffix = "png" if image.media_type == "image/png" else "jpg"
+        path = bank.save_answer_image(f"exam:{exam_id}:board", image.data, suffix)
+        store.save_board_image(exam_id, path)
     questions = store.questions(exam_id)
     answers = store.answers(exam_id)
     keys = store.keys(exam_id)
@@ -504,6 +589,66 @@ async def grade_exam(
     )
 
 
+@router.post("/{exam_id}/observation")
+async def observe_exam(
+    exam_id: str,
+    services: Annotated[Services, Depends(get_services)],
+    bank: Bank,
+    store: Store,
+    body: ObservationRequest | None = None,
+) -> ObservationOut:
+    """交卷后把行为数据交给模型写一段观察，存进考试并追加一条记忆。"""
+    exam = _exam_or_404(store, exam_id)
+    if exam.status == "in_progress":
+        raise HTTPException(status.HTTP_409_CONFLICT, "交卷后才能生成行为观察")
+    existing = observations.as_view(exam.observation)
+    if existing is not None and not (body and body.regenerate):
+        return ObservationOut(**existing.model_dump())
+    questions = store.questions(exam_id)
+    answers = store.answers(exam_id)
+    prompt = observations.build_prompt(exam, questions, answers, store.keys(exam_id))
+    settings = services.settings
+    try:
+        text = await observations.generate(
+            services.tutor_agent.model,
+            prompt,
+            quick_model_settings(settings, session_id_for(f"exam-observe:{exam_id}")),
+            board_image=_exam_board_image(bank, exam, settings.llm_vision),
+        )
+    except observations.ObservationUnavailable as error:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from error
+    store.save_observation_summary(exam_id, text)
+    if services.memory is not None:
+        try:
+            services.memory.add_note(observations.memory_note(exam.title, text), kind="habit")
+        except (sqlite3.Error, OSError, ValueError):
+            logger.warning("考试观察没能写进记忆", exc_info=True)
+    updated = _exam_or_404(store, exam_id)
+    view = _observation_out(updated)
+    if view is None:  # 刚写进去却读不出来只可能是库被删了
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "观察没能保存")
+    return view
+
+
+def _exam_board_image(bank: BankStore, exam: ExamRow, vision: bool) -> BinaryContent | None:
+    """草稿画板截图只在模型能看图时交给观察；读不到、格式不对就当没有。"""
+    if not vision or not exam.board_image:
+        return None
+    target = bank.resolve_asset(exam.board_image)
+    if target is None:
+        return None
+    media_type = IMAGE_SUFFIXES.get(target.suffix.lower())
+    if media_type is None:
+        return None
+    try:
+        data = target.read_bytes()
+    except OSError:
+        return None
+    if len(data) > grading.MAX_ANSWER_IMAGE_BYTES:
+        return None
+    return BinaryContent(data=data, media_type=media_type)
+
+
 @router.get("/{exam_id}/result")
 def get_result(exam_id: str, store: Store) -> ResultOut:
     exam = _exam_or_404(store, exam_id)
@@ -568,7 +713,28 @@ def get_result(exam_id: str, store: Store) -> ResultOut:
         mistakes=mistakes,
         pending=pending,
         unscored=unscored,
+        observation=_observation_out(exam),
+        behaviors=_behaviors(questions, answers),
     )
+
+
+def _observation_out(exam: ExamRow) -> ObservationOut | None:
+    view = observations.as_view(exam.observation)
+    return ObservationOut(**view.model_dump()) if view is not None else None
+
+
+def _behaviors(questions: list[ExamQuestion], answers: dict[str, ExamAnswer]) -> list[BehaviorOut]:
+    out: list[BehaviorOut] = []
+    for question in questions:
+        answer = answers.get(question.id)
+        if answer is None or answer.observation is None:
+            continue
+        try:
+            behavior = observations.ExamBehavior.model_validate(answer.observation)
+        except ValueError:
+            continue
+        out.append(BehaviorOut(question_id=question.id, number=question.number, behavior=behavior))
+    return out
 
 
 @router.delete("/{exam_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -642,6 +808,7 @@ def _answer_out(answer: ExamAnswer) -> AnswerOut:
         text=answer.text,
         image_path=answer.image_path,
         elapsed_ms=answer.elapsed_ms,
+        observation=answer.observation,
     )
 
 

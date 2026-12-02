@@ -177,5 +177,6 @@ def build_tutor_agent(
         plan=plan,
         bank=bank,
         embedder=embedder,
+        embedding_query_instruction=settings.embedding_query_instruction,
     )
     return agent

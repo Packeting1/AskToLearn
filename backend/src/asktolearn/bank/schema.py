@@ -107,7 +107,10 @@ CREATE TABLE IF NOT EXISTS exams (
     submitted_at TEXT,
     graded_at TEXT,
     score REAL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    -- 交卷后模型写的行为观察（JSON：text / generated_at）；board_image 是草稿画板截图。
+    observation TEXT,
+    board_image TEXT
 );
 CREATE INDEX IF NOT EXISTS exams_subject_status ON exams (subject, status, created_at);
 
@@ -132,6 +135,8 @@ CREATE TABLE IF NOT EXISTS exam_answers (
     correct INTEGER,
     score REAL,
     grade TEXT,
+    -- 作答过程的行为记录（停留、首次作答、改动、画板用量）；交卷前也只返回学生自己的。
+    observation TEXT,
     PRIMARY KEY (exam_id, question_id)
 );
 

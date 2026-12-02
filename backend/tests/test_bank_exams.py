@@ -11,7 +11,7 @@ from typing import Any, cast
 
 from fastapi.testclient import TestClient
 from pydantic_ai import Agent
-from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from asktolearn.app import create_app
@@ -624,6 +624,161 @@ def test_the_exam_lifecycle_from_answers_to_grades(tmp_path: Path) -> None:
     assert wrong["choice"] == 0
     assert [item["topic"] for item in body["by_topic"]]
     assert body["compare"]
+
+
+def test_behavior_travels_with_the_answer_and_reaches_the_result(tmp_path: Path) -> None:
+    _seed(tmp_path)
+    client = _client(tmp_path)
+    exam = _exam(client, kind="real", subject="math2", paper_id="math2-2020")
+    exam_id = exam["id"]
+    behavior = {
+        "view_ms": 42_000,
+        "first_input_ms": 5_000,
+        "input_ms": 30_000,
+        "edits": 3,
+        "choice_changes": [
+            {"at_ms": 1000, "choice": 2},
+            {"at_ms": 2000, "choice": [1, 3]},
+            {"at_ms": 3000, "choice": 1},
+        ],
+        "text_changes": [],
+        "focus_away": 1,
+        "board_used": True,
+        "board_strokes": 12,
+        "board_ms": 9_000,
+    }
+    saved = client.put(
+        f"/bank/exams/{exam_id}/answers",
+        json={"question_id": "math2-2020-1", "choice": 1, "observation": behavior},
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["observation"]["view_ms"] == 42_000
+
+    # 交卷前也能读回来（这是学生自己的行为记录，不是答案）。
+    detail = client.get(f"/bank/exams/{exam_id}").json()
+    assert detail["answers"][0]["observation"]["choice_changes"][-1]["choice"] == 1
+
+    assert client.post(f"/bank/exams/{exam_id}/submit").status_code == 200
+    body = client.get(f"/bank/exams/{exam_id}/result").json()
+    behavior_out = next(item for item in body["behaviors"] if item["number"] == 1)
+    assert behavior_out["question_id"] == "math2-2020-1"
+    assert behavior_out["behavior"]["board_used"] is True
+    assert behavior_out["behavior"]["focus_away"] == 1
+    assert body["observation"] is None
+
+
+def test_behavior_can_be_recorded_for_a_question_left_unanswered(tmp_path: Path) -> None:
+    _seed(tmp_path)
+    client = _client(tmp_path)
+    exam = _exam(client, kind="real", subject="math2", paper_id="math2-2020")
+    exam_id = exam["id"]
+
+    observed = client.put(
+        f"/bank/exams/{exam_id}/observe",
+        json={"question_id": "math2-2020-3", "observation": {"view_ms": 9_000, "edits": 0}},
+    )
+    assert observed.status_code == 204, observed.text
+    assert (
+        client.put(
+            f"/bank/exams/{exam_id}/observe",
+            json={"question_id": "math2-2020-3", "observation": {"view_ms": "x"}},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.put(
+            f"/bank/exams/{exam_id}/observe",
+            json={"question_id": "math2-9999-1", "observation": {}},
+        ).status_code
+        == 404
+    )
+
+    assert client.post(f"/bank/exams/{exam_id}/submit").status_code == 200
+    result = client.get(f"/bank/exams/{exam_id}/result").json()
+    row = next(item for item in result["behaviors"] if item["number"] == 3)
+    assert row["behavior"]["view_ms"] == 9_000
+
+
+def test_the_scratch_board_image_is_stored_on_submit(tmp_path: Path) -> None:
+    _seed(tmp_path)
+    client = _client(tmp_path)
+    exam = _exam(client, kind="real", subject="math2", paper_id="math2-2020")
+    exam_id = exam["id"]
+    image = _uri(b"\x89PNG\r\n\x1a\nfake")
+
+    assert client.post(f"/bank/exams/{exam_id}/board", json={"image": image}).status_code == 200
+    assert (
+        client.post(f"/bank/exams/{exam_id}/submit", json={"board_image": image}).status_code == 200
+    )
+    stored = _rows(tmp_path / "bank.db", "SELECT board_image FROM exams WHERE id = ?", (exam_id,))
+    assert stored and isinstance(stored[0][0], str)
+    assert (tmp_path / "bank-assets" / str(stored[0][0])).is_file()
+    # 交卷后不能再传草稿。
+    assert client.post(f"/bank/exams/{exam_id}/board", json={"image": image}).status_code == 409
+
+
+def _observation_reply(messages: list[ModelMessage], _: AgentInfo) -> ModelResponse:
+    return ModelResponse(parts=[TextPart("每道选择题都停留很久，改答两次，草稿用得多。")])
+
+
+def test_generating_an_observation_stores_it_and_remembers_the_habit(tmp_path: Path) -> None:
+    _seed(tmp_path)
+    client = _learning_client(tmp_path)
+    services = cast("Any", client.app.state.services)  # type: ignore[attr-defined]
+    client.app.state.services = dataclasses.replace(  # type: ignore[attr-defined]
+        services, tutor_agent=Agent(FunctionModel(_observation_reply), deps_type=type(None))
+    )
+    exam = _exam(client, kind="real", subject="math2", paper_id="math2-2020")
+    exam_id = exam["id"]
+    client.put(
+        f"/bank/exams/{exam_id}/answers",
+        json={"question_id": "math2-2020-1", "choice": 0, "elapsed_ms": 60_000},
+    )
+    client.post(f"/bank/exams/{exam_id}/submit")
+
+    before = client.get(f"/bank/exams/{exam_id}").json()["exam"]
+    assert before["observation"] is None
+    generated = client.post(f"/bank/exams/{exam_id}/observation")
+    assert generated.status_code == 200, generated.text
+    assert "停留很久" in generated.json()["text"]
+
+    after = client.get(f"/bank/exams/{exam_id}").json()["exam"]
+    assert after["observation"]["text"] == generated.json()["text"]
+    # 已经生成过就不再调用模型，原样返回。
+    again = client.post(f"/bank/exams/{exam_id}/observation")
+    assert again.status_code == 200
+    assert again.json() == generated.json()
+
+    notes = client.get("/memory", params={"kind": "habit"}).json()["notes"]
+    assert any("模拟考试观察" in note["text"] for note in notes)
+
+
+def test_observation_needs_a_submitted_exam(tmp_path: Path) -> None:
+    _seed(tmp_path)
+    client = _client(tmp_path)
+    exam = _exam(client, kind="real", subject="math2", paper_id="math2-2020")
+    assert client.post(f"/bank/exams/{exam['id']}/observation").status_code == 409
+
+
+def test_an_old_exam_database_gets_the_observation_columns(tmp_path: Path) -> None:
+    _seed(tmp_path)
+    with sqlite3.connect(tmp_path / "bank.db") as connection:
+        connection.execute("ALTER TABLE exams DROP COLUMN observation")
+        connection.execute("ALTER TABLE exams DROP COLUMN board_image")
+        connection.execute("ALTER TABLE exam_answers DROP COLUMN observation")
+
+    client = _client(tmp_path)
+    exam = _exam(client, kind="real", subject="math2", paper_id="math2-2020")
+    assert (
+        client.put(
+            f"/bank/exams/{exam['id']}/observe",
+            json={"question_id": "math2-2020-1", "observation": {"view_ms": 1_000}},
+        ).status_code
+        == 204
+    )
+    # 迁移可重复执行：再开一次不会因为列已经存在而失败。
+    client = _client(tmp_path)
+    assert client.get(f"/bank/exams/{exam['id']}").status_code == 200
 
 
 def test_nothing_before_submitting_reveals_answers(tmp_path: Path) -> None:

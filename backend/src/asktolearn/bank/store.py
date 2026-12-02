@@ -214,18 +214,29 @@ def _stat_group(row: tuple[Any, ...]) -> StatGroup:
 
 
 def migrate_chapter(connection: sqlite3.Connection) -> None:
-    """老库的 `questions` 没有 `chapter` 列，补上；它可空，老题读到 None。
+    """补新增的列：老库的 `questions.chapter`、考试的观察字段。
 
     先无锁查一次列：绝大多数启动都不需要迁移，读接口不该为了这一下拉一次写锁（题库放在
     只读卷上时更不能因为迁移而让整个 /bank 起不来）。真要迁移时再拿写锁重查，同时迁移的
-    后到者看到的是新表。顺带重算一次词表，升级后没重新导入的科目也能有考点可选。
+    后到者看到的是新列。补 `chapter` 时顺带重算一次词表，升级后没重新导入的科目也能有考点。
     """
-    if "chapter" in {row[1] for row in connection.execute("PRAGMA table_info(questions)")}:
+    questions = {row[1] for row in connection.execute("PRAGMA table_info(questions)")}
+    exams = {row[1] for row in connection.execute("PRAGMA table_info(exams)")}
+    answers = {row[1] for row in connection.execute("PRAGMA table_info(exam_answers)")}
+    pending = (
+        "chapter" not in questions
+        or "observation" not in exams
+        or "board_image" not in exams
+        or "observation" not in answers
+    )
+    if not pending:
         return
     connection.execute("BEGIN IMMEDIATE")
     try:
-        columns = {row[1] for row in connection.execute("PRAGMA table_info(questions)")}
-        if "chapter" not in columns:
+        questions = {row[1] for row in connection.execute("PRAGMA table_info(questions)")}
+        exams = {row[1] for row in connection.execute("PRAGMA table_info(exams)")}
+        answers = {row[1] for row in connection.execute("PRAGMA table_info(exam_answers)")}
+        if "chapter" not in questions:
             connection.execute("ALTER TABLE questions ADD COLUMN chapter TEXT")
             # 词表可能只被上一次失败的迁移写了一部分，重算比补缺更稳。
             connection.execute("DELETE FROM topics")
@@ -236,6 +247,12 @@ def migrate_chapter(connection: sqlite3.Connection) -> None:
                 " WHERE q.retired = 0 AND q.topic <> ''"
                 " GROUP BY p.subject, COALESCE(q.chapter, ''), q.topic"
             )
+        if "observation" not in exams:
+            connection.execute("ALTER TABLE exams ADD COLUMN observation TEXT")
+        if "board_image" not in exams:
+            connection.execute("ALTER TABLE exams ADD COLUMN board_image TEXT")
+        if "observation" not in answers:
+            connection.execute("ALTER TABLE exam_answers ADD COLUMN observation TEXT")
         connection.commit()
     except sqlite3.Error:
         connection.rollback()

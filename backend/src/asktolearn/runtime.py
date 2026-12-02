@@ -64,6 +64,11 @@ VALUE_FIELDS = (
     "embedding_base_url",
     "embedding_model",
     "embedding_dimensions",
+    "embedding_query_instruction",
+    "compaction_enabled",
+    "llm_context_tokens",
+    "compaction_ratio",
+    "compaction_timeout",
 )
 EDITABLE_FIELDS = (*VALUE_FIELDS, *SECRET_FIELDS)
 

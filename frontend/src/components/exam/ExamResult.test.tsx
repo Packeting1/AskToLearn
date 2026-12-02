@@ -112,7 +112,7 @@ const result: ResultData = {
   unscored: [],
 };
 
-let calls: { url: string; method: string }[] = [];
+let calls: { url: string; method: string; body?: unknown }[] = [];
 let payload: ResultData = result;
 let host: HTMLElement;
 let root: Root;
@@ -126,8 +126,13 @@ beforeEach(() => {
   payload = result;
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    calls.push({ url, method: init?.method ?? "GET" });
+    calls.push({ url, method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (url.includes("/result")) return Promise.resolve(json(payload));
+    if (url.includes("/observation")) {
+      return Promise.resolve(
+        json({ text: "选择题停得久，最后两题才开始写得快。", generated_at: "2026-12-02T02:20:00+00:00" }),
+      );
+    }
     if (url.includes("/grade")) {
       return Promise.resolve(json({ exam, graded: null, pending: [], remaining: 0 }));
     }
@@ -172,6 +177,18 @@ describe("成绩页", () => {
     expect(text).toContain("你的作答：B");
     expect(text).toContain("正确答案：A");
     expect(text).toContain("解析：应该选甲。");
+  });
+
+  it("交卷后自动让 AI 根据作答过程写一段观察，也能重新分析", async () => {
+    await render();
+    // 批改完成后自动生成，不用再点一次。
+    expect(calls.some((call) => call.method === "POST" && call.url.includes("/observation"))).toBe(true);
+    expect(host.textContent).toContain("选择题停得久");
+    expect(button("重新分析")).toBeTruthy();
+    await act(async () => button("重新分析")?.click());
+    const regenerated = calls.filter((call) => call.method === "POST" && call.url.includes("/observation"));
+    expect(regenerated).toHaveLength(2);
+    expect(regenerated[1].body).toMatchObject({ regenerate: true });
   });
 
   it("还没批完时显示待批数并能继续批改", async () => {
@@ -242,7 +259,7 @@ describe("成绩页", () => {
   it("再考一次按同样的卷种和科目组新卷", async () => {
     vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      calls.push({ url, method: init?.method ?? "GET" });
+      calls.push({ url, method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined });
       if (url.includes("/result")) return Promise.resolve(json(result));
       if (url.endsWith("/bank/exams")) {
         return Promise.resolve(json({ ...exam, id: "e2", status: "in_progress", score: null }));

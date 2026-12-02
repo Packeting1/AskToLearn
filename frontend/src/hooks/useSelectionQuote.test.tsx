@@ -12,9 +12,9 @@ vi.mock("../lib/platform", () => ({ isTouchDevice: () => touchMode.value }));
 
 const latest = {} as { pending?: PendingSelection; dismiss: () => void };
 
-function Probe() {
+function Probe({ touch }: { touch?: "native" | "block" }) {
   const ref = useRef<HTMLDivElement>(null);
-  const result = useSelectionQuote(ref);
+  const result = useSelectionQuote(ref, { touch });
   useEffect(() => {
     Object.assign(latest, result);
   });
@@ -114,6 +114,60 @@ describe("useSelectionQuote", () => {
 
     expect(latest.pending).toBeUndefined();
     expect(window.getSelection()?.rangeCount).toBe(0);
+  });
+
+  it("触屏 block 模式：长按一段由我们自己选中，不产生系统选区", async () => {
+    touchMode.value = true;
+    act(() => root.render(<Probe touch="block" />));
+    const paragraph = document.getElementById("inside")!;
+
+    await act(async () => {
+      paragraph.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 10, clientY: 10 }));
+      await vi.advanceTimersByTimeAsync(500);
+    });
+
+    expect(latest.pending?.quote).toBe("泰勒公式把函数展开成多项式");
+    expect(latest.pending?.messageId).toBe("m1");
+    expect(paragraph.classList.contains("quote-selected")).toBe(true);
+    expect(window.getSelection()?.rangeCount).toBe(0);
+  });
+
+  it("触屏 block 模式：长按后手指一动就当成滚动，不再选", async () => {
+    touchMode.value = true;
+    act(() => root.render(<Probe touch="block" />));
+    const paragraph = document.getElementById("inside")!;
+
+    await act(async () => {
+      paragraph.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 10, clientY: 10 }));
+      window.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 10, clientY: 40 }));
+      await vi.advanceTimersByTimeAsync(500);
+    });
+
+    expect(latest.pending).toBeUndefined();
+    expect(paragraph.classList.contains("quote-selected")).toBe(false);
+  });
+
+  it("触屏 block 模式：点空白处不选附近的文字，dismiss 清掉高亮", async () => {
+    touchMode.value = true;
+    act(() => root.render(<Probe touch="block" />));
+    const paragraph = document.getElementById("inside")!;
+
+    // 点在段落的容器上（不是段落本身）：不应选中。
+    await act(async () => {
+      paragraph.parentElement!.dispatchEvent(
+        new MouseEvent("pointerdown", { bubbles: true, clientX: 10, clientY: 10 }),
+      );
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(latest.pending).toBeUndefined();
+
+    await act(async () => {
+      paragraph.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 10, clientY: 10 }));
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(latest.pending).toBeDefined();
+    act(() => latest.dismiss());
+    expect(paragraph.classList.contains("quote-selected")).toBe(false);
   });
 
   it("触屏上松手后清掉原生选区（iOS 菜单跟着消失），操作条仍可用", async () => {

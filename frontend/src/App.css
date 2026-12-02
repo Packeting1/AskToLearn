@@ -693,7 +693,8 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px 8px 12px;
+  /* 右边是关闭按钮：留 16（iOS 导航栏的边距），不然 44pt 按钮里的 ✕ 看着贴在面板边上。 */
+  padding: 8px 16px 8px 12px;
   border-bottom: 0.5px solid var(--border);
 }
 
@@ -1272,6 +1273,24 @@ body {
 }
 
 /* 消息 */
+/* 触屏的聊天区不用系统选区：iOS 的「拷贝 / 查询 / 翻译」会和我们的操作条叠在一起，
+   长按空白处还会顺手选中附近的文字。改成自己长按选一段（useSelectionQuote 的 block 模式），
+   系统菜单也就不会出现。文件阅读器不用这条规则（PDF / Word 的字只能原生选）。 */
+@media (pointer: coarse) {
+  .chat-scroll,
+  .chat-scroll * {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+}
+
+/* 长按选中的那一段：原生选区被关掉了，用它给个视觉反馈。 */
+.quote-selected {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-radius: 6px;
+}
+
 .message-list {
   display: flex;
   flex-direction: column;

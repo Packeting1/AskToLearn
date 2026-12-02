@@ -26,9 +26,11 @@ ALLOWED_IMAGES = ("image/png", "image/jpeg")
 NO_NOTE = "OK"
 
 GLANCE_INSTRUCTIONS = f"""\
-你在旁观学生在画板上做题。只有看到明显的计算、符号或步骤错误，才用一句话（不超过 60 字）
-指出错在哪里、是什么问题；其他情况只回复 {NO_NOTE}。
-没写完、看不清、与题目无关，都回复 {NO_NOTE}。不要讲解，不要给答案。
+你在旁观学生在画板上做题。上下文里有学生正在做的题，通常还有 AI 给出的解答。
+先自己把题做一遍，再逐行核对画板上的推导和最后一行结果：计算、符号、通分、移项、
+最后答案和正确结果不一致，都算明显错误。
+有错就用一句话（不超过 60 字）指出错在第几行、错在哪里，只说第一处；不要讲解，不要给完整解答。
+只有画板上没有任何可核对的式子（空白、涂画）时才回复 {NO_NOTE}。
 """
 
 
@@ -51,6 +53,8 @@ class MinInterval:
 class GlanceRequest(BaseModel):
     image: str
     question: str | None = Field(default=None, max_length=500)
+    # 最近几轮对话（学生的问题 + AI 的解答），旁观要拿它对照画板上的推导。
+    context: str | None = Field(default=None, max_length=4000)
 
 
 class Glance(BaseModel):
@@ -82,7 +86,13 @@ async def glance(
     if not request.app.state.glance_limiter.allow():
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "旁观太频繁了，稍后再试")
 
-    prompt = [f"学生正在做的题：{body.question}" if body.question else "（没有给出题目）", image]
+    if body.context:
+        head = f"最近的对话（供对照）：\n{body.context}"
+    elif body.question:
+        head = f"学生正在做的题：{body.question}"
+    else:
+        head = "（没有给出题目）"
+    prompt = [head, image]
     try:
         note = (
             await run_once(

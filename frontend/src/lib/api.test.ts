@@ -62,21 +62,31 @@ describe("fetchCapabilities", () => {
 describe("boardGlance", () => {
   const image = "data:image/png;base64,QQ==";
 
-  it("发送图片和问题，返回去掉空白的提示", async () => {
+  it("发送图片、问题和最近的对话，返回去掉空白的提示", async () => {
     const { request, calls } = respond([JSON.stringify({ note: " 第二步符号错了 " })]);
-    expect(await boardGlance(image, "题目", request)).toBe("第二步符号错了");
+    expect(await boardGlance(image, "题目", "学生：题目\nAI：解答", request)).toBe("第二步符号错了");
     expect(calls[0].url).toContain("/board/glance");
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({
+      image,
+      question: "题目",
+      context: "学生：题目\nAI：解答",
+    });
+  });
+
+  it("没有对话上下文时不带 context 字段", async () => {
+    const { request, calls } = respond([JSON.stringify({ note: null })]);
+    expect(await boardGlance(image, "题目", undefined, request)).toBeNull();
     expect(JSON.parse(String(calls[0].init?.body))).toEqual({ image, question: "题目" });
   });
 
   it("note 为 null 返回 null", async () => {
     const { request } = respond([JSON.stringify({ note: null })]);
-    expect(await boardGlance(image, undefined, request)).toBeNull();
+    expect(await boardGlance(image, undefined, undefined, request)).toBeNull();
   });
 
   it("429 抛错，交给调用方吞掉", async () => {
     const { request } = respond([JSON.stringify({ detail: "太快了" }), { status: 429 }]);
-    await expect(boardGlance(image, undefined, request)).rejects.toThrow("太快了");
+    await expect(boardGlance(image, undefined, undefined, request)).rejects.toThrow("太快了");
   });
 });
 

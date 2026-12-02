@@ -207,7 +207,8 @@ export function ChatView({
   /** 点完按钮到真正滚到底之前，别把这次滚动当成"用户又往上翻了"。 */
   const snappingRef = useRef(false);
   const snapTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const { pending, dismiss } = useSelectionQuote(scrollRef);
+  // 聊天区在触屏上不用系统选区（iOS 的菜单会和操作条叠在一起），长按一段自己选。
+  const { pending, dismiss } = useSelectionQuote(scrollRef, { touch: "block" });
 
   const busy = status === "submitted" || status === "streaming";
   useEffect(() => onBusyChange?.(busy), [busy, onBusyChange]);

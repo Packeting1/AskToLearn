@@ -71,6 +71,23 @@ def test_the_model_sees_the_image_and_the_question() -> None:
     assert (image.data, image.media_type) == (PNG, "image/png")
 
 
+def test_the_model_sees_the_recent_conversation() -> None:
+    client = _client()
+
+    _glance(client, context="学生：arctan 1 + arctan √3 等于多少？\nAI：7π/12")
+
+    request = client.seen[0]  # type: ignore[attr-defined]
+    assert isinstance(request, ModelRequest)
+    (prompt,) = [p for p in request.parts if isinstance(p, UserPromptPart)]
+    assert isinstance(prompt.content, list)
+    assert "arctan 1 + arctan" in str(prompt.content[0])
+    assert isinstance(prompt.content[1], BinaryContent)
+
+
+def test_a_long_context_is_rejected() -> None:
+    assert _glance(_client(), context="题" * 4001).status_code == 422
+
+
 @pytest.mark.parametrize("reply", ["OK", "ok。", "OK，没问题", "  "])
 def test_ok_means_nothing_to_say(reply: str) -> None:
     assert _glance(_client(reply)).json() == {"note": None}

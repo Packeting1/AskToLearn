@@ -35,8 +35,8 @@ type Tab = "practice" | "papers" | "exam" | "stats";
 interface BankPanelProps {
   open: boolean;
   onClose: () => void;
-  /** 新开对话，把题目、作答和答案预填进输入框。 */
-  onAsk: (text: string) => void;
+  /** 新开一个快捷提问（浮在面板上）；examId 是成绩页来的，全屏时能回到这场考试。 */
+  onAsk: (text: string, examId?: string) => void;
   /** 收藏到笔记本（没开学习存储时不传）。 */
   onBookmark?: (text: string) => void;
   /** 错题本里「再批一次」要直接打开某道题的批改。 */
@@ -327,7 +327,7 @@ export function BankPanel({
                 />
               ),
             },
-            { key: "exam", label: "模拟考", children: <BankExamPanel onAsk={onAsk} /> },
+            { key: "exam", label: "模拟考", children: <BankExamPanel onAsk={onAsk} active={open} /> },
             { key: "stats", label: "规律", children: <BankStatsView /> },
           ]}
         />

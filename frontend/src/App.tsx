@@ -1,6 +1,7 @@
 import {
   ArrowLeftOutlined,
   ExpandOutlined,
+  FileDoneOutlined,
   FileTextOutlined,
   HighlightOutlined,
   MenuOutlined,
@@ -18,8 +19,10 @@ import { FileViewer } from "./components/FileViewer";
 import { LearningPanel } from "./components/LearningPanel";
 import { NotebookPanel } from "./components/NotebookPanel";
 import { ProfilePage } from "./components/ProfilePage";
+import { QuickChat } from "./components/QuickChat";
 import { AnswerHistory } from "./components/profile/AnswerHistory";
 import { ExamHistory } from "./components/profile/ExamHistory";
+import { ExamSession } from "./components/exam/ExamSession";
 import { SettingsView } from "./components/SettingsView";
 import { SurveyFlow } from "./components/survey/SurveyFlow";
 import { useCapabilities } from "./hooks/useCapabilities";
@@ -128,6 +131,12 @@ function Workspace({
   const [learningTab, setLearningTab] = useState<LearningTab>("learning");
   /** 错题本「再批一次」：打开题库并预填这道题的作答。 */
   const [bankTarget, setBankTarget] = useState<{ questionId: string; text: string }>();
+  /** 快捷提问：试卷 / 真题里「问 AI」用，浮在当前界面右下角，关闭即毁、不进会话列表。 */
+  const [quickAsk, setQuickAsk] = useState<{ id: string; prompt: string; examId?: string }>();
+  /** 从成绩页去了主对话之后留着的一颗「回试卷成绩」。 */
+  const [examReturn, setExamReturn] = useState<string>();
+  /** 正在 App 这一层打开的考试：从上面那颗按钮回来，不经过真题抽屉，也就不会先闪一下面板。 */
+  const [reopenExam, setReopenExam] = useState<string>();
   const { message } = AntApp.useApp();
   /** 主会话正在回答；画板旁观据此不打扰。 */
   const [answering, setAnswering] = useState(false);
@@ -479,6 +488,30 @@ function Workspace({
   function startNew(autoSend?: string, quote?: string) {
     setSession({ id: newConversationId(), messages: [], autoSend, quote });
     resetViews();
+  }
+
+  /**
+   * 快捷提问点「全屏」：把这次聊出来的消息带进主界面，成为一条正常的会话（存进列表）。
+   * 还在生成（消息为空）就按原提问重来一次。来自成绩页的，顺手留一颗回去的按钮。
+   */
+  function continueQuick(messages: UIMessage[]) {
+    const ask = quickAsk;
+    if (!ask) return;
+    setQuickAsk(undefined);
+    // 主界面不该还压着真题、笔记本、学习或试卷历史；`views:reset` 只收左侧抽屉。
+    resetViews();
+    dispatch({ type: "drawer:close", name: "bank" });
+    dispatch({ type: "drawer:close", name: "notebook" });
+    dispatch({ type: "drawer:close", name: "learning" });
+    dispatch({ type: "sheet:close" });
+    if (messages.length > 0) {
+      const id = newConversationId();
+      setSession({ id, messages });
+      void save(id, messages);
+    } else {
+      setSession({ id: newConversationId(), messages: [], autoSend: ask.prompt });
+    }
+    if (ask.examId) setExamReturn(ask.examId);
   }
 
   // 做成稳定引用：题库面板的取数 effect 依赖它，内联箭头会让每次渲染都中止重取。
@@ -891,9 +924,9 @@ function Workspace({
         <BankPanel
           open={drawers.bank}
           onClose={() => dispatch({ type: "drawer:close", name: "bank" })}
-          onAsk={(text) => {
-            dispatch({ type: "drawer:close", name: "bank" });
-            startNew(undefined, limitQuote(text));
+          onAsk={(text, examId) => {
+            // 不离开当前界面：浮一个快捷提问，关掉就回到成绩页 / 这道题。
+            setQuickAsk({ id: newConversationId(), prompt: limitQuote(text), examId });
           }}
           onBookmark={capabilities.learning ? (text) => void bookmark(text) : undefined}
           target={bankTarget}
@@ -1040,11 +1073,51 @@ function Workspace({
         <ExamHistory
           onClose={() => dispatch({ type: "sheet:close" })}
           onBack={() => dispatch({ type: "sheet:back" })}
-          onAsk={(text) => {
-            dispatch({ type: "sheet:close" });
-            startNew();
-            setPrefill({ id: Date.now(), text, files: [] });
+          onAsk={(text, examId) => {
+            setQuickAsk({ id: newConversationId(), prompt: limitQuote(text), examId });
           }}
+        />
+      )}
+
+      {/* 从成绩页去了主对话：留一颗按钮，点一下直接回到那场考试的成绩页，
+          不再经过真题抽屉，也就不会先闪一下面板。 */}
+      {examReturn && !reopenExam && (
+        <button type="button" className="exam-return" onClick={() => setReopenExam(examReturn)}>
+          <FileDoneOutlined aria-hidden />
+          回试卷成绩
+        </button>
+      )}
+
+      {reopenExam && (
+        <ExamSession
+          key={reopenExam}
+          examId={reopenExam}
+          onClose={() => setReopenExam(undefined)}
+          onAsk={(text) =>
+            setQuickAsk({ id: newConversationId(), prompt: limitQuote(text), examId: reopenExam })
+          }
+        />
+      )}
+
+      {quickAsk && (
+        <QuickChat
+          key={quickAsk.id}
+          sessionId={quickAsk.id}
+          prompt={quickAsk.prompt}
+          capabilities={capabilities}
+          autoRead={preferences.autoRead}
+          speechRate={preferences.speechRate}
+          sendShortcut={preferences.sendShortcut}
+          showThinking={preferences.showThinking}
+          thinking={preferences.thinking}
+          onThinking={(level) =>
+            onPreferences(updatePreferences({ ...preferences, thinking: level }))
+          }
+          detail={preferences.detail}
+          onDetail={(level) => onPreferences(updatePreferences({ ...preferences, detail: level }))}
+          getClientContext={contextFor(false)}
+          onClose={() => setQuickAsk(undefined)}
+          onFullscreen={continueQuick}
         />
       )}
 

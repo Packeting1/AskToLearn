@@ -2837,13 +2837,84 @@ h4.learning-subhead {
   }
 }
 
+/* 快捷提问：浮在右下角的临时对话（试卷 / 真题里「问 AI」）。
+   关闭即毁，不写会话列表；右上角「全屏」才带着消息去主界面。 */
+.quick-chat {
+  position: fixed;
+  right: calc(16px + var(--safe-right));
+  bottom: calc(16px + var(--safe-bottom));
+  z-index: 1250;
+  display: flex;
+  flex-direction: column;
+  width: min(440px, calc(100vw - 32px - var(--safe-left) - var(--safe-right)));
+  height: min(680px, calc(var(--vv-height, 100dvh) - 88px));
+  overflow: hidden;
+  background: var(--panel);
+  border: 0.5px solid var(--separator-strong);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-sheet);
+}
+
+.quick-chat-head {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-bottom: 0.5px solid var(--separator-hairline);
+}
+
+.quick-chat-title {
+  font-size: var(--text-subheadline);
+  font-weight: 600;
+}
+
+.quick-chat-hint {
+  margin-right: auto;
+  font-size: var(--text-caption);
+  color: var(--muted);
+}
+
+.quick-chat-body {
+  flex: 1;
+  min-height: 0;
+}
+
+.quick-chat-body .chat {
+  height: 100%;
+}
+
+/* 回试卷成绩：从成绩页去了主对话后浮在输入框上面，点一下直接回到那场考试的成绩页。
+   比「回到最新」再高一点，两个按钮同时出现时不叠在一起。 */
+.exam-return {
+  position: fixed;
+  right: calc(16px + var(--safe-right));
+  bottom: calc(var(--input-h, 96px) + 56px + var(--safe-bottom));
+  z-index: 40;
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  font-family: inherit;
+  font-size: var(--text-footnote);
+  color: var(--accent);
+  cursor: pointer;
+  background: var(--glass);
+  border: 0.5px solid var(--glass-edge);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(var(--material-blur)) saturate(180%);
+  backdrop-filter: blur(var(--material-blur)) saturate(180%);
+}
+
 /* "减少透明度"：玻璃层的模糊一起去掉（blur(0) 仍然会建一层合成层）。
    放在文件最后，才盖得住前面按类名写的 backdrop-filter。 */
 @media (prefers-reduced-transparency: reduce) {
   .topbar,
   .chat-input .ant-sender,
   .selection-toolbar,
-  .scroll-latest {
+  .scroll-latest,
+  .exam-return {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }

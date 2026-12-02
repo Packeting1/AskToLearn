@@ -147,7 +147,8 @@ describe("模拟考页签", () => {
     await act(async () => button("继续考")?.click());
     await flush();
     expect(calls.some((url) => url.includes("/bank/exams/e2"))).toBe(true);
-    expect(host.textContent).toContain("第一题的题干");
-    expect(host.querySelector(".exam-clock")).not.toBeNull();
+    // 考场浮层 portal 到 body 上，不放在抽屉的 DOM 里。
+    expect(document.body.textContent).toContain("第一题的题干");
+    expect(document.querySelector(".exam-clock")).not.toBeNull();
   });
 });

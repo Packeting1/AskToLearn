@@ -321,6 +321,16 @@ describe("成绩页", () => {
     expect(text).toContain("你的作答：B");
     expect(text).toContain("正确答案：A");
     expect(text).toContain("解析：应该选甲。");
+    // 原题的选项也要列出来：正确答案和学生的选择各自标出来，才方便对照。
+    const rows = [...host.querySelectorAll<HTMLElement>(".bank-options.is-review .bank-option")];
+    expect(rows).toHaveLength(4);
+    expect(rows[0]?.textContent).toContain("甲");
+    expect(rows[0]?.classList.contains("is-correct")).toBe(true);
+    expect(rows[1]?.textContent).toContain("乙");
+    expect(rows[1]?.classList.contains("is-wrong")).toBe(true);
+    expect(rows[2]?.classList.contains("is-wrong")).toBe(false);
+    expect(rows[0]?.querySelector('[aria-label="正确答案"]')).not.toBeNull();
+    expect(rows[1]?.querySelector('[aria-label="你选的，不对"]')).not.toBeNull();
     await act(async () => button("问AI")?.click());
     expect(onAsk).toHaveBeenCalledOnce();
     expect(String(onAsk.mock.calls[0][0])).toContain("正确答案：A");

@@ -31,31 +31,53 @@ export const SWIPE_RULES: SwipeRules = {
   maxDuration: 800,
 };
 
-/** 一串采样点 → 方向。多指、长按、斜着划、距离和速度都不够，都是 `none`。 */
+/** 判断「是不是想横着划」比判定翻页松一点，免得斜一点就被当成纵向滚动。 */
+const INTENT_RATIO = 1.25;
+/** 速度按最后这一段时间算，手指末端的抖动不会把快划拖成慢划。 */
+const VELOCITY_WINDOW_MS = 120;
+
+/**
+ * 一串采样点 → 方向。多指、长按、斜着划、距离和速度都不够，都是 `none`。
+ *
+ * - 按**划得最远**的那一点算距离和方向：手指来回抖一下、松手时回弹一点，仍然算划到了。
+ * - `locked` 是手指一动就锁定的方向（见 `useSwipe`）：一旦横向意图成立，之后纵向漂移不再否决翻页。
+ * - 速度取最后 120ms：慢慢拖到 56px 靠距离，快速一甩靠速度。
+ */
 export function judgeSwipe(
   samples: readonly SwipePoint[],
   pointers = 1,
   rules: SwipeRules = SWIPE_RULES,
+  locked?: Exclude<SwipeDirection, "none">,
 ): SwipeDirection {
   if (pointers !== 1 || samples.length < 2) return "none";
   const first = samples[0];
   const last = samples[samples.length - 1];
-  const dx = last.x - first.x;
-  const dy = last.y - first.y;
   const duration = last.t - first.t;
-  const horizontal = Math.abs(dx);
   if (duration > rules.maxDuration) return "none";
-  if (horizontal <= rules.ratio * Math.abs(dy)) return "none";
-  const velocity = duration > 0 ? horizontal / duration : Infinity;
+
+  let farthest = first;
+  for (const point of samples) {
+    if (Math.abs(point.x - first.x) > Math.abs(farthest.x - first.x)) farthest = point;
+  }
+  const horizontal = Math.abs(farthest.x - first.x);
+  if (horizontal < rules.flickDistance) return "none";
+  const direction: SwipeDirection = farthest.x < first.x ? "left" : "right";
+  if (locked && locked !== direction) return "none";
+  if (!locked && horizontal <= rules.ratio * Math.abs(farthest.y - first.y)) return "none";
+
+  const window = samples.filter((point) => last.t - point.t <= VELOCITY_WINDOW_MS);
+  const anchor = window.length >= 2 ? window[0] : first;
+  const elapsed = last.t - anchor.t;
+  const velocity = elapsed > 0 ? Math.abs(last.x - anchor.x) / elapsed : Infinity;
   const far = horizontal >= rules.distance;
   const flick = horizontal >= rules.flickDistance && velocity >= rules.flickVelocity;
   if (!far && !flick) return "none";
-  return dx < 0 ? "left" : "right";
+  return direction;
 }
 
-/** 手指还在动的时候：已经能看出是横向意图了吗？（决定要不要让页面跟手。） */
-export function isHorizontalIntent(dx: number, dy: number, rules: SwipeRules = SWIPE_RULES): boolean {
-  return Math.abs(dx) >= 10 && Math.abs(dx) > rules.ratio * Math.abs(dy);
+/** 手指还在动的时候：已经能看出是横向意图了吗？（决定要不要让页面跟手、锁住方向。） */
+export function isHorizontalIntent(dx: number, dy: number): boolean {
+  return Math.abs(dx) >= 10 && Math.abs(dx) > INTENT_RATIO * Math.abs(dy);
 }
 
 /** 跟手位移：越拖越费劲，最多拖到 `limit`。 */

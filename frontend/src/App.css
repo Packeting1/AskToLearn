@@ -1988,6 +1988,158 @@ h4.learning-subhead {
   text-decoration: line-through;
 }
 
+/* 计划：一行一项，文字占满，进度在第二行右侧；月计划带一个 scope 标签。 */
+.plan-row {
+  flex-wrap: nowrap;
+}
+
+.plan-controls {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 0 var(--space-1) 28px;
+}
+
+.plan-item {
+  border-bottom: 0.5px solid var(--border);
+}
+
+.plan-item .learner-row {
+  border-bottom: 0;
+}
+
+.plan-scope {
+  flex: none;
+  padding: 1px 8px;
+  font-size: var(--text-caption);
+  color: var(--ant-color-primary);
+  background: var(--ant-color-primary-bg);
+  border-radius: var(--radius-pill);
+}
+
+.plan-overdue {
+  flex: none;
+  font-size: var(--text-caption);
+  color: var(--ant-color-error);
+}
+
+.plan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.plan-actions .ant-btn {
+  height: auto;
+  min-height: 32px;
+}
+
+.plan-progress {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.plan-progress-bar {
+  width: 96px;
+  height: 6px;
+  overflow: hidden;
+  background: var(--ant-color-fill-quaternary);
+  border-radius: var(--radius-pill);
+}
+
+.plan-progress-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: inherit;
+  transition: width var(--dur-fast) var(--ease-out);
+}
+
+.plan-progress-bar[data-full="true"] > span {
+  background: var(--ant-color-success);
+}
+
+.plan-progress-value {
+  min-width: 3.2em;
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  text-align: end;
+}
+
+.plan-step.ant-btn {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
+  background: var(--ant-color-fill-quaternary);
+  border-radius: var(--radius-pill);
+}
+
+/* AI 的评价和建议：淡色引用块，默认收起，有才占位置。 */
+.plan-notes {
+  padding: 0 0 var(--space-1) 32px;
+}
+
+.plan-notes-toggle.ant-btn {
+  height: auto;
+  min-height: 28px;
+  padding: 0 4px;
+  font-size: var(--text-caption);
+  color: var(--muted);
+}
+
+.plan-notes-body {
+  padding-inline-start: 10px;
+  margin: 0 0 0 var(--space-1);
+  font-size: var(--text-footnote);
+  color: var(--muted);
+  border-inline-start: 3px solid var(--border);
+}
+
+.plan-notes-body p {
+  margin: 0 0 var(--space-1);
+}
+
+.plan-notes-label {
+  margin-inline-end: 6px;
+  color: var(--label-tertiary);
+}
+
+.plan-add {
+  flex-wrap: wrap;
+}
+
+.plan-month-hint {
+  margin: var(--space-1) 0 var(--space-2);
+}
+
+@media (pointer: coarse) {
+  .plan-step.ant-btn {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+  }
+
+  .plan-progress-bar {
+    width: 120px;
+    height: 8px;
+  }
+
+  .plan-notes-toggle.ant-btn,
+  .plan-actions .ant-btn {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plan-progress-bar > span {
+    transition: none;
+  }
+}
+
 .plan-day {
   flex: none;
   font-size: 12px;
@@ -1995,7 +2147,7 @@ h4.learning-subhead {
 }
 
 .plan-replan {
-  margin: 8px 0 0;
+  margin: 0;
 }
 
 .note-add .plan-date {

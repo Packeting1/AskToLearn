@@ -1,14 +1,22 @@
-import { Button, Checkbox, Empty, Input } from "antd";
+import { DownOutlined, UpOutlined } from "@ant-design/icons";
+import { Button, Checkbox, Empty, Input, Segmented } from "antd";
 import { useState } from "react";
 
 import {
   PLAN_TEXT_MAX,
+  PROGRESS_STEP,
   type PlanItem,
+  type PlanScope,
   type PlanView as PlanData,
   REPLAN_PROMPT,
   addPlanItem,
+  daysLeftInMonth,
   deletePlanItem,
+  dueToday,
   groupPlan,
+  monthProgress,
+  progressOf,
+  stepProgress,
   updatePlanItem,
 } from "../lib/plan";
 import { PLAN_PROMPT } from "../lib/learning";
@@ -20,43 +28,156 @@ interface PlanViewProps {
   onAsk: (text: string) => void;
 }
 
-function PlanGroup({
-  title,
-  items,
-  showDay,
-  change,
-}: {
+interface GroupProps {
   title: string;
   items: PlanItem[];
-  showDay?: boolean;
+  today: string;
+  /** 日计划显示 M-D；月计划显示所属月份。 */
+  showDate?: boolean;
   change: PlanViewProps["change"];
-}) {
+}
+
+function ProgressControl({ item, change }: { item: PlanItem; change: PlanViewProps["change"] }) {
+  const progress = progressOf(item);
+  const lower = () => void change(() => updatePlanItem(item.id, { progress: stepProgress(progress, -PROGRESS_STEP) }));
+  const higher = () => void change(() => updatePlanItem(item.id, { progress: stepProgress(progress, PROGRESS_STEP) }));
+
+  return (
+    <div className="plan-progress">
+      <Button
+        type="text"
+        size="small"
+        className="plan-step"
+        aria-label={`降低进度：${item.text}`}
+        disabled={progress <= 0}
+        onClick={lower}
+      >
+        −
+      </Button>
+      <div
+        className="plan-progress-bar"
+        role="progressbar"
+        aria-label={`进度：${item.text}`}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={progress}
+        data-full={progress === 100}
+      >
+        <span style={{ width: `${progress}%` }} />
+      </div>
+      <span className="plan-progress-value">{progress}%</span>
+      <Button
+        type="text"
+        size="small"
+        className="plan-step"
+        aria-label={`提高进度：${item.text}`}
+        disabled={progress >= 100}
+        onClick={higher}
+      >
+        +
+      </Button>
+    </div>
+  );
+}
+
+/** AI 写的评价和建议：有才显示，默认收起，长列表才不会太重。 */
+function PlanNotes({ item }: { item: PlanItem }) {
+  const [open, setOpen] = useState(false);
+  if (!item.evaluation && !item.suggestion) return null;
+  return (
+    <div className="plan-notes">
+      <Button
+        type="text"
+        size="small"
+        className="plan-notes-toggle"
+        aria-expanded={open}
+        aria-label={`AI 评价：${item.text}`}
+        onClick={() => setOpen(!open)}
+      >
+        AI 评价
+        {open ? <UpOutlined /> : <DownOutlined />}
+      </Button>
+      {open && (
+        <div className="plan-notes-body">
+          {item.evaluation && (
+            <p>
+              <span className="plan-notes-label">评价</span>
+              {item.evaluation}
+            </p>
+          )}
+          {item.suggestion && (
+            <p>
+              <span className="plan-notes-label">建议</span>
+              {item.suggestion}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface RowProps {
+  item: PlanItem;
+  today: string;
+  showDate?: boolean;
+  change: PlanViewProps["change"];
+}
+
+function PlanRow({ item, today, showDate, change }: RowProps) {
+  const overdue = item.scope !== "month" && item.day < today && !item.done;
+  return (
+    <li className="plan-item">
+      <div className="learner-row plan-row" data-done={item.done} data-scope={item.scope}>
+        <Checkbox
+          checked={item.done}
+          aria-label={`完成：${item.text}`}
+          onChange={(event) =>
+            void change(() => updatePlanItem(item.id, { done: event.target.checked }))
+          }
+        />
+        {item.scope === "month" ? (
+          <span className="plan-scope">{item.month ?? item.day.slice(0, 7)}</span>
+        ) : (
+          showDate && <span className="plan-day">{item.day.slice(5)}</span>
+        )}
+        {overdue && <span className="plan-overdue">逾期</span>}
+        <InlineEdit
+          value={item.text}
+          placeholder=""
+          maxLength={PLAN_TEXT_MAX}
+          label={`计划：${item.text}`}
+          onSave={(text) => text && void change(() => updatePlanItem(item.id, { text }))}
+        />
+        <DeleteButton
+          label={`删除计划：${item.text}`}
+          title="删除这一项？"
+          onConfirm={() => void change(() => deletePlanItem(item.id))}
+        />
+      </div>
+      {/* 进度另起一行：80 字的计划文字要占满宽度，挤在同一行会折成三行。 */}
+      <div className="plan-controls">
+        <ProgressControl item={item} change={change} />
+      </div>
+      <PlanNotes item={item} />
+    </li>
+  );
+}
+
+function PlanGroup({ title, items, today, showDate, change }: GroupProps) {
   if (items.length === 0) return null;
   return (
     <div className="concept-group">
       <h4 className="learning-subhead">{title}</h4>
       <ul className="learner-list">
         {items.map((item) => (
-          <li key={item.id} className="learner-row plan-row" data-done={item.done}>
-            <Checkbox
-              checked={item.done}
-              aria-label={`完成：${item.text}`}
-              onChange={(event) => void change(() => updatePlanItem(item.id, { done: event.target.checked }))}
-            />
-            {showDay && <span className="plan-day">{item.day.slice(5)}</span>}
-            <InlineEdit
-              value={item.text}
-              placeholder=""
-              maxLength={PLAN_TEXT_MAX}
-              label={`计划：${item.text}`}
-              onSave={(text) => text && void change(() => updatePlanItem(item.id, { text }))}
-            />
-            <DeleteButton
-              label={`删除计划：${item.text}`}
-              title="删除这一项？"
-              onConfirm={() => void change(() => deletePlanItem(item.id))}
-            />
-          </li>
+          <PlanRow
+            key={item.id}
+            item={item}
+            today={today}
+            showDate={showDate}
+            change={change}
+          />
         ))}
       </ul>
     </div>
@@ -64,45 +185,77 @@ function PlanGroup({
 }
 
 function AddItem({ today, change }: { today: string; change: PlanViewProps["change"] }) {
+  const [scope, setScope] = useState<PlanScope>("day");
   const [day, setDay] = useState(today);
+  const [month, setMonth] = useState(today.slice(0, 7));
   const [text, setText] = useState("");
+  const monthReady = /^\d{4}-\d{2}$/.test(month);
+  const ready = text.trim() && (scope === "day" ? Boolean(day) : monthReady);
 
   function add() {
     const trimmed = text.trim();
-    if (!trimmed || !day) return;
+    if (!ready) return;
     setText("");
-    void change(() => addPlanItem(day, trimmed));
+    void change(() =>
+      scope === "day"
+        ? addPlanItem(day, trimmed, "day")
+        : addPlanItem(`${month}-01`, trimmed, "month"),
+    );
   }
 
   return (
-    <div className="note-add">
-      <Input
-        type="date"
-        aria-label="日期"
-        className="plan-date"
-        value={day}
-        onChange={(event) => setDay(event.target.value)}
+    <div className="note-add plan-add">
+      <Segmented
+        aria-label="计划类型"
+        value={scope}
+        onChange={(value) => setScope(value as PlanScope)}
+        options={[
+          { label: "今天", value: "day" },
+          { label: "这个月", value: "month" },
+        ]}
       />
+      {scope === "day" ? (
+        <Input
+          type="date"
+          aria-label="日期"
+          className="plan-date"
+          value={day}
+          onChange={(event) => setDay(event.target.value)}
+        />
+      ) : (
+        <Input
+          type="month"
+          aria-label="月份"
+          className="plan-date"
+          value={month}
+          onChange={(event) => setMonth(event.target.value)}
+        />
+      )}
       <Input
         aria-label="新计划"
         value={text}
         maxLength={PLAN_TEXT_MAX}
-        placeholder="加一项计划"
+        placeholder={scope === "day" ? "加一项今天要做的" : "加一条这个月的目标"}
         onChange={(event) => setText(event.target.value)}
         onPressEnter={add}
       />
-      <Button onClick={add} disabled={!text.trim() || !day}>
+      <Button onClick={add} disabled={!ready}>
         添加
       </Button>
     </div>
   );
 }
 
-/** 学习计划：今天 / 已逾期 / 接下来三组，学生和 AI 都能改。 */
+/** 学习计划：今天（含逾期）、本月目标、接下来，学生和 AI 都能改。 */
 export function PlanView({ plan, change, onAsk }: PlanViewProps) {
   const { today, exam_days_left: examDays } = plan;
   const groups = groupPlan(plan.items, today);
+  const todayItems = dueToday(plan.items, today);
+  const monthAverage = monthProgress(plan.items, today);
+  const monthLeft = daysLeftInMonth(today);
   const empty = plan.items.length === 0;
+  const noDayItems = todayItems.length === 0 && groups.upcoming.length === 0;
+  const behind = groups.overdue.some((item) => !item.done);
 
   return (
     <>
@@ -116,17 +269,51 @@ export function PlanView({ plan, change, onAsk }: PlanViewProps) {
           <Button type="primary" onClick={() => onAsk(PLAN_PROMPT)}>
             让 AI 帮我制定计划
           </Button>
+          <p className="learning-hint">
+            可以让 AI 按你的目标和剩下的天数，排出今天做什么、这个月要完成什么。
+          </p>
         </Empty>
       ) : (
         <>
-          {groups.overdue.length > 0 && (
-            <Button className="plan-replan" onClick={() => onAsk(REPLAN_PROMPT)}>
-              让 AI 重排
-            </Button>
+          <div className="plan-actions">
+            <Button onClick={() => onAsk(PLAN_PROMPT)}>让 AI 帮我制定计划</Button>
+            {behind && (
+              <Button className="plan-replan" onClick={() => onAsk(REPLAN_PROMPT)}>
+                让 AI 重排
+              </Button>
+            )}
+          </div>
+          {groups.month.length > 0 && (
+            <p className="learning-hint plan-month-hint">
+              本月目标 {groups.month.length} 条 · 平均进度 {monthAverage ?? 0}% · 距月底还有{" "}
+              {monthLeft} 天
+            </p>
           )}
-          <PlanGroup title="已逾期" items={groups.overdue} showDay change={change} />
-          <PlanGroup title="今天" items={groups.today} change={change} />
-          <PlanGroup title="接下来" items={groups.upcoming} showDay change={change} />
+          {noDayItems && groups.month.length > 0 && (
+            <p className="learning-hint">
+              本月目标还没有拆到每天：可以让 AI 按这些目标排一下今天做什么。
+            </p>
+          )}
+          <PlanGroup
+            title="本月"
+            items={groups.month}
+            today={today}
+            change={change}
+          />
+          <PlanGroup title="今天" items={todayItems} today={today} showDate change={change} />
+          <PlanGroup
+            title="接下来"
+            items={groups.upcoming}
+            today={today}
+            showDate
+            change={change}
+          />
+          <PlanGroup
+            title="其他月份"
+            items={groups.otherMonths}
+            today={today}
+            change={change}
+          />
         </>
       )}
       <AddItem today={today} change={change} />

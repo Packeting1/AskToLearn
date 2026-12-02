@@ -40,7 +40,15 @@ from asktolearn.services.exercises import (
 from asktolearn.services.learning import PROFILE_KEYS, LearningStore
 from asktolearn.services.memory import MemoryStore, NoteKind
 from asktolearn.services.mindmap import SHOW_MINDMAP, MindmapInput
-from asktolearn.services.plan import Day, PlanStore, Text, today_of
+from asktolearn.services.plan import (
+    Day,
+    PlanDraft,
+    PlanStore,
+    Text,
+    build_plan_text,
+    today_of,
+    update_plan_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -95,8 +103,20 @@ SET_PROFILE_DESCRIPTION = (
 )
 
 SET_PLAN_DESCRIPTION = """\
-给学生排学习计划：替换所有未完成的计划项，已完成的保留。一次给出接下来 7–14 天，每天 1–3 项。"""
+给学生排学习计划：替换所有未完成的计划项，已完成的保留。
+日计划（scope=day）一次给出接下来 7–14 天，每天 1–3 项；月计划（scope=month）2–4 条阶段目标。
+带着已有编号（id）的项会原地更新，进度和评价不丢。只给日计划时不动已有的月计划，反之亦然。"""
+
+GET_PLAN_DESCRIPTION = """\
+查看学生当前的学习计划：今天、逾期、之后和本月的目标，每项带编号、进度和上次的评价建议。
+学生问「我的计划」「进度怎么样」「今天该做什么」，或要改某一项之前先调它；
+编号给 update_plan_item 用。"""
+
+UPDATE_PLAN_ITEM_DESCRIPTION = """\
+更新一项学习计划的进度、完成状态或评价建议（一次一项，编号来自 get_plan 或 set_plan 的结果）。
+学生说做完了、做到哪了、拖延了、改变目标时用；进度按学生实际汇报写，不要替学生虚报。"""
 MAX_PLAN_ITEMS = 60
+MAX_PLAN_NOTE_CHARS = 300
 # 允许排到昨天（学生可能在补昨天的），最远约一年多后。
 PLAN_DAYS_BEFORE = 1
 PLAN_DAYS_AFTER = 400
@@ -240,8 +260,15 @@ def _register_profile_tool(agent: TutorAgent, learning: LearningStore) -> None:
 
 
 class PlanEntry(BaseModel):
-    day: Day = Field(description="YYYY-MM-DD")
+    day: Day = Field(description="YYYY-MM-DD；月计划填这个月任意一天，会归到 1 号")
     text: Text
+    scope: Literal["day", "month"] = Field(
+        default="day", description="day 是某一天要做的，month 是这个月的阶段目标"
+    )
+    id: Annotated[int | None, Field(description="已有计划的编号，填了就是原地更新")] = None
+    progress: Annotated[int | None, Field(ge=0, le=100, description="0–100，没提到就不改")] = None
+    evaluation: Annotated[str | None, Field(max_length=MAX_PLAN_NOTE_CHARS)] = None
+    suggestion: Annotated[str | None, Field(max_length=MAX_PLAN_NOTE_CHARS)] = None
 
 
 def _register_bank_tools(
@@ -319,7 +346,7 @@ def _register_bank_tools(
         return semantic_search_text(hits, result.total)
 
 
-def _register_plan_tool(agent: TutorAgent, plan: PlanStore) -> None:
+def _register_plan_tools(agent: TutorAgent, plan: PlanStore) -> None:
     @agent.tool(name="set_plan", description=SET_PLAN_DESCRIPTION)
     def set_plan(
         ctx: RunContext[TutorDeps],
@@ -331,16 +358,74 @@ def _register_plan_tool(agent: TutorAgent, plan: PlanStore) -> None:
             today + timedelta(days=PLAN_DAYS_AFTER),
         )
         for number, item in enumerate(items, 1):
-            if not first.isoformat() <= item.day <= last.isoformat():
+            # 月计划按「月」判断窗口：本月的目标落在 1 号，今天可能已经月中了。
+            low, high = first.isoformat(), last.isoformat()
+            if item.scope == "month":
+                low, high = low[:7], high[:7]
+                if not low <= item.day[:7] <= high:
+                    raise ModelRetry(
+                        f"第 {number} 项的月份 {item.day[:7]} 不在 {low} 到 {high} 之间，"
+                        f"今天是 {today}。"
+                    )
+            elif not low <= item.day <= high:
                 raise ModelRetry(
-                    f"第 {number} 项的日期 {item.day} 不在 {first} 到 {last} 之间，今天是 {today}。"
+                    f"第 {number} 项的日期 {item.day} 不在 {low} 到 {high} 之间，今天是 {today}。"
                 )
         try:
-            plan.replace_open([(item.day, item.text) for item in items])
+            plan.replace_open(
+                [
+                    PlanDraft(
+                        day=item.day,
+                        text=item.text,
+                        scope=item.scope,
+                        progress=item.progress,
+                        evaluation=item.evaluation,
+                        suggestion=item.suggestion,
+                        item_id=item.id,
+                    )
+                    for item in items
+                ]
+            )
+        except ValueError as error:
+            raise ModelRetry(str(error)) from error
         except (sqlite3.Error, OSError):
             logger.warning("写入学习计划失败", exc_info=True)
             return "这次没能保存计划，请继续回答。"
         return f"已排好 {len(items)} 项。"
+
+    @agent.tool(name="get_plan", description=GET_PLAN_DESCRIPTION)
+    def get_plan(ctx: RunContext[TutorDeps]) -> str:
+        today = today_of(ctx.deps.local_time if ctx.deps else None)
+        try:
+            return build_plan_text(plan, today)
+        except (sqlite3.Error, OSError):
+            logger.warning("读取学习计划失败", exc_info=True)
+            return "这次没能读到学生的计划，请照已知信息回答，不要编造计划内容。"
+
+    @agent.tool_plain(name="update_plan_item", description=UPDATE_PLAN_ITEM_DESCRIPTION)
+    def update_plan_item(
+        item_id: Annotated[int, Field(description="计划项的编号，来自 get_plan")],
+        progress: Annotated[
+            int | None, Field(ge=0, le=100, description="0–100，100 就是完成")
+        ] = None,
+        done: bool | None = None,
+        evaluation: Annotated[str | None, Field(max_length=MAX_PLAN_NOTE_CHARS)] = None,
+        suggestion: Annotated[str | None, Field(max_length=MAX_PLAN_NOTE_CHARS)] = None,
+    ) -> str:
+        if progress is None and done is None and evaluation is None and suggestion is None:
+            raise ModelRetry("至少要给 progress、done、evaluation、suggestion 里的一项。")
+        try:
+            item = plan.update(
+                item_id, progress=progress, done=done, evaluation=evaluation, suggestion=suggestion
+            )
+        except ValueError as error:
+            raise ModelRetry(str(error)) from error
+        except (sqlite3.Error, OSError):
+            logger.warning("更新学习计划失败", exc_info=True)
+            return "这次没能更新计划，请继续回答。"
+        if item is None:
+            raise ModelRetry(f"没有编号为 {item_id} 的计划项，先用 get_plan 看编号。")
+        return update_plan_text(item)
 
 
 def register_tools(
@@ -355,6 +440,7 @@ def register_tools(
     embedding_query_instruction: str | None = None,
 ) -> None:
     """出题、询问、展示图形和导图总是有；看画板要模型能看图；记忆和画像的工具要开了记忆；
+    学习计划（set_plan / get_plan / update_plan_item）要开了计划存储；
     真题工具要配了题库，按语义找题还要配了嵌入服务。"""
 
     @agent.tool_plain(name=SHOW_VISUAL, description=SHOW_VISUAL_DESCRIPTION, retries=2)
@@ -371,6 +457,6 @@ def register_tools(
     if learning is not None:
         _register_profile_tool(agent, learning)
     if plan is not None:
-        _register_plan_tool(agent, plan)
+        _register_plan_tools(agent, plan)
     if bank is not None:
         _register_bank_tools(agent, bank, embedder, embedding_query_instruction)

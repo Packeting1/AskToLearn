@@ -54,7 +54,7 @@ export const NOTE_KINDS: { kind: NoteKind; label: string }[] = [
 /** 开场白里列出的到期知识点个数，再多就读不完了。 */
 const REVIEW_NAMES = 3;
 const MAX_STARTERS = 3;
-export const PLAN_PROMPT = "帮我制定接下来两周的学习计划。";
+export const PLAN_PROMPT = "帮我制定学习计划：今天做什么、这个月要完成什么，再排一下接下来两周。";
 export const BANK_PROMPT = "从题库里挑一道我薄弱考点的真题考我。";
 
 const backendRequest = backendFetch(getConfig);

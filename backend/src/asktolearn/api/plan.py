@@ -1,15 +1,28 @@
-"""学习计划接口。和 `/memory` 一样走访问令牌，记忆没开启时返回 501。"""
+"""学习计划接口。和 `/memory` 一样走访问令牌，记忆没开启时返回 501。
+
+计划分日计划（`scope=day`）和月计划（`scope=month`）；`done` 和 `progress` 由服务端换算，
+`done=true` 就是 100%，100% 就是已完成。评估和建议由 AI 写，也可以用 PATCH 改。
+"""
 
 from datetime import date, datetime, time
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from asktolearn.api.auth import require_access_token
 from asktolearn.api.deps import get_services
 from asktolearn.runtime import Services
-from asktolearn.services.plan import Day, PlanFull, PlanItem, PlanStore, Text
+from asktolearn.services.plan import (
+    Day,
+    Month,
+    Note,
+    PlanFull,
+    PlanItem,
+    PlanStore,
+    Scope,
+    Text,
+)
 
 router = APIRouter(prefix="/plan", dependencies=[Depends(require_access_token)])
 
@@ -23,12 +36,18 @@ class PlanView(BaseModel):
 class NewItem(BaseModel):
     day: Day
     text: Text
+    scope: Scope = "day"
+    month: Month | None = None
 
 
 class ItemPatch(BaseModel):
     done: bool | None = None
     text: Text | None = None
     day: Day | None = None
+    progress: Annotated[int, Field(ge=0, le=100)] | None = None
+    evaluation: Note | None = None
+    suggestion: Note | None = None
+    month: Month | None = None
 
 
 def _get_plan(services: Annotated[Services, Depends(get_services)]) -> PlanStore:
@@ -59,14 +78,21 @@ def get_plan(
 @router.post("")
 def add_item(body: NewItem, plan: Plan) -> PlanItem:
     try:
-        return plan.add(body.day, body.text)
+        return plan.add(body.day, body.text, scope=body.scope, month=body.month)
     except PlanFull as error:
         raise HTTPException(status.HTTP_409_CONFLICT, "计划满了，先删一些") from error
+    except ValueError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
 
 
 @router.patch("/{item_id}")
 def update_item(item_id: int, body: ItemPatch, plan: Plan) -> PlanItem:
-    item = plan.update(item_id, **body.model_dump())
+    if not body.model_dump(exclude_none=True):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "至少要改一项")
+    try:
+        item = plan.update(item_id, **body.model_dump())
+    except ValueError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
     if item is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "没有这一项")
     return item

@@ -22,6 +22,7 @@ from asktolearn.agents.tutor import build_model_settings
 from asktolearn.agents.web import probe_search
 from asktolearn.api.auth import require_access_token
 from asktolearn.api.deps import get_app_settings, get_services
+from asktolearn.bank.embeddings import EmbeddingUnavailable, embed_one
 from asktolearn.config import OFFLINE_MODEL, Settings, is_loopback
 from asktolearn.runtime import (
     SECRET_FIELDS,
@@ -108,6 +109,8 @@ class ProbeResult(BaseModel):
     latency_ms: int | None = None
     thinking: bool | None = None
     transcript: str | None = None
+    # 嵌入服务返回的向量维度。
+    dimensions: int | None = None
     audio_base64: str | None = None
     media_type: str | None = None
 
@@ -276,9 +279,25 @@ async def _probe_web(services: Services) -> ProbeResult:
     )
 
 
+async def _probe_embedding(services: Services) -> ProbeResult:
+    if services.embedder is None:
+        return ProbeResult(ok=False, message="没有配置嵌入服务：地址和模型都要填")
+    started = time.perf_counter()
+    try:
+        vector = await embed_one(services.embedder, "这是一次语义检索的嵌入测试。")
+    except EmbeddingUnavailable as error:
+        return ProbeResult(ok=False, message=str(error))
+    return ProbeResult(
+        ok=True,
+        message=f"嵌入服务可用，返回 {len(vector)} 维向量（模型 {services.embedder.model}）",
+        latency_ms=_elapsed_ms(started),
+        dimensions=len(vector),
+    )
+
+
 @router.post("/test/{target}")
 async def test_config(
-    target: Literal["llm", "stt", "tts", "web"],
+    target: Literal["llm", "stt", "tts", "web", "embedding"],
     payload: ProbePayload,
     request: Request,
     services: Annotated[Services, Depends(get_services)],
@@ -299,4 +318,6 @@ async def test_config(
         return await _probe_stt(candidate)
     if target == "web":
         return await _probe_web(candidate)
+    if target == "embedding":
+        return await _probe_embedding(candidate)
     return await _probe_tts(candidate, payload.text)

@@ -235,11 +235,11 @@ Perplexity 的问题：
 ## 八、2026-12-02 补充需求（本轮）
 
 - [x] **语义检索加查询侧 instruction**（默认空即关闭）：只拼在 `search()` 的查询向量前（`Instruct: …\nQuery: …`），不进 `embedding_text`、不进 `text_hash`，索引侧不加；`embedding_query_instruction` 进配置页「语义检索」组、`runtime.VALUE_FIELDS`、`.env.example`，改它不用重跑 embed。
-- [~] **答卷时持续观察用户行为**：每题停留、什么时候开始填写、改答轨迹（选项改成什么、文字每次保存时的内容）、离开次数、草稿画板用了多少笔 / 多久；交卷后模型写一段观察，存成绩页并追加一条 `kind=habit` 的记忆。后端接口、`observations.ExamBehavior`、`bank/observations.py`、前端 `lib/examBehavior.ts` 和成绩页观察块已实现，等合并后再勾。
-- [~] **考场草稿画板**：考场顶部「草稿」打开白纸画布（笔 / 撤销 / 清空），收起时导出截图并记到当时那道题，交卷时随 `board_image` 上传，观察只给能看图的模型。已实现，待合并。
+- [x] **答卷时持续观察用户行为**：每题停留、什么时候开始填写、改答轨迹（选项改成什么、文字每次保存时的内容）、离开次数、草稿画板用了多少笔 / 多久；交卷后模型写一段观察，存成绩页并追加一条 `kind=habit` 的记忆。后端接口、`observations.ExamBehavior`、`bank/observations.py`、前端 `lib/examBehavior.ts` 和成绩页观察块已实现并合并。
+- [x] **考场草稿画板**：考场顶部「草稿」打开白纸画布（笔 / 撤销 / 清空），收起时先存一版截图并记到当时那道题，交卷时随 `board_image` 上传，观察只给能看图的模型；已合并。
 - [x] **长对话压缩四项进配置页**：`compaction_enabled`（复选框）、`llm_context_tokens`、`compaction_ratio`、`compaction_timeout` 进 `Settings`、`runtime.VALUE_FIELDS`（含范围校验与默认值）、`admin.html`「长对话压缩」分组、`.env.example`；`ASKTOLEARN_COMPACTION_PATH` 仍只能用环境变量。
-- [~] **画板 iPad 四个问题**（用户实测）：① 触控笔短时离屏换笔画，第二笔没反应，要重新下笔；②「现在看看」应横向排在「随消息自动附带」「画板旁观」右侧，不占额外一行；③ 顶部按钮在 iPad 上第一下只聚焦、第二下才生效；④ iPadOS 触控笔菜单贴在软件底部时把界面顶上去、底部留白，应悬浮在输入框附近不挤占一行。已交给子代理在 `stream/p5-board-gesture` 上修，待合并。
-- [x] **画板指针状态机拆分**（结构改进）：`boardGesture.ts` 纯 reducer + 24 条用例，`BoardPanel` 手势 ref 从 11 个降到 4 个，提交 `8ad2d77`（未合并）。
+- [x] **画板 iPad 四个问题**（用户实测）：① 触控笔短时离屏换笔画：旧 `pointerup` 晚到/复用 pointer id 会把新笔收掉；按 `pressAt` 时间戳丢弃晚到的 up/cancel/release，没收到 up 的上一笔先 commit。②「现在看看」与两个开关横向同行（全屏里「选项」展开同一行）。③ 顶部按钮改 `usePress` 按下即生效，键盘 Enter/Space 仍可用。④ 手写工具栏按输入辅助条处理：应用按布局视口铺满，缩小的那段只写进 `--safe-bottom` 让底部控件让开，不再压扁界面。已合并，提交 `5df6ba5`；真实 iPad 上还需确认工具栏高度和 `KEYBOARD_MIN_PX` 分界。
+- [x] **画板指针状态机拆分**（结构改进）：`boardGesture.ts` 纯 reducer + 31 条用例，`BoardPanel` 手势 ref 从 11 个降到 4 个；已合并（`93fe002` / `5df6ba5`）。
 - [x] **后端学习层拆分与一次性模型调用收拢**：`services/llm.py`（`quick_model_settings` / `session_id_for` / `run_once`）与 `services/learning.py` 门面 + concepts / mistakes / answers / profile_store 拆分，已合并，656 项后端测试通过。
 - [~] **App 浮层状态机**：子代理在 `stream/p5-app-overlays` 上把 sheet / 问卷 / 子会话 / 画板 / 阅读器的打开顺序、Esc 和焦点恢复收拢到一个可测 hook，待合并。
 - [~] **笔记本分页与题库客户端缓存**：子代理在 `stream/p5-notebook-bank` 上做 `GET /notebook` 分页和只读题库接口的 TTL / in-flight 缓存，待合并。

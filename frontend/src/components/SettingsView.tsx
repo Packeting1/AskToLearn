@@ -153,6 +153,16 @@ export function SettingsView({
   const { modal } = AntApp.useApp();
   const wide = useWindowWidth() >= WIDE_MIN_WIDTH;
   const [selected, setSelected] = useState<Page | null>(null);
+  // 窄窗口的推入 / 返回方向：返回时列表从左边回来，而不是和推入一样的动画。
+  const [nav, setNav] = useState<"push" | "pop">("push");
+  const openPage = (next: Page) => {
+    setNav("push");
+    setSelected(next);
+  };
+  const closePage = () => {
+    setNav("pop");
+    setSelected(null);
+  };
   // 宽窗口没有"列表页"：没选过就停在连接页，右边不留空。
   const page = selected ?? (wide ? "connection" : null);
   const [baseUrl, setBaseUrl] = useState(config.baseUrl);
@@ -239,7 +249,7 @@ export function SettingsView({
           icon: <LinkOutlined />,
           label: "后端地址",
           value: hostOf(config.baseUrl),
-          onClick: () => setSelected("connection"),
+          onClick: () => openPage("connection"),
         },
         {
           key: "status",
@@ -247,7 +257,7 @@ export function SettingsView({
           tone: "green",
           label: "连接状态",
           value: online === undefined ? "检查中" : online ? "已连接" : "连不上",
-          onClick: () => setSelected("connection"),
+          onClick: () => openPage("connection"),
         },
       ],
     },
@@ -260,7 +270,7 @@ export function SettingsView({
           tone: "gray",
           label: "主题",
           value: labelOf(THEMES, preferences.theme),
-          onClick: () => setSelected("theme"),
+          onClick: () => openPage("theme"),
         },
         {
           key: "font",
@@ -268,7 +278,7 @@ export function SettingsView({
           tone: "gray",
           label: "正文字号",
           value: labelOf(FONT_SIZES, preferences.fontSize),
-          onClick: () => setSelected("font"),
+          onClick: () => openPage("font"),
         },
         {
           key: "thinking-display",
@@ -290,7 +300,7 @@ export function SettingsView({
           tone: "orange",
           label: "讲解细度",
           value: detailLabel(preferences.detail),
-          onClick: () => setSelected("detail"),
+          onClick: () => openPage("detail"),
         },
         ...(capabilities.thinking
           ? [
@@ -300,7 +310,7 @@ export function SettingsView({
                 tone: "orange",
                 label: "思考强度",
                 value: thinkingLabel(preferences.thinking),
-                onClick: () => setSelected("thinking"),
+                onClick: () => openPage("thinking"),
               } satisfies Row,
             ]
           : []),
@@ -310,7 +320,7 @@ export function SettingsView({
           tone: "gray",
           label: "发送快捷键",
           value: labelOf(SHORTCUTS, preferences.sendShortcut),
-          onClick: () => setSelected("shortcut"),
+          onClick: () => openPage("shortcut"),
         },
         {
           key: "auto-read",
@@ -326,7 +336,7 @@ export function SettingsView({
           tone: "red",
           label: "朗读语速",
           value: `${preferences.speechRate.toFixed(2)}x`,
-          onClick: () => setSelected("speech"),
+          onClick: () => openPage("speech"),
         },
       ],
       footer: "自动朗读需要后端开启朗读；iPad 上第一次可能要手动允许一次。",
@@ -360,7 +370,7 @@ export function SettingsView({
               tone: "orange",
               label: "旁观安静时间",
               value: `${preferences.glanceQuietSeconds} 秒`,
-              onClick: () => setSelected("glanceQuiet"),
+              onClick: () => openPage("glanceQuiet"),
             } satisfies Row,
             {
               key: "glanceGap",
@@ -368,7 +378,7 @@ export function SettingsView({
               tone: "orange",
               label: "旁观最小间隔",
               value: `${preferences.glanceMinGapSeconds} 秒`,
-              onClick: () => setSelected("glanceGap"),
+              onClick: () => openPage("glanceGap"),
             } satisfies Row,
           ]
         : []),
@@ -655,12 +665,12 @@ export function SettingsView({
     <Sheet
       title={wide ? "设置" : page ? PAGE_TITLES[page] : "设置"}
       onClose={onClose}
-      onBack={wide ? undefined : page ? () => setSelected(null) : undefined}
+      onBack={wide ? undefined : page ? () => closePage() : undefined}
       // 窄窗口的列表页自己有大标题，导航栏那行小字就重复了。
       hideTitle={!wide && !page}
     >
-      <div className="settings-columns" data-view={page ? "detail" : "list"}>
-        <div className="settings-list">
+      <div className="settings-columns" data-view={page ? "detail" : "list"} data-nav={nav}>
+        <div className="settings-list" inert={!wide && page ? true : undefined}>
           {/* 窄窗口的列表页用 iOS 的大标题：导航栏里那一行小字只是滚动之后的收口，
               列表顶部还要有一个「设置」压住整页。 */}
           {!wide && <h1 className="settings-large-title">设置</h1>}
@@ -682,7 +692,7 @@ export function SettingsView({
           ))}
         </div>
         {page && (
-          <div className="settings-detail">
+          <div key={page} className="settings-detail">
             <h3 className="settings-detail-title">{PAGE_TITLES[page]}</h3>
             {pageBody()}
           </div>

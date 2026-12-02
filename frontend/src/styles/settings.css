@@ -627,12 +627,31 @@ button.settings-row:active {
     padding-top: var(--space-2);
   }
 
+  .settings-columns {
+    position: relative;
+    overflow: hidden;
+  }
+
   .settings-columns[data-view="list"] .settings-detail {
     display: none;
   }
 
+  /* iOS 的导航栈：列表留在下面，详情整页盖在上面；列表被推开一点并变暗。 */
   .settings-columns[data-view="detail"] .settings-list {
-    display: none;
+    overflow: hidden;
+    pointer-events: none;
+    opacity: 0.5;
+    transform: translateX(-24%);
+    transition:
+      transform var(--dur-panel) var(--ease-drawer),
+      opacity var(--dur-panel) var(--ease-drawer);
+  }
+
+  .settings-detail {
+    position: absolute;
+    inset: 0;
+    background: var(--bg);
+    box-shadow: -8px 0 24px rgb(0 0 0 / 8%);
   }
 
   .settings-detail-title {
@@ -661,12 +680,48 @@ button.settings-row:active {
   .settings-detail {
     animation: settings-slide-in var(--dur-base) var(--ease-out);
   }
+
+  @media (max-width: 899px) {
+    .settings-detail {
+      animation: settings-push var(--dur-panel) var(--ease-drawer);
+    }
+
+    /* 返回：详情已经卸载，列表从被推开的位置回到原处。 */
+    .settings-columns[data-nav="pop"][data-view="list"] .settings-list {
+      animation: settings-pop var(--dur-panel) var(--ease-drawer);
+    }
+  }
 }
 
 @keyframes settings-slide-in {
   from {
     opacity: 0;
     transform: translateX(16px);
+  }
+}
+
+@keyframes settings-push {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes settings-pop {
+  from {
+    opacity: 0.5;
+    transform: translateX(-24%);
+  }
+}
+
+@media (max-width: 899px) and (prefers-reduced-motion: reduce) {
+  .settings-columns[data-view="detail"] .settings-list {
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-detail {
+    animation: sheet-fade-in var(--dur-fast) linear;
   }
 }
 

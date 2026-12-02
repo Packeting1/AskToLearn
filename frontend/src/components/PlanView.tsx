@@ -63,7 +63,7 @@ function ProgressControl({ item, change }: { item: PlanItem; change: PlanViewPro
         aria-valuenow={progress}
         data-full={progress === 100}
       >
-        <span style={{ width: `${progress}%` }} />
+        <span style={{ transform: `scaleX(${progress / 100})` }} />
       </div>
       <span className="plan-progress-value">{progress}%</span>
       <Button

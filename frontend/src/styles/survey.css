@@ -105,6 +105,37 @@
   border-top: 0.5px solid var(--border);
 }
 
+/* 步骤切换有方向：往前从右边来，往回从左边来；只位移一小段并淡入，不整页滑。 */
+.survey-step {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .survey-step {
+    animation: survey-step-forward var(--dur-base) var(--ease-out);
+  }
+
+  .survey-step[data-direction="back"] {
+    animation-name: survey-step-back;
+  }
+}
+
+@keyframes survey-step-forward {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+@keyframes survey-step-back {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+}
+
 .survey-loading {
   align-self: center;
   margin: 48px 0;
@@ -168,6 +199,16 @@
 .survey-chip:active,
 .survey-option:active {
   transform: scale(0.97);
+}
+
+.survey-foot .ant-btn {
+  min-height: 40px;
+}
+
+@media (pointer: coarse) {
+  .survey-foot .ant-btn {
+    min-height: var(--row-min);
+  }
 }
 
 .survey-chip.is-picked {
@@ -316,5 +357,14 @@
 
   .survey-head {
     padding-top: calc(12px + var(--safe-top));
+  }
+
+  /* 主按钮在拇指区：窄窗口里底部按钮撑满，「上一步」在左、主操作占大半。 */
+  .survey-foot .ant-btn-primary {
+    flex: 1;
+  }
+
+  .survey-head-actions .ant-btn {
+    min-height: var(--row-min);
   }
 }

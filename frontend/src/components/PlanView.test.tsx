@@ -165,7 +165,7 @@ describe("PlanView", () => {
 
     expect(bar?.getAttribute("role")).toBe("progressbar");
     expect(bar?.getAttribute("aria-valuenow")).toBe("50");
-    expect(bar?.querySelector("span")?.getAttribute("style")).toContain("width: 50%");
+    expect(bar?.querySelector("span")?.getAttribute("style")).toContain("scaleX(0.5)");
   });
 
   it("勾选走 done，100% 的项不能再加", async () => {

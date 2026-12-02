@@ -12,6 +12,7 @@ import {
   dueTotal,
   fetchLearning,
 } from "../lib/learning";
+import { useDrawerTabScroll } from "../hooks/useDrawerTabScroll";
 import { type MistakeList, fetchMistakes } from "../lib/mistakes";
 import { type PlanView as PlanData, fetchPlan, todayOpenCount } from "../lib/plan";
 import { DeleteButton } from "./LearningControls";
@@ -145,6 +146,7 @@ export function LearningPanel({
   }>();
   const [failed, setFailed] = useState(false);
   const controller = useRef<AbortController>(undefined);
+  const { anchor, remember } = useDrawerTabScroll(tab, open && data !== undefined);
 
   const reload = useCallback(() => {
     controller.current?.abort();
@@ -216,9 +218,13 @@ export function LearningPanel({
       ) : (
         <>
           {failed && <Alert type="warning" showIcon title="刷新失败，显示的是上一次的数据。" />}
+          <div ref={anchor} />
           <Tabs
             activeKey={tab}
-            onChange={(key) => onTabChange(key as LearningTab)}
+            onChange={(key) => {
+              remember();
+              onTabChange(key as LearningTab);
+            }}
             items={[
               {
                 key: "learning",

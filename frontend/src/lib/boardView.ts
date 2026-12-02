@@ -68,19 +68,6 @@ export function dragScroll(startScroll: number, startY: number, currentY: number
   return startScroll - (currentY - startY) / width;
 }
 
-export type EscapeAction = "reader" | "side" | "close" | "none";
-
-/** Esc 的次序：先关阅读器；全屏画板先退回侧边，侧边才关掉。窄窗口没有侧边，调用方传 full: false。 */
-export function escapeAction(state: {
-  readerOpen: boolean;
-  boardOpen: boolean;
-  full: boolean;
-}): EscapeAction {
-  if (state.readerOpen) return "reader";
-  if (!state.boardOpen) return "none";
-  return state.full ? "side" : "close";
-}
-
 /** 屏幕坐标（相对画布左上角）换算成画板坐标，加上视口偏移。 */
 export function toBoardPoint(
   clientX: number,

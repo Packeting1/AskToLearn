@@ -28,6 +28,7 @@ import { useChildSessions } from "./hooks/useChildSessions";
 import { useDynamicType } from "./hooks/useDynamicType";
 import { useHistory } from "./hooks/useHistory";
 import { useLearningSummary } from "./hooks/useLearningSummary";
+import { type ActiveChild, sheetBack, useOverlays } from "./hooks/useOverlays";
 import { useStableCallback } from "./hooks/useStableCallback";
 import { useSurveyStatus } from "./hooks/useSurveyStatus";
 import { useViewportFit } from "./hooks/useViewportFit";
@@ -43,7 +44,6 @@ import { type Stroke, boardAnchorId, boardImage, boardSignature } from "./lib/bo
 import { boardReference } from "./lib/boardReference";
 import { type BoardSaver, createBoardSaver } from "./lib/boardSave";
 import { type BoardStore, openBoardStore } from "./lib/boardStore";
-import { escapeAction } from "./lib/boardView";
 import { clientContext } from "./lib/chat";
 import type { BoardSnapshot } from "./lib/clientTools";
 import { fileId } from "./lib/fileId";
@@ -85,21 +85,6 @@ interface Session {
   scrollTo?: string;
 }
 
-/** 正在打开的子会话；有值时右侧抽屉（或放大后的主区域）显示它。 */
-interface ActiveChild {
-  id: string;
-  /** 继承的上下文（前 contextCount 条）加上自己的消息。 */
-  messages: UIMessage[];
-  contextCount: number;
-  anchor: ChildAnchor;
-  /** 挂在哪个主会话上；文件子会话不挂。第一次提问时才会真的建记录。 */
-  parentId?: string;
-  /** 先放进输入框的引用。 */
-  quote?: string;
-  /** 从画板或文件框选开出来的子会话：先放进输入框的图片。 */
-  files?: File[];
-}
-
 function useBackendOnline(config: BackendConfig): boolean | undefined {
   // 连同检查的是哪个地址一起记下，换了地址就不再沿用上一个地址的结果。
   const [checked, setChecked] = useState<{ config: BackendConfig; ok: boolean }>();
@@ -132,36 +117,15 @@ function Workspace({
   // iPad 上不能运行后端，首次启动必须先填写服务器地址。
   const [firstRun, setFirstRun] = useState(() => isIOSDevice() && !hasSavedConfig(localStorage));
   const [config, setConfig] = useState(getConfig);
-  /** 个人资料是从哪儿进来的；答题记录 / 试卷历史返回时要原样带回。 */
-  type ProfileBack = { focus?: "memory"; from?: "settings" };
-  /** 设置和个人资料共用一个整屏面板；两者可以互相进入。 */
-  const [sheet, setSheet] = useState<
-    | { view: "settings" }
-    | ({ view: "profile" } & ProfileBack)
-    | { view: "answers"; back?: ProfileBack }
-    | { view: "exams"; back?: ProfileBack }
-    | undefined
-  >(() => (firstRun ? { view: "settings" } : undefined));
-  /** 全屏问卷：首启自动弹，或者从设置、个人资料里自己进。 */
-  const [surveyOpen, setSurveyOpen] = useState(false);
   const [session, setSession] = useState<Session>(() => ({
     id: newConversationId(),
     messages: [],
   }));
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [learningOpen, setLearningOpen] = useState(false);
   /** 「我的学习」当前页签；个人资料里的错题本入口直接落到错题本。 */
   const [learningTab, setLearningTab] = useState<LearningTab>("learning");
-  const [notebookOpen, setNotebookOpen] = useState(false);
-  const [bankOpen, setBankOpen] = useState(false);
   /** 错题本「再批一次」：打开题库并预填这道题的作答。 */
   const [bankTarget, setBankTarget] = useState<{ questionId: string; text: string }>();
   const { message } = AntApp.useApp();
-  const [activeChild, setActiveChild] = useState<ActiveChild>();
-  /** 子会话放大到主区域显示。 */
-  const [childExpanded, setChildExpanded] = useState(false);
-  /** 画板（侧滑手写板）是否展开，笔迹按会话分开存。 */
-  const [boardOpen, setBoardOpen] = useState(false);
   /** 主会话正在回答；画板旁观据此不打扰。 */
   const [answering, setAnswering] = useState(false);
   /** 画板旁观的提示要预填进主会话输入框的内容；`send` 为真时预填完直接发出（全屏画板里问 AI）。 */
@@ -183,17 +147,12 @@ function Workspace({
   );
   // 指纹是 O(总点数) 的；App 每次重渲染都算一遍会跟着流式回答掉帧。
   const boardSignatureValue = useMemo(() => boardSignature(boardStrokes), [boardStrokes]);
-  /** 正在阅读的文件（PDF / Word / 图片）。key 每打开一次加一：重新打开同一个文件也要当成新的一份。 */
-  const [reader, setReader] = useState<{ file: File; key: number }>();
-  const readerFile = reader?.file;
-  const readerKey = reader?.key;
   /** 这个文件的内容标识和已有的子会话；key 对不上说明还是上一份文件的结果。 */
   const [fileInfo, setFileInfo] = useState<{
     key: number;
     id: string;
     sessions: ConversationSummary[];
   }>();
-  const readerInfo = fileInfo?.key === readerKey ? fileInfo : undefined;
   /** 阅读器里当前主要可见的 PDF 页；key 对不上说明是上一份文件的页码。 */
   const [readerPage, setReaderPage] = useState<{ key: number | undefined; page: number }>();
   /** 顶栏里「整理」按钮的落脚处，由当前主会话的 ChatView 往里放。 */
@@ -215,10 +174,12 @@ function Workspace({
   const capabilities = useCapabilities(config, online);
   const { summary, refresh: refreshLearning } = useLearningSummary(capabilities.learning, config);
   const survey = useSurveyStatus(capabilities.learning, config);
-  // 还没有任何答案、也没点过「以后再说」：直接进问卷。问卷不挡着提问，右上角随时能退出。
-  const surveyVisible =
-    surveyOpen ||
-    shouldAutoOpen(capabilities.learning, survey.status, preferences.surveyDismissed);
+  // 还没有任何答案、也没点过「以后再说」：问卷会自己弹出来，不挡着提问，右上角随时能退出。
+  const autoSurvey = shouldAutoOpen(
+    capabilities.learning,
+    survey.status,
+    preferences.surveyDismissed,
+  );
   const history = useHistory();
   const { children: loadChildren, byFile: loadByFile, saveChild, has: hasConversation } = history;
   /** 当前主会话上挂着的子引用会话（BTW），显示成回答末尾的小气泡。 */
@@ -231,7 +192,6 @@ function Workspace({
   const dockBoard = width >= BOARD_DOCK_MIN_WIDTH;
   // 窄窗口里侧边本来就铺满，直接按全屏摆；不改写偏好，回到宽窗口还是原来的模式。
   const boardMode: BoardMode = effectiveBoardMode(preferences.boardMode, wide);
-  const boardFull = boardOpen && boardMode === "full";
 
   const setBoardMode = useCallback(
     (next: BoardMode) => {
@@ -242,53 +202,41 @@ function Workspace({
   const toggleBoardMode = useCallback(() => {
     setBoardMode(getPreferences().boardMode === "full" ? "side" : "full");
   }, [setBoardMode]);
+  /** Esc 把全屏画板退回侧边（窄窗口没有侧边，那边 Esc 直接关掉，所以这里不传 full）。 */
+  const restoreBoardSide = useCallback(() => setBoardMode("side"), [setBoardMode]);
+
+  // 抽屉、面板、问卷、子会话、阅读器、画板的开关和它们的先后次序都在浮层状态机里。
+  const overlays = useOverlays({
+    initial: firstRun ? { sheet: { view: "settings" } } : undefined,
+    surveyAutoOpen: autoSurvey,
+    boardFull: wide && preferences.boardMode === "full",
+    onBoardSide: restoreBoardSide,
+    fileOpener: fileButtonRef,
+    boardOpener: boardButtonRef,
+  });
+  const { dispatch } = overlays;
+  const {
+    sheet,
+    survey: surveyOpen,
+    child: activeChild,
+    childExpanded,
+    reader,
+    board: boardOpen,
+    drawers,
+  } = overlays.state;
+  const readerFile = reader?.file;
+  const readerKey = reader?.key;
+  const readerInfo = fileInfo?.key === readerKey ? fileInfo : undefined;
+  /** 全屏画板：主区域和侧栏保持挂载但不可见、不可聚焦。 */
+  const boardFull = boardOpen && boardMode === "full";
+  const surveyVisible = surveyOpen || autoSurvey;
+  /** 面板的上一层（答题记录回个人资料、从设置进来的个人资料回设置）；没有就关掉。 */
+  const sheetUp = sheetBack(sheet);
+
   const closeBoard = useCallback(() => {
     boardSaver.current?.flush();
-    setBoardOpen(false);
-  }, []);
-
-  // 外接键盘（妙控键盘）上按 Esc：先关阅读器；全屏画板先退回侧边，侧边才关掉。
-  const overlayOpen = boardOpen || readerFile !== undefined;
-  const modalOpen = sheet !== undefined || activeChild !== undefined || surveyOpen;
-  useEffect(() => {
-    if (!overlayOpen || modalOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      const action = escapeAction({
-        readerOpen: Boolean(readerFile),
-        boardOpen,
-        full: wide && preferences.boardMode === "full",
-      });
-      if (action === "reader") setReader(undefined);
-      else if (action === "side") setBoardMode("side");
-      else if (action === "close") closeBoard();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [
-    overlayOpen,
-    modalOpen,
-    readerFile,
-    boardOpen,
-    wide,
-    preferences.boardMode,
-    setBoardMode,
-    closeBoard,
-  ]);
-
-  // 浮层关掉后，读屏和键盘的焦点回到打开它的按钮，不要掉到页面最前面。
-  const closedOverlay = useRef<"board" | "file" | undefined>(undefined);
-  useEffect(() => {
-    if (readerFile) closedOverlay.current = "file";
-    else if (boardOpen) closedOverlay.current = "board";
-  }, [boardOpen, readerFile]);
-  const wasOverlayOpen = useRef(false);
-  useEffect(() => {
-    if (wasOverlayOpen.current && !overlayOpen && document.activeElement === document.body) {
-      (closedOverlay.current === "file" ? fileButtonRef : boardButtonRef).current?.focus();
-    }
-    wasOverlayOpen.current = overlayOpen;
-  }, [overlayOpen]);
+    dispatch({ type: "board:close" });
+  }, [dispatch]);
 
   const save = history.save;
   const deleted = useRef(new Set<string>());
@@ -369,20 +317,21 @@ function Workspace({
   async function openChild(id: string) {
     const stored = await history.load(id);
     if (!stored?.anchor) return;
-    setChildExpanded(false);
-    setActiveChild({
-      id: stored.id,
-      messages: stored.messages,
-      contextCount: stored.contextCount ?? 0,
-      anchor: stored.anchor,
-      parentId: stored.parentId,
-      quote: stored.anchor.kind === "message" ? stored.anchor.quote : undefined,
+    dispatch({
+      type: "child:open",
+      child: {
+        id: stored.id,
+        messages: stored.messages,
+        contextCount: stored.contextCount ?? 0,
+        anchor: stored.anchor,
+        parentId: stored.parentId,
+        quote: stored.anchor.kind === "message" ? stored.anchor.quote : undefined,
+      },
     });
   }
 
   function startDraft(draft: Omit<ActiveChild, "id">) {
-    setChildExpanded(false);
-    setActiveChild({ id: newConversationId(), ...draft });
+    dispatch({ type: "child:open", child: { id: newConversationId(), ...draft } });
   }
 
   /**
@@ -422,19 +371,15 @@ function Workspace({
             await refreshChildren(parentId);
           }
         })
-        .then(() =>
-          setActiveChild((current) =>
-            current && current.id === id ? { ...current, messages } : current,
-          ),
-        );
+        .then(() => dispatch({ type: "child:messages", id, messages }));
     },
-    [saveChild, loadByFile, refreshChildren, refreshLearning],
+    [saveChild, loadByFile, refreshChildren, refreshLearning, dispatch],
   );
 
   /** 画板里框选的那块开子会话：图片先进输入框，提问之后才建记录。 */
   function askFromBoard(file: File) {
     boardSaver.current?.flush();
-    setBoardOpen(false);
+    dispatch({ type: "board:close" });
     draftChild(boardAnchorId(session.id), { files: [file] });
   }
 
@@ -451,11 +396,10 @@ function Workspace({
     startDraft({ messages: [], contextCount: 0, anchor, ...extra });
   }
 
-  /** 打开文件时收起画板：两块浮层同时出现会挡住内容。 */
+  /** 打开文件时收起画板：两块浮层同时出现会挡住内容（状态机里 reader:open 已经这么做）。 */
   function openReader(picked: File) {
     boardSaver.current?.flush();
-    setBoardOpen(false);
-    setReader((current) => ({ file: picked, key: (current?.key ?? 0) + 1 }));
+    dispatch({ type: "reader:open", file: picked });
   }
 
   /** 模型要看画板时导出整块画板；空画板返回 undefined。 */
@@ -490,15 +434,11 @@ function Workspace({
     [session.id],
   );
 
-  /** 换会话前把抽屉、子会话、画板、阅读器都收起来。 */
+  /** 换会话前把抽屉、子会话、画板、阅读器都收起来（面板和问卷不动）。 */
   function resetViews() {
     boardSaver.current?.flush();
     setPrefill(undefined);
-    setDrawerOpen(false);
-    setActiveChild(undefined);
-    setChildExpanded(false);
-    setBoardOpen(false);
-    setReader(undefined);
+    dispatch({ type: "views:reset" });
   }
 
   function startNew(autoSend?: string, quote?: string) {
@@ -511,7 +451,7 @@ function Workspace({
 
   /** 离开问卷：记下「以后再说」，之后只能从设置或个人资料里进。 */
   function closeSurvey() {
-    setSurveyOpen(false);
+    dispatch({ type: "survey:close" });
     onPreferences(updatePreferences({ ...getPreferences(), surveyDismissed: true }));
     survey.refresh();
     refreshLearning();
@@ -539,7 +479,7 @@ function Workspace({
   async function openSource(source: BookmarkSource) {
     const stored = await history.load(source.conversation_id);
     if (!stored) return;
-    setNotebookOpen(false);
+    dispatch({ type: "drawer:close", name: "notebook" });
     if (stored.anchor) {
       await openChild(stored.id);
       return;
@@ -567,8 +507,7 @@ function Workspace({
     boardSaver.current?.flush();
     await history.remove(id);
     void (await boardStore()).clear(id);
-    setActiveChild(undefined);
-    setChildExpanded(false);
+    dispatch({ type: "child:close" });
     if (id === session.id) startNew();
   }
 
@@ -594,44 +533,31 @@ function Workspace({
       onLoadMore={history.loadMore}
       profile={{
         ...card,
-        onOpen: () => {
-          setDrawerOpen(false);
-          setSheet({ view: "profile" });
-        },
+        onOpen: () => dispatch({ type: "sheet:open", sheet: { view: "profile" } }),
       }}
       learning={
         capabilities.learning
           ? {
               dueCount: summary.dueCount,
-              onOpen: () => {
-                setDrawerOpen(false);
-                setLearningOpen(true);
-              },
+              onOpen: () => dispatch({ type: "drawer:open", name: "learning" }),
             }
           : undefined
       }
       onOpenNotebook={
         capabilities.learning
           ? () => {
-              setDrawerOpen(false);
               // 清掉上一次的跳转目标，再点同一条来源才会重新滚动。
               setSession((current) => ({ ...current, scrollTo: undefined }));
-              setNotebookOpen(true);
+              dispatch({ type: "drawer:open", name: "notebook" });
             }
           : undefined
       }
       onOpenBank={
         capabilities.bank
-          ? () => {
-              setDrawerOpen(false);
-              setBankOpen(true);
-            }
+          ? () => dispatch({ type: "drawer:open", name: "bank" })
           : undefined
       }
-      onOpenSettings={() => {
-        setDrawerOpen(false);
-        setSheet({ view: "settings" });
-      }}
+      onOpenSettings={() => dispatch({ type: "sheet:open", sheet: { view: "settings" } })}
     />
   );
 
@@ -710,8 +636,8 @@ function Workspace({
         </aside>
       ) : (
         <Drawer
-          open={drawerOpen}
-          onClose={() => setDrawerOpen(false)}
+          open={drawers.sidebar}
+          onClose={() => dispatch({ type: "drawer:close", name: "sidebar" })}
           placement="left"
           size={290}
           closable={false}
@@ -732,7 +658,7 @@ function Workspace({
               type="text"
               icon={<MenuOutlined />}
               aria-label="会话列表"
-              onClick={() => setDrawerOpen(true)}
+              onClick={() => dispatch({ type: "drawer:open", name: "sidebar" })}
             />
           )}
           <span className="topbar-title">{title}</span>
@@ -753,9 +679,8 @@ function Workspace({
             aria-label="画板"
             aria-pressed={boardOpen}
             onClick={() => {
-              setReader(undefined);
               if (boardOpen) closeBoard();
-              else setBoardOpen(true);
+              else dispatch({ type: "board:open" });
             }}
           >
             画板
@@ -849,7 +774,7 @@ function Workspace({
           onQuoteText={(text) => void askFromFile({ quote: text })}
           onQuoteImage={(cropped) => void askFromFile({ files: [cropped] })}
           onBookmark={capabilities.learning ? (text) => void bookmarkFromFile(text) : undefined}
-          onClose={() => setReader(undefined)}
+          onClose={() => dispatch({ type: "reader:close" })}
           onPage={(page) => setReaderPage({ key: readerKey, page })}
         />
       )}
@@ -871,10 +796,7 @@ function Workspace({
       {/* 放大时抽屉铺满整个窗口，看起来就是主会话页面；会话本身不重挂载，流式输出不会中断。 */}
       <Drawer
         open={activeChild !== undefined}
-        onClose={() => {
-          setChildExpanded(false);
-          setActiveChild(undefined);
-        }}
+        onClose={() => dispatch({ type: "child:close" })}
         placement="right"
         size={childExpanded ? "100%" : "min(480px, 100vw)"}
         title={
@@ -883,10 +805,7 @@ function Workspace({
               type="text"
               size="small"
               icon={<ArrowLeftOutlined />}
-              onClick={() => {
-                setChildExpanded(false);
-                setActiveChild(undefined);
-              }}
+              onClick={() => dispatch({ type: "child:close" })}
             >
               返回主会话
             </Button>
@@ -901,7 +820,7 @@ function Workspace({
               type="text"
               size="small"
               icon={<ExpandOutlined />}
-              onClick={() => setChildExpanded(true)}
+              onClick={() => dispatch({ type: "child:expand", expanded: true })}
             >
               放大
             </Button>
@@ -914,14 +833,14 @@ function Workspace({
 
       {capabilities.learning && (
         <NotebookPanel
-          open={notebookOpen}
-          onClose={() => setNotebookOpen(false)}
+          open={drawers.notebook}
+          onClose={() => dispatch({ type: "drawer:close", name: "notebook" })}
           onAsk={(text) => {
-            setNotebookOpen(false);
+            dispatch({ type: "drawer:close", name: "notebook" });
             startNew(undefined, limitQuote(text));
           }}
           onQuiz={(text) => {
-            setNotebookOpen(false);
+            dispatch({ type: "drawer:close", name: "notebook" });
             startNew(quizPrompt(text));
           }}
           onOpenSource={(source) => void openSource(source)}
@@ -931,10 +850,10 @@ function Workspace({
 
       {capabilities.bank && (
         <BankPanel
-          open={bankOpen}
-          onClose={() => setBankOpen(false)}
+          open={drawers.bank}
+          onClose={() => dispatch({ type: "drawer:close", name: "bank" })}
           onAsk={(text) => {
-            setBankOpen(false);
+            dispatch({ type: "drawer:close", name: "bank" });
             startNew(undefined, limitQuote(text));
           }}
           onBookmark={capabilities.learning ? (text) => void bookmark(text) : undefined}
@@ -947,26 +866,22 @@ function Workspace({
 
       {capabilities.learning && (
         <LearningPanel
-          open={learningOpen}
+          open={drawers.learning}
           tab={learningTab}
           onTabChange={setLearningTab}
-          onClose={() => setLearningOpen(false)}
+          onClose={() => dispatch({ type: "drawer:close", name: "learning" })}
           onReview={(names) => {
-            setLearningOpen(false);
+            dispatch({ type: "drawer:close", name: "learning" });
             startNew(reviewPrompt(names));
           }}
           onAsk={(text) => {
-            setLearningOpen(false);
+            dispatch({ type: "drawer:close", name: "learning" });
             startNew(text);
           }}
-          onOpenProfile={() => {
-            setLearningOpen(false);
-            setSheet({ view: "profile" });
-          }}
+          onOpenProfile={() => dispatch({ type: "sheet:open", sheet: { view: "profile" } })}
           onRegrade={(questionId, text) => {
-            setLearningOpen(false);
             setBankTarget({ questionId, text });
-            setBankOpen(true);
+            dispatch({ type: "drawer:open", name: "bank" });
           }}
           onChanged={refreshLearning}
         />
@@ -989,10 +904,7 @@ function Workspace({
             capabilities.learning && survey.status !== undefined
               ? {
                   status: survey.status,
-                  onOpen: () => {
-                    setSheet(undefined);
-                    setSurveyOpen(true);
-                  },
+                  onOpen: () => dispatch({ type: "survey:open" }),
                 }
               : undefined
           }
@@ -1001,27 +913,25 @@ function Workspace({
             // 首次启动填完地址就直接回到对话，不用再点一次关闭。
             if (firstRun) {
               setFirstRun(false);
-              setSheet(undefined);
+              dispatch({ type: "sheet:close" });
             }
           }}
           onPreferences={onPreferences}
-          onClose={() => setSheet(undefined)}
-          onOpenProfile={(focus) => setSheet({ view: "profile", focus, from: "settings" })}
+          onClose={() => dispatch({ type: "sheet:close" })}
+          onOpenProfile={(focus) =>
+            dispatch({ type: "sheet:open", sheet: { view: "profile", focus, from: "settings" } })
+          }
           onOpenLearning={
             capabilities.learning
               ? () => {
-                  setSheet(undefined);
                   setLearningTab("learning");
-                  setLearningOpen(true);
+                  dispatch({ type: "drawer:open", name: "learning" });
                 }
               : undefined
           }
           onOpenNotebook={
             capabilities.learning
-              ? () => {
-                  setSheet(undefined);
-                  setNotebookOpen(true);
-                }
+              ? () => dispatch({ type: "drawer:open", name: "notebook" })
               : undefined
           }
           onClearHistory={() => void clearHistory()}
@@ -1038,39 +948,34 @@ function Workspace({
               ? {
                   status: survey.status,
                   updatedAt: survey.updatedAt,
-                  onOpen: () => {
-                    setSheet(undefined);
-                    setSurveyOpen(true);
-                  },
+                  onOpen: () => dispatch({ type: "survey:open" }),
                 }
               : undefined
           }
-          onClose={() => setSheet(undefined)}
-          onBack={sheet.from === "settings" ? () => setSheet({ view: "settings" }) : undefined}
+          onClose={() => dispatch({ type: "sheet:close" })}
+          onBack={sheetUp ? () => dispatch({ type: "sheet:back" }) : undefined}
           onOpenSettings={
-            sheet.from === "settings" ? undefined : () => setSheet({ view: "settings" })
+            sheet.from === "settings"
+              ? undefined
+              : () => dispatch({ type: "sheet:open", sheet: { view: "settings" } })
           }
           onOpenLearning={(tab) => {
-            setSheet(undefined);
             setLearningTab(tab);
-            setLearningOpen(true);
+            dispatch({ type: "drawer:open", name: "learning" });
           }}
           onOpenNotebook={
             capabilities.learning
-              ? () => {
-                  setSheet(undefined);
-                  setNotebookOpen(true);
-                }
+              ? () => dispatch({ type: "drawer:open", name: "notebook" })
               : undefined
           }
           onOpenAnswers={
             capabilities.learning
-              ? () => setSheet({ view: "answers", back: { focus: sheet.focus, from: sheet.from } })
+              ? () => dispatch({ type: "sheet:forward", view: "answers" })
               : undefined
           }
           onOpenExams={
             capabilities.learning
-              ? () => setSheet({ view: "exams", back: { focus: sheet.focus, from: sheet.from } })
+              ? () => dispatch({ type: "sheet:forward", view: "exams" })
               : undefined
           }
           onChanged={refreshLearning}
@@ -1079,10 +984,10 @@ function Workspace({
 
       {sheet?.view === "answers" && (
         <AnswerHistory
-          onClose={() => setSheet(undefined)}
-          onBack={() => setSheet({ view: "profile", ...(sheet.back ?? {}) })}
+          onClose={() => dispatch({ type: "sheet:close" })}
+          onBack={() => dispatch({ type: "sheet:back" })}
           onAsk={(text) => {
-            setSheet(undefined);
+            dispatch({ type: "sheet:close" });
             startNew();
             // 指令要进输入框，不能塞进引用槽：否则会被当成「解释这段内容」，模型直接讲答案。
             setPrefill({ id: Date.now(), text, files: [] });
@@ -1092,8 +997,8 @@ function Workspace({
 
       {sheet?.view === "exams" && (
         <ExamHistory
-          onClose={() => setSheet(undefined)}
-          onBack={() => setSheet({ view: "profile", ...(sheet.back ?? {}) })}
+          onClose={() => dispatch({ type: "sheet:close" })}
+          onBack={() => dispatch({ type: "sheet:back" })}
         />
       )}
 

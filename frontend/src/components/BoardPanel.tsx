@@ -6,28 +6,31 @@ import { useBoardHistory } from "../hooks/useBoardHistory";
 import { useBoardWatcher } from "../hooks/useBoardWatcher";
 import { boardGlance } from "../lib/api";
 import {
-  type BoardPoint,
   type BoardRect,
   type BoardTool,
-  PEN_WIDTH,
   type Stroke,
   type Vec,
   boardImage,
   boardSignature,
   clampPoint,
   drawStroke,
-  eraseStrokes,
   inkBottom,
-  inkPressure,
-  normalizeRect,
   renderStrokes,
 } from "../lib/board";
+import {
+  type GestureAction,
+  type GestureContext,
+  type GestureEvent,
+  type GestureState,
+  initialGesture,
+  isDrawing,
+  reduceBoardGesture,
+} from "../lib/boardGesture";
 import type { BoardReferenceInfo } from "../lib/boardReference";
 import {
   boardContext,
   canvasRatio,
   clampScroll,
-  dragScroll,
   hasAbove,
   hasBelow,
   maxScroll,
@@ -76,10 +79,6 @@ interface BoardPanelProps {
   onClose: () => void;
 }
 
-/** 两个采样点离得比这近（以画板宽度为单位）就当没动，免得手抖攒出一堆点。 */
-const MIN_POINT_DISTANCE = 0.002;
-/** 用过笔之后，单指拖动超过这么多像素才算滚动，轻点还是忽略。 */
-const TAP_SLOP_PX = 8;
 /** 旁观用的图小一点，省流量；看出明显错误不需要高清。 */
 const WATCH_WIDTH = 640;
 const NOTE_FADE_MS = 60_000;
@@ -132,37 +131,27 @@ export const BoardPanel = memo(function BoardPanel({
   const [sending, setSending] = useState(false);
   const [referenceOpen, setReferenceOpen] = useState(false);
   const [reference, setReference] = useState<BoardReferenceInfo>();
-  // 正在画的这一笔只放在 ref 里，每个点直接接着画到画布上，不走 React 状态：
-  // 一笔的 down/move/up 可能在同一个事件循环里处理完，读 state 会拿到旧值。
-  const draft = useRef<Stroke | undefined>(undefined);
-  /** draft 里已经定型、画到画布上的段数。 */
+  // 手势状态只放在 ref 里、不进 React 状态：一笔的 down/move/up 可能在同一个事件循环里
+  // 处理完，读 state 会拿到旧值；画到一半的点也不该触发重渲染。规则本身在 boardGesture.ts。
+  const gesture = useRef<GestureState>(initialGesture());
+  /** 刚画的这一笔已经定型、画到画布上的段数（只是增量绘制的进度，手势不管画布）。 */
   const drawn = useRef(0);
+  /** 最新笔迹：橡皮和抬笔要基于它算，事件里不能读到上一次渲染的那一份。 */
+  const strokesRef = useRef(strokes);
+  useLayoutEffect(() => {
+    strokesRef.current = strokes;
+  });
   const [selection, setSelection] = useState<BoardRect>();
-  const erasing = useRef(false);
-  /** 这一次拖动是否已经擦掉过笔迹：第一笔记一个撤销点，之后并进去。 */
-  const erased = useRef(false);
-  const selectionStart = useRef<Vec | undefined>(undefined);
-  /** 用过触控笔之后，手指（手掌）碰到画板不再落笔，跟备忘录的"只用 Apple Pencil 绘画"一样。 */
-  const penSeen = useRef(false);
-  const pointers = useRef(new Map<number, { x: number; y: number; type: string }>());
-  /** 这次落笔 / 擦除 / 框选归哪个指针；手写时别的手掌事件不能插进来。 */
-  const drawingPointer = useRef<number | undefined>(undefined);
-  const pan = useRef<{ pointerId: number; startY: number; scroll: number } | undefined>(undefined);
-  /** 已经用过笔时，单指落下先当作可能的轻点；拖过阈值才转成滚动。 */
-  const tap = useRef<{ pointerId: number; x: number; y: number } | undefined>(undefined);
   const scrollRaf = useRef<number | undefined>(undefined);
   const hideScroll = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // wheel 的原生监听只在挂载时绑一次，调最新一次渲染的 dispatch（函数声明会提升）。
+  const dispatchRef = useRef(dispatch);
+  useLayoutEffect(() => {
+    dispatchRef.current = dispatch;
+  });
 
   const bottom = useMemo(() => inkBottom(strokes), [strokes]);
   const signature = useMemo(() => boardSignature(strokes), [strokes]);
-
-  const cancelDraft = useCallback(() => {
-    if (!draft.current) return;
-    draft.current = undefined;
-    drawn.current = 0;
-    setInking(false);
-    setPaint((count) => count + 1);
-  }, []);
 
   const showScrollBar = useCallback(() => {
     setScrolling(true);
@@ -201,7 +190,7 @@ export const BoardPanel = memo(function BoardPanel({
   // 切换侧边 / 全屏、旋转、改窗口大小：视口顶部对应的 y 不变，只夹回合法范围。
   // 手指还按着的时候不夹（擦掉一笔会让 inkBottom 变小，视口跟着跳会把后面的擦除带到别的笔上）。
   useEffect(() => {
-    if (drawingPointer.current !== undefined) return;
+    if (isDrawing(gesture.current.phase)) return;
     const clamped = clampScroll(scrollRef.current, bottom, viewHeight);
     if (clamped === scrollRef.current) return;
     scrollRef.current = clamped;
@@ -221,7 +210,8 @@ export const BoardPanel = memo(function BoardPanel({
     if (!context) return;
     const view = { scale: canvas.width, x: 0, y: scrollY };
     renderStrokes(context, strokes, view);
-    if (draft.current) drawn.current = drawStroke(context, draft.current, view);
+    const phase = gesture.current.phase;
+    if (phase.kind === "draw") drawn.current = drawStroke(context, phase.stroke, view);
   }, [size, strokes, scrollY, paint]);
 
   // 尺寸变化可能每帧都来（切模式、旋转、软键盘），合并到一帧里只调一次 setState。
@@ -276,38 +266,22 @@ export const BoardPanel = memo(function BoardPanel({
       const canvas = canvasRef.current;
       if (!canvas || event.ctrlKey) return;
       event.preventDefault();
-      cancelDraft();
-      scrollTo(scrollRef.current + wheelDelta(event, canvas.clientWidth));
+      dispatchRef.current({ type: "wheel", delta: wheelDelta(event, canvas.clientWidth) });
     };
     panel.addEventListener("wheel", onWheel, { passive: false });
     return () => panel.removeEventListener("wheel", onWheel);
-  }, [cancelDraft, scrollTo]);
+  }, []);
 
   // 进入全屏把焦点移进面板，Esc / 关闭后交给 App 还给打开它的按钮。
   useEffect(() => {
     if (full) panelRef.current?.focus();
   }, [full]);
 
-  function startPan(pointerId: number, clientY: number) {
-    // 两指滚动或手掌拖动时，这一笔不能再留着；也不记撤销点。
-    cancelDraft();
-    drawingPointer.current = undefined;
-    erasing.current = false;
-    erased.current = false;
-    selectionStart.current = undefined;
-    pan.current = { pointerId, startY: clientY, scroll: scrollRef.current };
-  }
-
   /** 画板坐标：以宽度为单位，加上视口偏移。 */
   function pointAt(canvas: HTMLCanvasElement, clientX: number, clientY: number): Vec {
-    return clampPoint(toBoardPoint(clientX, clientY, canvas.getBoundingClientRect(), scrollRef.current));
-  }
-
-  function erase(point: Vec) {
-    const next = eraseStrokes(strokes, point);
-    if (next.length === strokes.length) return;
-    commit(next, erased.current);
-    erased.current = true;
+    return clampPoint(
+      toBoardPoint(clientX, clientY, canvas.getBoundingClientRect(), scrollRef.current),
+    );
   }
 
   /** 把一笔新增的点接着画到画布上。 */
@@ -318,155 +292,104 @@ export const BoardPanel = memo(function BoardPanel({
     drawn.current = drawStroke(context, stroke, view, drawn.current);
   }
 
+  /** 手势算出来的动作：这里只落到画布、撤销栈和视口上。 */
+  function run(actions: GestureAction[], canvas: HTMLCanvasElement | null) {
+    for (const action of actions) {
+      switch (action.type) {
+        case "startStroke":
+          drawn.current = 0;
+          setInking(true);
+          if (canvas) extend(canvas, action.stroke);
+          break;
+        case "appendStroke":
+          if (canvas) extend(canvas, action.stroke);
+          break;
+        case "commitStroke":
+          drawn.current = 0;
+          setInking(false);
+          strokesRef.current = action.strokes;
+          commit(action.strokes);
+          break;
+        case "cancelStroke":
+          drawn.current = 0;
+          setInking(false);
+          setPaint((count) => count + 1);
+          break;
+        case "erase":
+          strokesRef.current = action.strokes;
+          commit(action.strokes, action.amend);
+          break;
+        case "selection":
+          setSelection(action.rect);
+          break;
+        case "scrollTo":
+          scrollTo(action.scroll);
+          break;
+        case "settleView":
+          setViewTick((tick) => tick + 1);
+          break;
+      }
+    }
+  }
+
+  /** 指针事件只在这里读 DOM（坐标、画布宽度），规则交给 boardGesture 的纯函数。 */
+  function dispatch(event: GestureEvent) {
+    const canvas = canvasRef.current;
+    const context: GestureContext = {
+      tool,
+      strokes: strokesRef.current,
+      scroll: scrollRef.current,
+      width: canvas?.clientWidth ?? 0,
+      point: (clientX, clientY) =>
+        canvas ? pointAt(canvas, clientX, clientY) : { x: 0, y: scrollRef.current },
+    };
+    const result = reduceBoardGesture(gesture.current, event, context);
+    gesture.current = result.state;
+    run(result.actions, canvas);
+  }
+
   function handleDown(event: React.PointerEvent<HTMLCanvasElement>) {
-    const canvas = event.currentTarget;
-    pointers.current.set(event.pointerId, {
-      x: event.clientX,
-      y: event.clientY,
-      type: event.pointerType,
-    });
     try {
-      canvas.setPointerCapture(event.pointerId);
+      event.currentTarget.setPointerCapture(event.pointerId);
     } catch {
       // 有些环境（老 Safari、合成的指针事件）拿不到指针捕获，不影响按坐标画。
     }
-    if (pan.current) return;
-    if (event.pointerType === "pen") penSeen.current = true;
-    if (event.pointerType === "touch") {
-      // 笔正在写时手掌落下不改手势；只有两根手指才是滚动。
-      const penDown = [...pointers.current.values()].some((pointer) => pointer.type === "pen");
-      if (penDown) return;
-      if (pointers.current.size >= 2) {
-        // 第二根手指落下：改成滚动，刚才那一笔作废。
-        startPan(event.pointerId, event.clientY);
-        return;
-      }
-      if (penSeen.current) {
-        tap.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
-        return;
-      }
-    }
-    drawingPointer.current = event.pointerId;
-    const point = pointAt(canvas, event.clientX, event.clientY);
-    if (tool === "select") {
-      selectionStart.current = point;
-      setSelection(undefined);
-      return;
-    }
-    if (tool === "eraser") {
-      erasing.current = true;
-      erased.current = false;
-      erase(point);
-      return;
-    }
-    const stroke: Stroke = {
-      width: PEN_WIDTH,
-      points: [{ ...point, p: inkPressure(event.pointerType, event.pressure) }],
-    };
-    draft.current = stroke;
-    drawn.current = 0;
-    setInking(true);
-    extend(canvas, stroke);
+    dispatch({
+      type: "down",
+      pointerId: event.pointerId,
+      pointerType: event.pointerType,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      pressure: event.pressure,
+    });
   }
 
   function handleMove(event: React.PointerEvent<HTMLCanvasElement>) {
-    const canvas = event.currentTarget;
-    const active = pan.current;
-    if (active) {
-      if (event.pointerId !== active.pointerId) return;
-      scrollTo(dragScroll(active.scroll, active.startY, event.clientY, canvas.clientWidth));
-      return;
-    }
-    const tapStart = tap.current;
-    if (tapStart) {
-      if (event.pointerId !== tapStart.pointerId) return;
-      if (Math.hypot(event.clientX - tapStart.x, event.clientY - tapStart.y) < TAP_SLOP_PX) return;
-      tap.current = undefined;
-      pan.current = { pointerId: event.pointerId, startY: tapStart.y, scroll: scrollRef.current };
-      scrollTo(dragScroll(scrollRef.current, tapStart.y, event.clientY, canvas.clientWidth));
-      return;
-    }
-    if (drawingPointer.current !== undefined && event.pointerId !== drawingPointer.current) return;
-    // 两指以上只在滚动，不再落笔；笔仍然只认自己的指针。
-    if (pointers.current.size > 1 && event.pointerType === "touch") return;
-    const current = draft.current;
-    if (!current && !erasing.current && !selectionStart.current) return;
-    const point = pointAt(canvas, event.clientX, event.clientY);
-    if (erasing.current) {
-      erase(point);
-      return;
-    }
-    if (selectionStart.current) {
-      setSelection(normalizeRect(selectionStart.current, point));
-      return;
-    }
-    if (!current) return;
-    // 触控笔每秒上报 240 个点，浏览器默认合并成每帧一个，笔迹会有棱角；把被合并的点也捡回来。
-    const raw = event.nativeEvent.getCoalescedEvents?.() ?? [];
-    const added: BoardPoint[] = [];
-    let last = current.points[current.points.length - 1];
-    for (const item of raw.length > 0 ? raw : [event.nativeEvent]) {
-      const next = pointAt(canvas, item.clientX, item.clientY);
-      if (Math.hypot(next.x - last.x, next.y - last.y) < MIN_POINT_DISTANCE) continue;
-      last = { ...next, p: inkPressure(item.pointerType, item.pressure, last.p) };
-      added.push(last);
-    }
-    if (added.length === 0) return;
-    const stroke = { ...current, points: [...current.points, ...added] };
-    draft.current = stroke;
-    extend(canvas, stroke);
+    // 触控笔每秒上报 240 个点，浏览器默认合并成每帧一个，笔迹会有棱角；把被合并的点也交过去。
+    const samples = event.nativeEvent.getCoalescedEvents?.() ?? [];
+    dispatch({
+      type: "move",
+      pointerId: event.pointerId,
+      pointerType: event.pointerType,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      pressure: event.pressure,
+      samples,
+    });
   }
 
   function handleUp(event: React.PointerEvent<HTMLCanvasElement>) {
-    pointers.current.delete(event.pointerId);
-    const active = pan.current;
-    if (active) {
-      if (event.pointerId === active.pointerId) pan.current = undefined;
-      return;
-    }
-    const tapStart = tap.current;
-    if (tapStart) {
-      if (event.pointerId === tapStart.pointerId) tap.current = undefined;
-      return;
-    }
-    if (drawingPointer.current !== undefined && event.pointerId !== drawingPointer.current) return;
-    if (erasing.current) {
-      erasing.current = false;
-      drawingPointer.current = undefined;
-      setViewTick((tick) => tick + 1);
-      return;
-    }
-    if (selectionStart.current) {
-      const canvas = event.currentTarget;
-      const rect = normalizeRect(
-        selectionStart.current,
-        pointAt(canvas, event.clientX, event.clientY),
-      );
-      selectionStart.current = undefined;
-      drawingPointer.current = undefined;
-      // 手一抖点一下就留个框，太小了直接丢掉。
-      setSelection(rect.width * rect.height < 0.002 ? undefined : rect);
-      return;
-    }
-    const stroke = draft.current;
-    drawingPointer.current = undefined;
-    if (!stroke) return;
-    draft.current = undefined;
-    setInking(false);
-    commit([...strokes, stroke]);
+    dispatch({
+      type: "up",
+      pointerId: event.pointerId,
+      clientX: event.clientX,
+      clientY: event.clientY,
+    });
   }
 
   /** 系统手势、掌压或 Pencil 工具栏打断了这一笔：丢掉半笔，不要当成正常抬笔存下来。 */
   function handleCancel(event: React.PointerEvent<HTMLCanvasElement>) {
-    pointers.current.delete(event.pointerId);
-    if (pan.current?.pointerId === event.pointerId) pan.current = undefined;
-    if (tap.current?.pointerId === event.pointerId) tap.current = undefined;
-    drawingPointer.current = undefined;
-    erasing.current = false;
-    erased.current = false;
-    selectionStart.current = undefined;
-    cancelDraft();
-    setViewTick((tick) => tick + 1);
+    dispatch({ type: "cancel", pointerId: event.pointerId });
   }
 
   const [note, setNote] = useState<string>();
@@ -624,7 +547,9 @@ export const BoardPanel = memo(function BoardPanel({
           onPointerMove={handleMove}
           onPointerUp={handleUp}
           onPointerCancel={handleCancel}
-          onLostPointerCapture={(event) => pointers.current.delete(event.pointerId)}
+          onLostPointerCapture={(event) =>
+            dispatch({ type: "release", pointerId: event.pointerId })
+          }
         />
         {selection && (
           <div

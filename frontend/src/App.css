@@ -760,6 +760,9 @@ body {
   cursor: crosshair;
   touch-action: none;
   overscroll-behavior: contain;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .board-select-box {

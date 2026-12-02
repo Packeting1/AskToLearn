@@ -2,6 +2,7 @@ import { ClearOutlined, CloseOutlined, UndoOutlined } from "@ant-design/icons";
 import { Button } from "antd";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
+import { useStylusGuard } from "../../hooks/useStylusGuard";
 import { prepareImage } from "../../lib/images";
 
 interface BoardSnapshot {
@@ -53,6 +54,7 @@ function drawAll(canvas: HTMLCanvasElement, strokes: Stroke[]): void {
 /** 考场里随手算的草稿画板：白纸、可撤销，关掉时导出一张图交给观察。 */
 export function ExamBoard({ number, onClose }: ExamBoardProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  useStylusGuard(canvas);
   const strokes = useRef<Stroke[]>([]);
   const drawing = useRef<Stroke | null>(null);
   const drawingPointer = useRef<number | null>(null);

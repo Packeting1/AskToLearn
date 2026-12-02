@@ -1,5 +1,5 @@
 import { type FetchLike, backendFetch, getConfig } from "./backend";
-import { call } from "./learning";
+import { call } from "./http";
 
 export interface Mistake {
   id: string;

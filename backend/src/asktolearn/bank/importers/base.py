@@ -35,7 +35,7 @@ class ImportContext:
         self.assets = assets
         self.warnings: list[ImportWarning] = []
         self._root = root.resolve()
-        self._copied: dict[Path, str] = {}
+        self._copied: dict[tuple[str, int, Path], str] = {}
         self._claimed: dict[tuple[str, int, str], Path] = {}
 
     def warn(self, subject: str, year: int | None, where: str, message: str) -> None:
@@ -78,9 +78,10 @@ class ImportContext:
         if not resolved.is_relative_to(self._root):
             self.warn(subject, year, label, f"配图路径超出题库目录：{source.name}")
             return None
-        copied = self._copied.get(resolved)
-        if copied is not None:
-            return copied
+        # 同一张图可能被不同科目/年份引用：路径要落在当前这一份的目录里，不能沿用别人的。
+        cached = self._copied.get((subject, year, resolved))
+        if cached is not None:
+            return cached
         name = _safe_name(resolved.name) or f"q{number}{resolved.suffix or '.png'}"
         key = (subject, year, name)
         if key in self._claimed and self._claimed[key] != resolved:
@@ -102,5 +103,5 @@ class ImportContext:
                 self.warn(subject, year, label, f"配图复制失败：{error}")
                 return None
         relative = f"{subject}/{year}/{name}"
-        self._copied[resolved] = relative
+        self._copied[(subject, year, resolved)] = relative
         return relative

@@ -1,7 +1,7 @@
 import { ensureOk } from "./api";
 import { type BankQuestion, type BankSection, type Subject, kindLabel, letters, subjectLabel } from "./bank";
 import { type FetchLike, backendFetch, getConfig } from "./backend";
-import { call } from "./learning";
+import { call, getJson } from "./http";
 
 export type ExamKind = "real" | "simulated";
 export type ExamStatus = "in_progress" | "submitted" | "graded";
@@ -172,10 +172,6 @@ export interface ExamPage {
 }
 
 const backendRequest = backendFetch(getConfig);
-
-async function getJson<T>(path: string, signal?: AbortSignal, request: FetchLike = backendRequest): Promise<T> {
-  return (await call(request, path, "GET", undefined, signal)).json() as Promise<T>;
-}
 
 export async function createExam(
   input: { kind: ExamKind; subject: Subject; paper_id?: string },

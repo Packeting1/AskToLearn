@@ -41,14 +41,15 @@ export function ExamResult({ detail, notice, onExit, onRestart, onGradingDone }:
   const [error, setError] = useState<string>();
   const [grading, setGrading] = useState<{ done: number; total: number }>();
   const [printing, setPrinting] = useState<"paper" | "answers">();
+  const [confirmingAnswers, setConfirmingAnswers] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(
-    () =>
+    (clearError = true) =>
       fetchExamResult(exam.id).then(
         (data) => {
           setResult(data);
-          setError(undefined);
+          if (clearError) setError(undefined);
         },
         (failure) => setError(failure instanceof Error ? failure.message : "成绩取不出来"),
       ),
@@ -70,7 +71,8 @@ export function ExamResult({ detail, notice, onExit, onRestart, onGradingDone }:
       setError(failure instanceof Error ? failure.message : "批改中断了，稍后再试");
     } finally {
       setGrading(undefined);
-      await load();
+      // 刷新分数时不要把刚写的失败原因清掉：学生需要知道为什么分数没变。
+      await load(false);
     }
   }
 
@@ -87,15 +89,7 @@ export function ExamResult({ detail, notice, onExit, onRestart, onGradingDone }:
   }
 
   // 打印的答案卷只能覆盖失分题（结果接口只给失分题），先提醒一句，免得学生以为漏了题。
-  function confirmPrintAnswers() {
-    Modal.confirm({
-      title: "打印答案与解析",
-      content: "打印的答案解析只包含本场失分的题；要看整卷答案请用「导出 Word（含答案）」。继续打印？",
-      okText: "继续打印",
-      cancelText: "取消",
-      onOk: () => setPrinting("answers"),
-    });
-  }
+  const confirmPrintAnswers = () => setConfirmingAnswers(true);
 
   async function restart() {
     setBusy(true);
@@ -371,6 +365,20 @@ export function ExamResult({ detail, notice, onExit, onRestart, onGradingDone }:
           onDone={() => setPrinting(undefined)}
         />
       )}
+
+      <Modal
+        open={confirmingAnswers}
+        title="打印答案与解析"
+        okText="继续打印"
+        cancelText="取消"
+        onOk={() => {
+          setConfirmingAnswers(false);
+          setPrinting("answers");
+        }}
+        onCancel={() => setConfirmingAnswers(false)}
+      >
+        <p>打印的答案解析只包含本场失分的题；要看整卷答案请用「导出 Word（含答案）」。继续打印？</p>
+      </Modal>
     </section>
   );
 }

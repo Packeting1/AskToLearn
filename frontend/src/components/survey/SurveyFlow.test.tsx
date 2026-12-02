@@ -263,7 +263,12 @@ describe("首次问卷", () => {
 
   it("以后再说直接关掉，不发清空请求", async () => {
     const { onClose } = await mount();
-    act(() => byLabel("以后再说")?.click());
+    // 关闭前会先把防抖里的答案写完，所以 onClose 是异步的。
+    await act(async () => {
+      byLabel("以后再说")?.click();
+      await flush();
+    });
+    await flush();
     expect(onClose).toHaveBeenCalled();
     expect(calls.some((call) => call.method === "DELETE")).toBe(false);
   });

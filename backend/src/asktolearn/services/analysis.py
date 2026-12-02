@@ -170,7 +170,9 @@ async def write_analysis(
         async with asyncio.timeout(ANALYSIS_TIMEOUT):
             result = await agent.run(prompt, model_settings=model_settings)
     except Exception as error:  # 超时也是它：asyncio.timeout 抛 TimeoutError
-        raise AnalysisFailed(f"模型没能写出分析：{error or error.__class__.__name__}") from error
+        # 原始异常只记日志：它会带上游地址或响应体，不该原样展示给学生。
+        logger.warning("写学习分析失败", exc_info=error)
+        raise AnalysisFailed("模型没能写出分析，请稍后再试") from error
     text = result.output.strip()
     if not text:
         raise AnalysisFailed("模型没有给出分析内容")

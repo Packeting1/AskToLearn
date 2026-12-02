@@ -171,6 +171,14 @@ export function SettingsView({
       setResult({ ok: false, text: "先填写后端地址" });
       return;
     }
+    try {
+      const parsed = new URL(nextConfig.baseUrl);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new Error("协议");
+    } catch {
+      // 地址拼错时每个请求都会抛 TypeError，只显示「读不到数据」；在这里挡下来。
+      setResult({ ok: false, text: "地址格式不对，例如 http://192.168.1.10:8000" });
+      return;
+    }
     onSaveConfig(nextConfig);
     setBaseUrl(nextConfig.baseUrl);
     setToken(nextConfig.token);

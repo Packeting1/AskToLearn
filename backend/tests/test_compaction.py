@@ -108,6 +108,26 @@ def test_estimation_counts_text_images_and_per_message_overhead() -> None:
     assert estimate_tokens(with_file) == 1000 + 4
 
 
+def test_estimation_counts_tool_output() -> None:
+    tool = UIMessage.model_validate(
+        {
+            "id": "m0",
+            "role": "assistant",
+            "parts": [
+                {
+                    "type": "tool-search_questions",
+                    "tool_call_id": "t1",
+                    "state": "output-available",
+                    "input": {},
+                    "output": "题" * 100,
+                }
+            ],
+        }
+    )
+    # 工具输出会经 present_history 变成正文发给模型，估算不能把它当成 0。
+    assert estimate_tokens([tool]) == 100 + 4
+
+
 def test_compaction_needs_the_switch_and_the_threshold() -> None:
     short = [_message(0, "user", "什么是极限？")]
     long = [_message(0, "user", "极限" * 200)]

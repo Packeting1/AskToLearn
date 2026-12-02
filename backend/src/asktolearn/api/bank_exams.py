@@ -12,14 +12,23 @@ from collections import Counter
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from pydantic_ai import BinaryContent, ModelSettings
-from pydantic_ai.models import Model
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic_ai import BinaryContent
 
 from asktolearn.api.auth import require_access_token
-from asktolearn.api.bank import QuestionOut, SectionOut, get_bank
-from asktolearn.api.chat import quick_model_settings, require_inline_image, session_id_for
+from asktolearn.api.bank import get_bank
+from asktolearn.api.bank_common import (
+    IMAGE_SUFFIXES,
+    QuestionOut,
+    SectionOut,
+    grade_record,
+    inline_image,
+    question_images,
+    question_out,
+    rubric_for,
+)
+from asktolearn.api.chat import quick_model_settings, session_id_for
 from asktolearn.api.deps import get_services
 from asktolearn.bank import exams as assembly
 from asktolearn.bank import grading
@@ -36,7 +45,6 @@ from asktolearn.bank.models import (
     SUBJECTS,
     Attempt,
     BankSubject,
-    PublicQuestion,
     Question,
     SectionRow,
     answer_choices,
@@ -45,10 +53,10 @@ from asktolearn.bank.models import (
 from asktolearn.bank.store import BankStore
 from asktolearn.runtime import Services
 from asktolearn.services import fsrs
+from asktolearn.services.bank_exercises import snapshot_of
 from asktolearn.services.learning import (
     MAX_CONCEPT_CHARS,
     LearningStore,
-    QuizSnapshot,
     TextMistake,
 )
 
@@ -56,10 +64,6 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/bank/exams", dependencies=[Depends(require_access_token)])
 DOCX_MEDIA = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-ALLOWED_IMAGES = ("image/png", "image/jpeg")
-# 题干附图的单张上限，和批改接口一致：原图多是扫描件，太大的就不给模型了。
-MAX_QUESTION_IMAGE_BYTES = 4 * 1024 * 1024
-_IMAGE_SUFFIXES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
 # 分数是小数算出来的，比较「有没有失分」留一点浮点余量。
 TOLERANCE = 0.001
 
@@ -67,7 +71,7 @@ Bank = Annotated[BankStore, Depends(get_bank)]
 
 
 def get_store(bank: Bank) -> ExamStore:
-    return ExamStore(bank)
+    return bank.exam_store()
 
 
 Store = Annotated[ExamStore, Depends(get_store)]
@@ -357,7 +361,7 @@ def save_answer(exam_id: str, body: SaveAnswerPayload, bank: Bank, store: Store)
         text = None
     image_path = None
     if body.image is not None:
-        image = _inline_image(body.image)
+        image = inline_image(body.image)
         suffix = "png" if image.media_type == "image/png" else "jpg"
         with contextlib.suppress(OSError):
             image_path = bank.save_answer_image(f"exam:{exam_id}:{question.id}", image.data, suffix)
@@ -410,7 +414,11 @@ def submit_exam(
         else:
             pending.append(_pending(question))
             store.save_result(exam_id, question.id, correct=None, score=None, grade=None)
-    store.submit(exam_id, score=_total(store.answers(exam_id)))
+    score = _total(store.answers(exam_id))
+    store.submit(exam_id, score=score)
+    # 没有待批的主观题（全选择、主观题都空着）：交卷即完成，不然永远停在「待批改」。
+    if not pending:
+        store.mark_graded(exam_id, score=score)
     updated = _exam_or_404(store, exam_id)
     return SubmitOut(
         exam=_exam_out(updated),
@@ -423,6 +431,7 @@ def submit_exam(
 @router.post("/{exam_id}/grade")
 async def grade_exam(
     exam_id: str,
+    request: Request,
     services: Annotated[Services, Depends(get_services)],
     bank: Bank,
     store: Store,
@@ -436,6 +445,9 @@ async def grade_exam(
     if not pending:
         return GradeOut(exam=_exam_out(test), graded=None, pending=[], remaining=0)
     target = pending[0]
+    # 同一道题刚批过又批一遍多半是连点或重试；和练习的批改共用限流器，键带上考试 id。
+    if not request.app.state.grade_limiter.allow(f"{exam_id}:{target.question_id}"):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "这道题刚批改过，稍等一下")
     question = next(item for item in questions if item.id == target.question_id)
     answer = answers[question.id]
     full = bank.question(question.id)
@@ -447,7 +459,7 @@ async def grade_exam(
     model_settings = quick_model_settings(settings, session_id_for(f"exam-grade:{exam_id}"))
     try:
         async with asyncio.timeout(grading.GRADE_TIMEOUT):
-            rubric = await _rubric_for(
+            rubric = await rubric_for(
                 bank, full, section, services.tutor_agent.model, model_settings
             )
             graded = await grading.grade(
@@ -457,7 +469,7 @@ async def grade_exam(
                 rubric=rubric,
                 text=answer.text,
                 image=image,
-                question_images=_question_images(bank, full, settings.llm_vision),
+                question_images=question_images(bank, full, settings.llm_vision),
                 model_settings=model_settings,
             )
     except TimeoutError as error:
@@ -467,18 +479,7 @@ async def grade_exam(
     except grading.GradeUnavailable as error:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from error
     correct, rating = grading.outcome(graded.score, graded.max_score)
-    record: dict[str, Any] = {
-        "score": graded.score,
-        "max_score": graded.max_score,
-        "correct": correct,
-        "evidence": "direct",
-        "concept": full.topic,
-        "steps": [step.model_dump() for step in graded.steps],
-        "comments": [comment.model_dump() for comment in graded.comments],
-        "errors": [error.model_dump() for error in graded.errors],
-        "summary": graded.summary,
-        "rubric": rubric.model_dump(),
-    }
+    record = grade_record(graded, rubric, concept=full.topic, evidence="direct", correct=correct)
     _save_exam_attempt(bank, exam_id, question, answer, graded, record, correct)
     _record_text_mastery(services.learning, test, question, full, answer, graded, correct, rating)
     store.save_result(exam_id, question.id, correct=correct, score=graded.score, grade=record)
@@ -615,7 +616,7 @@ def _sections(bank: BankStore, questions: list[ExamQuestion]) -> list[SectionOut
     """按卷面顺序分组：同一份材料的小题放回同一个大题里。"""
     grouped: dict[str, list[QuestionOut]] = {}
     for question in questions:
-        grouped.setdefault(question.section_id, []).append(_question_out(public_of(question)))
+        grouped.setdefault(question.section_id, []).append(question_out(public_of(question)))
     sections: list[SectionOut] = []
     for section_id, items in grouped.items():
         row = bank.section(section_id)
@@ -632,28 +633,6 @@ def _sections(bank: BankStore, questions: list[ExamQuestion]) -> list[SectionOut
             )
         )
     return sections
-
-
-def _question_out(question: PublicQuestion) -> QuestionOut:
-    """和题库接口同一形状的公开题：没有答案、解析和参考答案。"""
-    return QuestionOut(
-        id=question.id,
-        paper_id=question.paper_id,
-        section_id=question.section_id,
-        subject=question.subject,
-        year=question.year,
-        number=question.number,
-        kind=question.kind,
-        score=question.score,
-        stem=question.stem,
-        options=list(question.options),
-        images=list(question.images),
-        tags=list(question.tags),
-        topic=question.topic,
-        chapter=question.chapter,
-        verify=question.verify,
-        retired=question.retired,
-    )
 
 
 def _answer_out(answer: ExamAnswer) -> AnswerOut:
@@ -725,16 +704,17 @@ def _record_choice_mastery(
         return
     given = _given(question, answer)
     correct_choices = answer_choices(key.answer) if key is not None else ()
-    snapshot = None
-    # 错题本里的快照是单选格式，多选题存进去会显示成单选的错题，所以只记掌握度。
-    if not correct and len(given) == 1 and len(correct_choices) == 1 and key is not None:
-        snapshot = QuizSnapshot(
-            question=question.stem,
-            options=list(question.options),
-            answer=correct_choices[0],
-            choice=given[0],
+    snapshot = (
+        None
+        if correct or key is None
+        else snapshot_of(
+            stem=question.stem,
+            options=question.options,
             explanation=key.explanation or key.solution or "",
+            given=given,
+            correct_choices=correct_choices,
         )
+    )
     try:
         learning.record_quiz(
             _exam_tool_call_id(exam.id, question),
@@ -894,7 +874,7 @@ def _answer_image_of(bank: BankStore, answer: ExamAnswer, vision: bool) -> Binar
     target = bank.resolve_asset(answer.image_path)
     if target is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "这道题的答案图片找不到了")
-    media_type = _IMAGE_SUFFIXES.get(target.suffix.lower())
+    media_type = IMAGE_SUFFIXES.get(target.suffix.lower())
     if media_type is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "答案图片的格式不支持批改")
     try:
@@ -902,67 +882,6 @@ def _answer_image_of(bank: BankStore, answer: ExamAnswer, vision: bool) -> Binar
     except OSError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, "答案图片读不出来") from error
     return BinaryContent(data=data, media_type=media_type)
-
-
-def _inline_image(data_uri: str) -> BinaryContent:
-    """和批改接口同一套图片限制：只收内嵌的 PNG / JPEG。"""
-    require_inline_image(data_uri)
-    try:
-        image = BinaryContent.from_data_uri(data_uri)
-    except ValueError as error:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "图片数据不正确") from error
-    if image.media_type not in ALLOWED_IMAGES:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "只支持 PNG 或 JPEG 图片")
-    if len(image.data) > grading.MAX_ANSWER_IMAGE_BYTES:
-        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "答案图片不能超过 8 MB")
-    return image
-
-
-def _question_images(bank: BankStore, question: Question, vision: bool) -> list[BinaryContent]:
-    """题干附图也交给模型看；读不出来、太大或没有视觉能力就当没有。"""
-    if not vision:
-        return []
-    images: list[BinaryContent] = []
-    for name in question.images[: grading.MAX_QUESTION_IMAGES]:
-        target = bank.resolve_asset(name)
-        media_type = _IMAGE_SUFFIXES.get(target.suffix.lower()) if target is not None else None
-        if target is None or media_type is None:
-            continue
-        try:
-            data = target.read_bytes()
-        except OSError:
-            continue
-        if len(data) <= MAX_QUESTION_IMAGE_BYTES:
-            images.append(BinaryContent(data=data, media_type=media_type))
-    return images
-
-
-async def _rubric_for(
-    bank: BankStore,
-    question: Question,
-    section: SectionRow | None,
-    model: Model | str | None,
-    model_settings: ModelSettings | None,
-) -> grading.Rubric:
-    """评分表：题库里有就用，没有才让模型生成并缓存；生成失败按要点均分兜底。"""
-    stored = bank.rubric(question.id)
-    if stored is not None:
-        try:
-            return grading.Rubric.model_validate(stored.rubric)
-        except ValidationError:
-            logger.warning("题库里 %s 的评分表不合法，重新生成", question.id)
-    generated = await grading.generate_rubric(
-        model=model, question=question, section=section, model_settings=model_settings
-    )
-    if generated is None:
-        rubric = grading.fallback_rubric(question)
-        source = "fallback"
-    else:
-        rubric = generated
-        source = "ai"
-    with contextlib.suppress(sqlite3.Error, OSError):
-        bank.save_rubric(question.id, rubric.model_dump(), source)
-    return rubric
 
 
 def _save_exam_attempt(

@@ -648,6 +648,8 @@ def test_nothing_before_submitting_reveals_answers(tmp_path: Path) -> None:
     # 没有已作答的主观题，批改什么都不做，也不会借机吐答案。
     graded = client.post(f"/bank/exams/{exam_id}/grade").json()
     assert graded["graded"] is None
+    # 交卷时就没有待批的题：状态直接是已批改，不能永远停在「待批改」。
+    assert graded["exam"]["status"] == "graded"
     assert "answer" not in graded
 
 

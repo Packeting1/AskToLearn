@@ -49,6 +49,12 @@ def as_int(value: object) -> int | None:
     return None
 
 
+def ordered_options(value: object) -> tuple[str, ...]:
+    """选项对象按 A/B/C/D 的键排好；非字符串的值当成空选项，和原来逐项 as_str 一致。"""
+    raw = as_object(value)
+    return tuple(as_str(raw[key]) for key in sorted(raw))
+
+
 def as_float(value: object) -> float | None:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return float(value)

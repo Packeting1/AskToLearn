@@ -104,8 +104,9 @@ def _client(tmp_path: Path, **overrides: object) -> TestClient:
         bank_assets=tmp_path / "bank-assets",
         **overrides,  # type: ignore[arg-type]
     )
-    app = create_app(settings)
+    # 先导入题库再建应用：真题工具在服务构建时按「题库已就绪」决定是否挂给模型。
     _seed(BankStore(settings.bank_path, settings.bank_assets))  # type: ignore[arg-type]
+    app = create_app(settings)
     return TestClient(app, "http://localhost")
 
 

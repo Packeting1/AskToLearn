@@ -132,12 +132,14 @@ function Workspace({
   // iPad 上不能运行后端，首次启动必须先填写服务器地址。
   const [firstRun, setFirstRun] = useState(() => isIOSDevice() && !hasSavedConfig(localStorage));
   const [config, setConfig] = useState(getConfig);
+  /** 个人资料是从哪儿进来的；答题记录 / 试卷历史返回时要原样带回。 */
+  type ProfileBack = { focus?: "memory"; from?: "settings" };
   /** 设置和个人资料共用一个整屏面板；两者可以互相进入。 */
   const [sheet, setSheet] = useState<
     | { view: "settings" }
-    | { view: "profile"; focus?: "memory"; from?: "settings" }
-    | { view: "answers" }
-    | { view: "exams" }
+    | ({ view: "profile" } & ProfileBack)
+    | { view: "answers"; back?: ProfileBack }
+    | { view: "exams"; back?: ProfileBack }
     | undefined
   >(() => (firstRun ? { view: "settings" } : undefined));
   /** 全屏问卷：首启自动弹，或者从设置、个人资料里自己进。 */
@@ -175,7 +177,12 @@ function Workspace({
     strokes: Stroke[];
     updatedAt?: number;
   }>(() => ({ id: session.id, strokes: [] }));
-  const boardStrokes = boardState.id === session.id ? boardState.strokes : [];
+  const boardStrokes = useMemo(
+    () => (boardState.id === session.id ? boardState.strokes : []),
+    [boardState, session.id],
+  );
+  // 指纹是 O(总点数) 的；App 每次重渲染都算一遍会跟着流式回答掉帧。
+  const boardSignatureValue = useMemo(() => boardSignature(boardStrokes), [boardStrokes]);
   /** 正在阅读的文件（PDF / Word / 图片）。key 每打开一次加一：重新打开同一个文件也要当成新的一份。 */
   const [reader, setReader] = useState<{ file: File; key: number }>();
   const readerFile = reader?.file;
@@ -242,7 +249,7 @@ function Workspace({
 
   // 外接键盘（妙控键盘）上按 Esc：先关阅读器；全屏画板先退回侧边，侧边才关掉。
   const overlayOpen = boardOpen || readerFile !== undefined;
-  const modalOpen = sheet !== undefined || activeChild !== undefined;
+  const modalOpen = sheet !== undefined || activeChild !== undefined || surveyOpen;
   useEffect(() => {
     if (!overlayOpen || modalOpen) return;
     const onKey = (event: KeyboardEvent) => {
@@ -322,7 +329,13 @@ function Workspace({
     void boardStore()
       .then(async (store) => ({ strokes: await store.load(id), updatedAt: await store.updatedAt(id) }))
       .then(({ strokes, updatedAt }) => {
-        if (active) setBoardState({ id, strokes, updatedAt });
+        if (!active) return;
+        // 读盘期间可能已经落笔：这份笔迹以本地为准，别被读回来的空画板盖掉（之后还会写盘）。
+        setBoardState((current) =>
+          current.id === id && current.strokes.length > 0
+            ? { ...current, updatedAt }
+            : { id, strokes, updatedAt },
+        );
       });
     return () => {
       active = false;
@@ -492,6 +505,9 @@ function Workspace({
     setSession({ id: newConversationId(), messages: [], autoSend, quote });
     resetViews();
   }
+
+  // 做成稳定引用：题库面板的取数 effect 依赖它，内联箭头会让每次渲染都中止重取。
+  const clearBankTarget = useCallback(() => setBankTarget(undefined), []);
 
   /** 离开问卷：记下「以后再说」，之后只能从设置或个人资料里进。 */
   function closeSurvey() {
@@ -697,7 +713,7 @@ function Workspace({
           open={drawerOpen}
           onClose={() => setDrawerOpen(false)}
           placement="left"
-          width={290}
+          size={290}
           closable={false}
           styles={{ body: { padding: 0 } }}
         >
@@ -787,7 +803,7 @@ function Workspace({
           onOpenChild={(id) => void openChild(id)}
           onQuoteChild={(quote, messageId) => draftChild(messageId, { quote })}
           onQuoteBoard={() => boardImage(boardStrokes, { width: 840 })}
-          boardSignature={boardSignature(boardStrokes)}
+          boardSignature={boardSignatureValue}
           attachBoard={preferences.attachBoard}
           prefill={prefill}
           onBusyChange={setAnswering}
@@ -860,7 +876,7 @@ function Workspace({
           setActiveChild(undefined);
         }}
         placement="right"
-        width={childExpanded ? "100%" : "min(480px, 100vw)"}
+        size={childExpanded ? "100%" : "min(480px, 100vw)"}
         title={
           childExpanded ? (
             <Button
@@ -923,7 +939,7 @@ function Workspace({
           }}
           onBookmark={capabilities.learning ? (text) => void bookmark(text) : undefined}
           target={bankTarget}
-          onTargetUsed={() => setBankTarget(undefined)}
+          onTargetUsed={clearBankTarget}
           vision={capabilities.vision}
           embedding={capabilities.embedding}
         />
@@ -1048,9 +1064,15 @@ function Workspace({
               : undefined
           }
           onOpenAnswers={
-            capabilities.learning ? () => setSheet({ view: "answers" }) : undefined
+            capabilities.learning
+              ? () => setSheet({ view: "answers", back: { focus: sheet.focus, from: sheet.from } })
+              : undefined
           }
-          onOpenExams={capabilities.learning ? () => setSheet({ view: "exams" }) : undefined}
+          onOpenExams={
+            capabilities.learning
+              ? () => setSheet({ view: "exams", back: { focus: sheet.focus, from: sheet.from } })
+              : undefined
+          }
           onChanged={refreshLearning}
         />
       )}
@@ -1058,16 +1080,21 @@ function Workspace({
       {sheet?.view === "answers" && (
         <AnswerHistory
           onClose={() => setSheet(undefined)}
-          onBack={() => setSheet({ view: "profile" })}
+          onBack={() => setSheet({ view: "profile", ...(sheet.back ?? {}) })}
           onAsk={(text) => {
             setSheet(undefined);
-            startNew(undefined, limitQuote(text));
+            startNew();
+            // 指令要进输入框，不能塞进引用槽：否则会被当成「解释这段内容」，模型直接讲答案。
+            setPrefill({ id: Date.now(), text, files: [] });
           }}
         />
       )}
 
       {sheet?.view === "exams" && (
-        <ExamHistory onClose={() => setSheet(undefined)} onBack={() => setSheet({ view: "profile" })} />
+        <ExamHistory
+          onClose={() => setSheet(undefined)}
+          onBack={() => setSheet({ view: "profile", ...(sheet.back ?? {}) })}
+        />
       )}
 
       {surveyVisible && <SurveyFlow onClose={closeSurvey} onAskAI={askAfterSurvey} />}

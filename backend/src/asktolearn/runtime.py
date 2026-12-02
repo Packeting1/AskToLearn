@@ -121,8 +121,19 @@ def build_services(
     if settings.bank_path is not None and settings.bank_assets is not None:
         bank = BankStore(settings.bank_path, settings.bank_assets, settings.bank_report)
     embedder = build_embedder(settings, client)
+    # 没导入题库时别把真题提示词和四个工具挂给模型：它们在每轮请求里都占 token，
+    # 而模型照提示去搜只会拿到"还没有题库"。`/capabilities.bank` 用的是同一个判据。
+    bank_ready = bank is not None and bank.ready()
     try:
-        tutor_agent = build_tutor_agent(settings, memory, learning, plan, survey, bank, embedder)
+        tutor_agent = build_tutor_agent(
+            settings,
+            memory=memory,
+            learning=learning,
+            plan=plan,
+            survey=survey,
+            bank=bank if bank_ready else None,
+            embedder=embedder,
+        )
     except Exception as error:  # 缺少密钥等问题在不同厂商的 provider 里是不同的异常类型
         raise ConfigError(f"模型配置无效：{error}") from error
     summaries = None

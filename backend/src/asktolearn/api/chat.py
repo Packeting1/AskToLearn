@@ -1,7 +1,6 @@
 """聊天接口：用 Vercel AI Data Stream 协议把回答流式推给前端的 `useChat`。"""
 
 import asyncio
-import json
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Any, cast
@@ -86,15 +85,9 @@ def _check_request(body: bytes, settings: Settings) -> RequestData:
     return run_input
 
 
-def _thinking(body: bytes, settings: Settings) -> ThinkingLevel | None:
+def _thinking(run_input: RequestData, settings: Settings) -> ThinkingLevel | None:
     """请求体可以带 `thinking`，让前端为这一次提问选思考强度；不带就用配置里的默认值。"""
-    try:
-        payload: object = json.loads(body)
-    except ValueError:
-        return None  # 不是 JSON，交给 build_run_input 报格式错误
-    if not isinstance(payload, dict):
-        return None
-    value = cast("dict[str, object]", payload).get("thinking")
+    value = (run_input.model_extra or {}).get("thinking")
     if value is None:
         return None
     if value not in THINKING_LEVELS:
@@ -122,7 +115,7 @@ async def chat(request: Request, services: Annotated[Services, Depends(get_servi
     check_content_length(request, settings)
     body = await request.body()
     run_input = _check_request(body, settings)
-    thinking = _thinking(body, settings)
+    thinking = _thinking(run_input, settings)
     session_id = session_id_for(run_input.id)
     model_settings = build_model_settings(settings, session_id, thinking)
     # 摘要不需要深想：用户选的强度（可能是最高档）会让这次多等几十秒，而它发生在响应头之前。

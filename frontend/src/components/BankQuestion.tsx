@@ -61,6 +61,8 @@ export function QuestionPage({
   const [texts, setTexts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string>();
+  // 防双击：state 更新是异步的，同一帧里的第二次点击读到的 busy 还是 false。
+  const inFlight = useRef(new Set<string>());
   // 页面挂载时开始计时，同一页的每一道题共用这个起点。
   const shownAt = useRef<number>(undefined);
 
@@ -92,6 +94,8 @@ export function QuestionPage({
   }, []);
 
   async function send(question: BankQuestion, input: SubmitInput) {
+    if (inFlight.current.has(question.id)) return;
+    inFlight.current.add(question.id);
     setBusy((current) => ({ ...current, [question.id]: true }));
     setError(undefined);
     try {
@@ -100,6 +104,7 @@ export function QuestionPage({
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "提交失败，请稍后再试");
     } finally {
+      inFlight.current.delete(question.id);
       setBusy((current) => ({ ...current, [question.id]: false }));
     }
   }
@@ -225,6 +230,7 @@ export function QuestionPage({
                 result={result}
                 compact={compact}
                 lettersOnly={lettersOnly}
+                disabled={busy[question.id]}
               />
             ) : (
               <>

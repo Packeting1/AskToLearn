@@ -33,7 +33,8 @@ export function BankExamPanel() {
   const [papers, setPapers] = useState<BankPaper[]>();
   const [paperId, setPaperId] = useState<string>();
   const [exams, setExams] = useState<Exam[]>();
-  const [failed, setFailed] = useState(false);
+  const [papersFailed, setPapersFailed] = useState(false);
+  const [examsFailed, setExamsFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string>();
   const [openId, setOpenId] = useState<string>();
@@ -45,45 +46,37 @@ export function BankExamPanel() {
         if (!controller.signal.aborted) setPapers(list);
       },
       () => {
-        if (!controller.signal.aborted) setFailed(true);
+        if (!controller.signal.aborted) setPapersFailed(true);
       },
     );
     return () => controller.abort();
   }, [subject]);
 
-  const loadExams = useCallback(async (signal?: AbortSignal) => {
+  const applyExams = useCallback((list: Exam[] | null) => {
+    if (list === null) {
+      setExams([]);
+      setExamsFailed(true);
+    } else {
+      setExams(list);
+      setExamsFailed(false);
+    }
+  }, []);
+
+  const fetchExamList = useCallback(async (signal?: AbortSignal) => {
     try {
-      const list = await fetchExams(undefined, signal);
-      if (!signal?.aborted) {
-        setExams(list);
-        setFailed(false);
-      }
+      return await fetchExams(undefined, signal);
     } catch {
-      if (!signal?.aborted) {
-        setExams([]);
-        setFailed(true);
-      }
+      return null;
     }
   }, []);
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetchExams(undefined, controller.signal).then(
-      (list) => {
-        if (!controller.signal.aborted) {
-          setExams(list);
-          setFailed(false);
-        }
-      },
-      () => {
-        if (!controller.signal.aborted) {
-          setExams([]);
-          setFailed(true);
-        }
-      },
-    );
+    void fetchExamList(controller.signal).then((list) => {
+      if (!controller.signal.aborted) applyExams(list);
+    });
     return () => controller.abort();
-  }, []);
+  }, [applyExams, fetchExamList]);
 
   function changeSubject(next: Subject) {
     setSubject(next);
@@ -101,7 +94,7 @@ export function BankExamPanel() {
     try {
       const exam = await createExam({ kind, subject, paper_id: kind === "real" ? paperId : undefined });
       setOpenId(exam.id);
-      await loadExams();
+      applyExams(await fetchExamList());
     } catch (failure) {
       setNotice(failure instanceof Error ? failure.message : "组卷失败，检查题库是否已导入。");
     } finally {
@@ -141,7 +134,7 @@ export function BankExamPanel() {
             按该科最近一年卷面结构抽题，考点按近十年频率加权，年份尽量分散；题目全部取自题库，不编题。时长 180 分钟。
           </p>
         )}
-        {failed && <Alert type="warning" showIcon title="题库读不出来，确认后端已导入真题。" />}
+        {papersFailed && <Alert type="warning" showIcon title="题库读不出来，确认后端已导入真题。" />}
         {notice && <Alert type="info" showIcon title={notice} />}
         <Button type="primary" icon={<PlusOutlined />} loading={busy} onClick={() => void create()}>
           开始考试
@@ -150,6 +143,7 @@ export function BankExamPanel() {
 
       <section className="exam-history">
         <h4 className="learning-subhead">历史</h4>
+        {examsFailed && <Alert type="warning" showIcon title="考试记录读不出来，稍后再试。" />}
         {exams === undefined ? (
           <Spin className="learning-loading" />
         ) : exams.length === 0 ? (
@@ -181,7 +175,11 @@ export function BankExamPanel() {
                     okText="删除"
                     cancelText="取消"
                     onConfirm={() =>
-                      void deleteExam(exam.id).then(() => setExams((list) => list?.filter((item) => item.id !== exam.id)))
+                      void deleteExam(exam.id)
+                        .then(() =>
+                          setExams((list) => list?.filter((item) => item.id !== exam.id)),
+                        )
+                        .catch(() => setNotice("这场考试没能删掉，稍后再试。"))
                     }
                   >
                     <Button size="small" danger>
@@ -200,7 +198,7 @@ export function BankExamPanel() {
           examId={openId}
           onClose={() => {
             setOpenId(undefined);
-            void loadExams();
+            void fetchExamList().then(applyExams);
           }}
         />
       )}

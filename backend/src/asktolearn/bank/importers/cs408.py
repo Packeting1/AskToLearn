@@ -21,6 +21,7 @@ from asktolearn.bank.models import (
     as_list,
     as_object,
     as_str,
+    ordered_options,
     parse_choice_letters,
     unique,
 )
@@ -179,7 +180,7 @@ def _paper(
     questions: list[ImportedQuestion] = []
     for item in sorted(singles, key=_number):
         try:
-            questions.append(_single(ctx, item, letters, meta))
+            questions.append(_single(ctx, item, letters, meta, year))
         except (KeyError, TypeError, ValueError) as error:
             failed += 1
             ctx.warn(SUBJECT, year, f"第 {item.get('num')} 题", f"解析失败：{error}")
@@ -216,7 +217,7 @@ def _number(item: dict[str, Any]) -> int:
 
 
 def _single(
-    ctx: ImportContext, item: dict[str, Any], letters: dict[str, str], meta: _Meta
+    ctx: ImportContext, item: dict[str, Any], letters: dict[str, str], meta: _Meta, year: int
 ) -> ImportedQuestion:
     number = as_int(item.get("num"))
     if number is None:
@@ -225,7 +226,7 @@ def _single(
     if not stem:
         raise ValueError("题干是空的")
     raw_options = as_object(item.get("options"))
-    options = tuple(as_str(raw_options[key]) for key in sorted(raw_options))
+    options = ordered_options(raw_options)
     answer_letter = as_str(item.get("answer")).strip().upper()
     if not options and answer_letter:
         # 2009-04、2010-03、2017-08 的四个选项画在一张图里（imgs），源数据没有文字选项。
@@ -245,7 +246,7 @@ def _single(
         verify = "single_source"
         ctx.warn(
             SUBJECT,
-            as_int(item.get("year")) or 0,
+            year,
             f"第 {number} 题",
             f"单选答案和 2157yy 不一致：chiyunxian {answer_letter} / 2157yy {letters[identifier]}",
         )
@@ -257,7 +258,7 @@ def _single(
         copied = ctx.copy_asset(
             ctx.path(f"chiyunxian__408/{name}"),
             SUBJECT,
-            as_int(item.get("year")) or 0,
+            year,
             number,
             f"第 {number} 题",
         )

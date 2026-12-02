@@ -1,5 +1,6 @@
 import base64
 import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -11,9 +12,10 @@ from pydantic_ai import ModelResponse
 from pydantic_ai.messages import ModelMessage, TextPart, ThinkingPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
+import asktolearn
 from asktolearn.app import create_app
 from asktolearn.config import OFFLINE_MODEL, Settings
-from asktolearn.runtime import ConfigError
+from asktolearn.runtime import SECRET_FIELDS, VALUE_FIELDS, ConfigError
 
 LOCAL = "http://localhost"
 SECRET = "sk-very-secret"
@@ -492,3 +494,16 @@ def test_probe_with_unreachable_server_is_a_readable_failure() -> None:
         "audio_base64": None,
         "media_type": None,
     }
+
+
+def test_the_admin_page_has_an_input_for_every_editable_field() -> None:
+    static = Path(asktolearn.__file__).parent / "static" / "admin.html"
+    html = static.read_text(encoding="utf-8")
+    fields = set(re.findall(r'data-field="([^"]+)"', html))
+    secrets = set(re.findall(r'data-secret="([^"]+)"', html))
+
+    # 配置页和 runtime 的字段清单是手写的两份，漏一条就是「保存成功但改不了」。
+    assert fields == set(VALUE_FIELDS)
+    assert secrets == set(SECRET_FIELDS)
+    for name in SECRET_FIELDS:
+        assert f'data-clear="{name}"' in html

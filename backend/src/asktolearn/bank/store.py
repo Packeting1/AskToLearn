@@ -4,6 +4,8 @@
 文件不存在时要返回 404 而不是自动建一个空库，所以读路径都先看文件在不在。
 """
 
+from __future__ import annotations
+
 import contextlib
 import hashlib
 import json
@@ -12,7 +14,7 @@ import sqlite3
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from asktolearn.bank.models import (
     AnswerShare,
@@ -43,29 +45,52 @@ from asktolearn.bank.models import (
 from asktolearn.bank.schema import SCHEMA
 from asktolearn.services.database import Database
 
+if TYPE_CHECKING:
+    from asktolearn.bank.exam_store import ExamStore
+
 _PAPER_COLUMNS = (
     "p.id, p.subject, p.year, p.title, p.score_total, p.duration_min, p.source, p.imported_at"
 )
 _PAPER_COUNT = (
     "(SELECT COUNT(*) FROM questions q WHERE q.paper_id = p.id AND q.retired = 0) AS questions"
 )
-_PUBLIC_COLUMNS = (
-    "q.id, q.paper_id, q.section_id, p.subject, p.year, q.number, q.kind, q.score, q.stem,"
-    " q.options, q.images, q.tags, q.topic, q.chapter, q.verify, q.retired"
+_PUBLIC_FIELDS = (
+    "q.id",
+    "q.paper_id",
+    "q.section_id",
+    "p.subject",
+    "p.year",
+    "q.number",
+    "q.kind",
+    "q.score",
+    "q.stem",
+    "q.options",
+    "q.images",
+    "q.tags",
+    "q.topic",
+    "q.chapter",
+    "q.verify",
+    "q.retired",
 )
+_PUBLIC_COLUMNS = ", ".join(_PUBLIC_FIELDS)
+# 取公开列的查询会在这几列后面追加自己的列（如材料、已存的文本指纹），下标要从这里算。
+_PUBLIC_FIELD_COUNT = len(_PUBLIC_FIELDS)
 _FULL_COLUMNS = f"{_PUBLIC_COLUMNS}, q.answer, q.explanation, q.solution, q.source"
 _SECTION_COLUMNS = "id, idx, title, kind, score, material, instructions"
 
 # 选择题为 1 个正确选项（单选/选择/完形/阅读/新题型），多的算多选，其余算文本题。
 _CHOICE_LENGTH = "json_array_length(q.answer, '$.choices')"
 # 一行都没有时 SUM 是 NULL（筛到空集合就是这样），所以每项都要 COALESCE。
+# LEFT JOIN 的试卷还带着一行空题，用 q.id IS NULL 把它排除；INNER JOIN 下这段判断不起作用。
 _COUNT_COLUMNS = (
-    "COUNT(*) AS questions,"
-    " COALESCE(SUM(COALESCE(q.score, 0)), 0) AS score,"
-    f" COALESCE(SUM(CASE WHEN {_CHOICE_LENGTH} = 1 THEN 1 ELSE 0 END), 0) AS single,"
-    f" COALESCE(SUM(CASE WHEN {_CHOICE_LENGTH} > 1 THEN 1 ELSE 0 END), 0) AS multiple,"
-    " COALESCE(SUM(CASE WHEN json_type(q.answer, '$.choices') = 'array' THEN 0 ELSE 1 END), 0)"
-    " AS text"
+    "COUNT(q.id) AS questions,"
+    " COALESCE(SUM(CASE WHEN q.id IS NULL THEN 0 ELSE COALESCE(q.score, 0) END), 0) AS score,"
+    f" COALESCE(SUM(CASE WHEN q.id IS NULL THEN 0 WHEN {_CHOICE_LENGTH} = 1 THEN 1 ELSE 0 END), 0)"
+    " AS single,"
+    f" COALESCE(SUM(CASE WHEN q.id IS NULL THEN 0 WHEN {_CHOICE_LENGTH} > 1 THEN 1 ELSE 0 END), 0)"
+    " AS multiple,"
+    " COALESCE(SUM(CASE WHEN q.id IS NULL THEN 0"
+    " WHEN json_type(q.answer, '$.choices') = 'array' THEN 0 ELSE 1 END), 0) AS text"
 )
 # 考点按标签匹配：标签里除了细的考点，还有「高数」「马原」这样的大类，学生和模型都按它们问。
 _TOPIC_MATCH = "EXISTS (SELECT 1 FROM json_each(q.tags) WHERE value = ?)"
@@ -191,22 +216,26 @@ def _stat_group(row: tuple[Any, ...]) -> StatGroup:
 def migrate_chapter(connection: sqlite3.Connection) -> None:
     """老库的 `questions` 没有 `chapter` 列，补上；它可空，老题读到 None。
 
-    先拿写锁再查列：同时迁移时后到的看到的已是新表。顺带补一次词表：升级后没重新导入的
-    科目也能有考点可选（数出来的是当下题库里的题，和重新导入的结果一样）。
+    先无锁查一次列：绝大多数启动都不需要迁移，读接口不该为了这一下拉一次写锁（题库放在
+    只读卷上时更不能因为迁移而让整个 /bank 起不来）。真要迁移时再拿写锁重查，同时迁移的
+    后到者看到的是新表。顺带重算一次词表，升级后没重新导入的科目也能有考点可选。
     """
+    if "chapter" in {row[1] for row in connection.execute("PRAGMA table_info(questions)")}:
+        return
     connection.execute("BEGIN IMMEDIATE")
     try:
         columns = {row[1] for row in connection.execute("PRAGMA table_info(questions)")}
         if "chapter" not in columns:
             connection.execute("ALTER TABLE questions ADD COLUMN chapter TEXT")
-        connection.execute(
-            "INSERT INTO topics (subject, chapter, topic, questions)"
-            " SELECT p.subject, COALESCE(q.chapter, ''), q.topic, COUNT(*)"
-            " FROM questions q JOIN papers p ON p.id = q.paper_id"
-            " WHERE q.retired = 0 AND q.topic <> ''"
-            " AND p.subject NOT IN (SELECT subject FROM topics)"
-            " GROUP BY p.subject, COALESCE(q.chapter, ''), q.topic"
-        )
+            # 词表可能只被上一次失败的迁移写了一部分，重算比补缺更稳。
+            connection.execute("DELETE FROM topics")
+            connection.execute(
+                "INSERT INTO topics (subject, chapter, topic, questions)"
+                " SELECT p.subject, COALESCE(q.chapter, ''), q.topic, COUNT(*)"
+                " FROM questions q JOIN papers p ON p.id = q.paper_id"
+                " WHERE q.retired = 0 AND q.topic <> ''"
+                " GROUP BY p.subject, COALESCE(q.chapter, ''), q.topic"
+            )
         connection.commit()
     except sqlite3.Error:
         connection.rollback()
@@ -253,8 +282,14 @@ def _filters(
         where.append(_CHAPTER_MATCH)
         params.append(chapter)
     if query:
-        where.append("q.stem LIKE ? ESCAPE '\\'")
-        params.append(f"%{_like(query)}%")
+        pattern = f"%{_like(query)}%"
+        # 和 search_keywords 同一口径：题干、选项、考点都算命中，否则没配嵌入时同一个搜索框
+        # 搜不到只在选项里出现的词。
+        where.append(
+            "(q.stem LIKE ? ESCAPE '\\' OR q.options LIKE ? ESCAPE '\\'"
+            " OR q.topic LIKE ? ESCAPE '\\')"
+        )
+        params.extend((pattern, pattern, pattern))
     return " AND ".join(where), params
 
 
@@ -268,6 +303,16 @@ class BankStore:
         self.assets = assets
         self.report_path = report_path
         self._db = Database(path, SCHEMA, migrate_chapter)
+        # 考试存储和这份题库共用路径；按请求新建会每次都跑建表和迁移，还抢写锁。
+        self._exams: ExamStore | None = None
+
+    def exam_store(self) -> ExamStore:
+        """考试存储，一个 BankStore 只建一次：按请求新建会每次都跑建表和迁移、抢写锁。"""
+        if self._exams is None:
+            from asktolearn.bank.exam_store import ExamStore
+
+            self._exams = ExamStore(self)
+        return self._exams
 
     # ---- 可用性与导入 ----
 
@@ -331,7 +376,27 @@ class BankStore:
                 )
                 for item in section.questions:
                     self._save_question(connection, paper, section_id, item, now)
+            self._retire_missing_questions(
+                connection,
+                paper.id,
+                [f"{paper.id}-{item.number}" for item in paper.questions],
+            )
             self._rebuild_topics(connection, paper.subject)
+
+    @staticmethod
+    def _retire_missing_questions(
+        connection: sqlite3.Connection, paper_id: str, question_ids: Sequence[str]
+    ) -> None:
+        """源里已经没有的题标成作废：统计、搜索和词表不再数它，作答与修订记录都还在。
+
+        人工校对过的题（`verify='manual'`）不在此列：它是本地修过的数据和人工判断，
+        不能因为来源那边暂时缺了一道就被藏起来。
+        """
+        connection.execute(
+            "UPDATE questions SET retired = 1 WHERE paper_id = ? AND verify <> 'manual'"
+            " AND id NOT IN (SELECT value FROM json_each(?))",
+            (paper_id, json.dumps(list(question_ids), ensure_ascii=False)),
+        )
 
     @staticmethod
     def _rebuild_topics(connection: sqlite3.Connection, subject: str) -> None:
@@ -581,15 +646,14 @@ class BankStore:
         )
 
     def summary(self) -> list[PaperCounts]:
-        """每份试卷的题数、题型分布、缺答案数和素材数，导入报告用。"""
+        """每份试卷的题数、题型分布、缺答案数和素材数，导入报告用。
+
+        题数口径和 `/bank/stats` 共用 `_COUNT_COLUMNS`，两处报出来的数不会漂。
+        """
         with contextlib.closing(self._connect()) as connection:
             rows = connection.execute(
-                "SELECT p.id, p.subject, p.year, p.title, COUNT(q.id) AS questions,"
-                f" COALESCE(SUM(CASE WHEN q.id IS NULL THEN 0 WHEN {_CHOICE_LENGTH} = 1"
-                " THEN 1 ELSE 0 END), 0),"
-                f" COALESCE(SUM(CASE WHEN {_CHOICE_LENGTH} > 1 THEN 1 ELSE 0 END), 0),"
-                " COALESCE(SUM(CASE WHEN q.id IS NULL THEN 0"
-                " WHEN json_type(q.answer, '$.choices') = 'array' THEN 0 ELSE 1 END), 0),"
+                "SELECT p.id, p.subject, p.year, p.title,"
+                f" {_COUNT_COLUMNS},"
                 " COALESCE(SUM(CASE WHEN q.verify = 'missing_answer' THEN 1 ELSE 0 END), 0),"
                 " COALESCE(SUM(json_array_length(q.images)), 0)"
                 " FROM papers p LEFT JOIN questions q ON q.paper_id = p.id AND q.retired = 0"
@@ -608,11 +672,11 @@ class BankStore:
                 year=int(row[2]),
                 title=str(row[3]),
                 questions=int(row[4]),
-                single=int(row[5]),
-                multiple=int(row[6]),
-                text=int(row[7]),
-                missing_answer=int(row[8]),
-                assets=int(row[9]),
+                single=int(row[6]),
+                multiple=int(row[7]),
+                text=int(row[8]),
+                missing_answer=int(row[9]),
+                assets=int(row[10]),
                 kinds=tuple(kinds.get(str(row[0]), [])),
             )
             for row in rows
@@ -743,6 +807,18 @@ class BankStore:
         with contextlib.closing(self._connect()) as connection, connection:
             return connection.execute(statement, values).rowcount > 0
 
+    def attempt_question_ids(self, attempt_ids: Sequence[str]) -> dict[str, str]:
+        """一批作答 id → 题目 id。错题列表一次查完，别为每条错题各开一个连接。"""
+        if not attempt_ids:
+            return {}
+        marks = ", ".join("?" * len(attempt_ids))
+        with contextlib.closing(self._connect()) as connection:
+            rows = connection.execute(
+                f"SELECT id, question_id FROM attempts WHERE id IN ({marks})",
+                list(attempt_ids),
+            ).fetchall()
+        return {str(row[0]): str(row[1]) for row in rows}
+
     def attempt(self, attempt_id: str) -> Attempt | None:
         with contextlib.closing(self._connect()) as connection:
             row = connection.execute(
@@ -846,7 +922,8 @@ class BankStore:
                 f" WHERE {clause} AND q.id > ? ORDER BY q.id LIMIT ?",
                 [model, *params, after, limit],
             ).fetchall()
-        return [(_public(row[:16]), row[16], row[17]) for row in rows]
+        count = _PUBLIC_FIELD_COUNT
+        return [(_public(row[:count]), row[count], row[count + 1]) for row in rows]
 
     def save_embeddings(self, rows: Sequence[tuple[str, str, str, int, bytes, str]]) -> None:
         """`rows` 是 (题目 id, 模型, 文本指纹, 维度, 向量, 时间)。"""
@@ -896,15 +973,12 @@ class BankStore:
         self, query: str, *, subject: str | None = None, limit: int = 50
     ) -> list[Question]:
         """题干、选项、考点里的关键词匹配，新的卷子在前。"""
-        clause, params = _filters(subject=subject)
-        pattern = f"%{_like(query)}%"
+        clause, params = _filters(subject=subject, query=query)
         with contextlib.closing(self._connect()) as connection:
             rows = connection.execute(
                 f"SELECT {_FULL_COLUMNS} FROM questions q JOIN papers p ON p.id = q.paper_id"
-                f" WHERE {clause} AND (q.stem LIKE ? ESCAPE '\\'"
-                " OR q.options LIKE ? ESCAPE '\\' OR q.topic LIKE ? ESCAPE '\\')"
-                " ORDER BY p.year DESC, p.subject, q.number LIMIT ?",
-                [*params, pattern, pattern, pattern, limit],
+                f" WHERE {clause} ORDER BY p.year DESC, p.subject, q.number LIMIT ?",
+                [*params, limit],
             ).fetchall()
         return [_question(row) for row in rows]
 

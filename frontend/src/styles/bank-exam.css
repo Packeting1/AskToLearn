@@ -319,6 +319,24 @@
   border-bottom: 0;
 }
 
+/* 可点的内层按钮：继承行排版，别留浏览器原生外观，触屏上至少 44pt。 */
+.exam-history-open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-start;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
 .exam-new {
   display: flex;
   flex-direction: column;

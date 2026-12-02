@@ -147,6 +147,8 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
         ? current.filter((item) => item !== choice)
         : [...current, choice].sort((a, b) => a - b)
       : [choice];
+    // 多选至少留一个：空数组会被后端拒绝，而失败的保存会一直重试、把交卷卡住。
+    if (next.length === 0) return;
     setAnswers((state) => ({
       ...state,
       [questionId]: { ...(state[questionId] ?? blankAnswer(questionId)), choice: next },

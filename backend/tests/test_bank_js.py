@@ -82,6 +82,14 @@ def test_unknown_syntax_is_reported_with_a_position() -> None:
         parse_value("[ @ ]")
 
 
+def test_bad_escapes_are_parse_errors_not_value_errors() -> None:
+    # 坏转义必须变成 JsParseError：ValueError 会穿出单题容错，让整次导入中断。
+    for text in ("['\\u12']", "['\\uZZZZ']", "['\\x1']"):
+        with pytest.raises(JsParseError, match="转义"):
+            parse_value(text)
+    assert parse_value("['\\u4e2d\\x41']")[0] == ["中A"]
+
+
 def test_a_broken_question_only_breaks_its_own_element() -> None:
     text = "PAPERS = [ Q(1, 'a'), Q(2 'x'), Q(3, 'c') ]"
     spans = array_elements(text, text.index("["))

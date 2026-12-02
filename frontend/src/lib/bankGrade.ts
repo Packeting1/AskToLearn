@@ -1,6 +1,6 @@
 import { type BankQuestion, letters, questionTitle } from "./bank";
 import { type FetchLike, backendFetch, getConfig } from "./backend";
-import { call } from "./learning";
+import { call } from "./http";
 
 export type Verdict = "hit" | "partial" | "miss";
 export type GradeErrorType = "concept" | "method" | "calculation" | "reading";

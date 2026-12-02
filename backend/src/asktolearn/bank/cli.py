@@ -8,6 +8,7 @@
 
 import argparse
 import asyncio
+import sqlite3
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -16,6 +17,7 @@ import httpx
 
 from asktolearn.bank.embeddings import build_embedder, index_questions
 from asktolearn.bank.importers import IMPORTERS, ImportContext
+from asktolearn.bank.jsliteral import JsParseError
 from asktolearn.bank.report import build_report, print_table, write_report
 from asktolearn.bank.store import BankStore
 from asktolearn.config import get_settings
@@ -72,11 +74,20 @@ def _import(args: argparse.Namespace) -> int:
     failed: dict[str, int] = {}
     imported = 0
     for subject in subjects:
-        for paper in IMPORTERS[subject](context, args.since):
-            store.save_paper(paper)
-            failed[paper.id] = paper.failed
-            imported += 1
-            print(f"{paper.id}：{len(paper.questions)} 题")
+        try:
+            for paper in IMPORTERS[subject](context, args.since):
+                try:
+                    store.save_paper(paper)
+                except (sqlite3.Error, OSError, ValueError) as error:
+                    # 一份卷子写不进去（磁盘、锁、坏数据）不该让后面的科目都不导。
+                    print(f"{paper.id}：导入失败，跳过（{error}）", file=sys.stderr)
+                    continue
+                failed[paper.id] = paper.failed
+                imported += 1
+                print(f"{paper.id}：{len(paper.questions)} 题")
+        except (JsParseError, ValueError, UnicodeError, OSError) as error:
+            # 适配器里单题失败只记 warning；整份来源读不了（坏 JS、编码）时只放弃这一科。
+            print(f"{subject}：来源处理中断（{error}）", file=sys.stderr)
     if imported == 0:
         print("没有导入任何试卷，检查 --root 和 --since。", file=sys.stderr)
         return 1

@@ -1,5 +1,5 @@
 import { type FetchLike, backendFetch, getConfig } from "./backend";
-import { call } from "./learning";
+import { call, getJson } from "./http";
 
 export type Subject = "politics" | "math2" | "english2" | "cs408";
 
@@ -165,10 +165,6 @@ function queryString(params: Record<string, string | number | undefined>): strin
   }
   const text = search.toString();
   return text ? `?${text}` : "";
-}
-
-async function getJson<T>(path: string, signal?: AbortSignal, request: FetchLike = backendRequest): Promise<T> {
-  return (await call(request, path, "GET", undefined, signal)).json() as Promise<T>;
 }
 
 export async function fetchPapers(subject?: Subject, signal?: AbortSignal, request?: FetchLike): Promise<BankPaper[]> {

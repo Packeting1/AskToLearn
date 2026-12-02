@@ -1,6 +1,6 @@
-import { ensureOk } from "./api";
 import type { Capabilities } from "./api";
 import { type FetchLike, backendFetch, getConfig } from "./backend";
+import { call } from "./http";
 
 export interface Concept {
   name: string;
@@ -58,21 +58,6 @@ export const PLAN_PROMPT = "帮我制定接下来两周的学习计划。";
 export const BANK_PROMPT = "从题库里挑一道我薄弱考点的真题考我。";
 
 const backendRequest = backendFetch(getConfig);
-
-export async function call(
-  request: FetchLike,
-  path: string,
-  method: string,
-  body?: unknown,
-  signal?: AbortSignal,
-): Promise<Response> {
-  const init: RequestInit = { method, signal };
-  if (body !== undefined) {
-    init.headers = { "Content-Type": "application/json" };
-    init.body = JSON.stringify(body);
-  }
-  return ensureOk(await request(path, init));
-}
 
 export async function fetchLearning(
   signal?: AbortSignal,

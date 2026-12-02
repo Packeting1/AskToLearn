@@ -1,6 +1,6 @@
 import { ensureOk } from "./api";
 import { type FetchLike, backendFetch, getConfig } from "./backend";
-import { call } from "./learning";
+import { call } from "./http";
 
 export type SurveyStatus = "none" | "partial" | "done";
 export type QuestionKind = "single" | "multi" | "scale" | "text" | "date";

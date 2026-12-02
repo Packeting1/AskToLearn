@@ -15,12 +15,21 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from pydantic_ai import BinaryContent, ModelSettings
-from pydantic_ai.models import Model
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic_ai import BinaryContent
 
 from asktolearn.api.auth import require_access_token
-from asktolearn.api.chat import quick_model_settings, require_inline_image, session_id_for
+from asktolearn.api.bank_common import (
+    QuestionOut,
+    SectionOut,
+    grade_record,
+    inline_image,
+    question_images,
+    question_out,
+    rubric_for,
+    section_out,
+)
+from asktolearn.api.chat import quick_model_settings, session_id_for
 from asktolearn.api.deps import get_services
 from asktolearn.bank import embeddings, grading
 from asktolearn.bank.embeddings import Embedder, EmbeddingUnavailable
@@ -30,9 +39,7 @@ from asktolearn.bank.models import (
     BankSubject,
     PaperDetail,
     PaperRow,
-    PublicQuestion,
     Question,
-    SectionRow,
     Verify,
     answer_choices,
     is_choice,
@@ -51,10 +58,6 @@ DEFAULT_LIMIT = 20
 MAX_LIMIT = 200
 StatBy = Literal["year", "kind", "tag", "answer"]
 Evidence = Literal["direct", "after_explanation"]
-ALLOWED_IMAGES = ("image/png", "image/jpeg")
-# 题干附图的单张上限：原图多是扫描件，太大的就不给模型了，文字里还有文件名。
-MAX_QUESTION_IMAGE_BYTES = 4 * 1024 * 1024
-_IMAGE_SUFFIXES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
 
 
 def _now() -> str:
@@ -80,26 +83,6 @@ class PaperOut(BaseModel):
     source: str | None
     imported_at: str
     questions: int
-
-
-class QuestionOut(BaseModel):
-    id: str
-    paper_id: str
-    section_id: str
-    subject: str
-    year: int
-    number: int
-    kind: str
-    score: float | None
-    stem: str
-    options: list[str]
-    images: list[str]
-    tags: list[str]
-    topic: str
-    # 408 的章；其它科是 null。
-    chapter: str | None
-    verify: str
-    retired: bool
 
 
 class ReviewQuestion(QuestionOut):
@@ -149,17 +132,6 @@ class RevisionOut(BaseModel):
 
 class RevisionList(BaseModel):
     revisions: list[RevisionOut]
-
-
-class SectionOut(BaseModel):
-    id: str
-    idx: int
-    title: str
-    kind: str
-    score: float | None
-    material: str | None
-    instructions: str | None
-    questions: list[QuestionOut]
 
 
 class QuestionDetail(BaseModel):
@@ -307,62 +279,13 @@ def _paper_out(paper: PaperRow) -> PaperOut:
     )
 
 
-def _question_out(question: PublicQuestion) -> QuestionOut:
-    return QuestionOut(
-        id=question.id,
-        paper_id=question.paper_id,
-        section_id=question.section_id,
-        subject=question.subject,
-        year=question.year,
-        number=question.number,
-        kind=question.kind,
-        score=question.score,
-        stem=question.stem,
-        options=list(question.options),
-        images=list(question.images),
-        tags=list(question.tags),
-        topic=question.topic,
-        chapter=question.chapter,
-        verify=question.verify,
-        retired=question.retired,
-    )
-
-
 def _review_out(question: Question) -> ReviewQuestion:
     return ReviewQuestion(
-        id=question.id,
-        paper_id=question.paper_id,
-        section_id=question.section_id,
-        subject=question.subject,
-        year=question.year,
-        number=question.number,
-        kind=question.kind,
-        score=question.score,
-        stem=question.stem,
-        options=list(question.options),
-        images=list(question.images),
-        tags=list(question.tags),
-        topic=question.topic,
-        chapter=question.chapter,
-        verify=question.verify,
-        retired=question.retired,
+        **question_out(question).model_dump(),
         answer=question.answer,
         explanation=question.explanation,
         solution=question.solution,
         source=question.source,
-    )
-
-
-def _section_out(section: SectionRow) -> SectionOut:
-    return SectionOut(
-        id=section.id,
-        idx=section.idx,
-        title=section.title,
-        kind=section.kind,
-        score=section.score,
-        material=section.material,
-        instructions=section.instructions,
-        questions=[_question_out(question) for question in section.questions],
     )
 
 
@@ -378,7 +301,7 @@ def get_paper(paper_id: str, bank: Bank) -> PaperDetailOut:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "没有这份试卷")
     return PaperDetailOut(
         paper=_paper_out(detail.paper),
-        sections=[_section_out(section) for section in detail.sections],
+        sections=[section_out(section) for section in detail.sections],
     )
 
 
@@ -404,7 +327,7 @@ def list_questions(
         limit=limit,
         offset=offset,
     )
-    return QuestionList(questions=[_question_out(question) for question in questions], total=total)
+    return QuestionList(questions=[question_out(question) for question in questions], total=total)
 
 
 @router.get("/topics")
@@ -430,7 +353,7 @@ def get_question(question_id: str, bank: Bank) -> QuestionDetail:
     section = bank.section(question.section_id) if question is not None else None
     if question is None or section is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "没有这道题")
-    return QuestionDetail(question=_question_out(question), section=_section_out(section))
+    return QuestionDetail(question=question_out(question), section=section_out(section))
 
 
 @router.post("/attempts")
@@ -538,13 +461,16 @@ async def grade_answer(
     attempt_id = body.attempt_id or uuid.uuid4().hex
     # 同一份作答再要一次结果：直接给上次的，不重复批、不重复记账。
     stored = bank.attempt(attempt_id)
+    if stored is not None and stored.question_id != question.id:
+        # 作答 id 由客户端给；拿另一道题的 id 来批，存档会被写成「A 题的 id 配 B 题的分数」。
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "这个作答 id 属于另一道题")
     if stored is not None and stored.grade is not None:
         return _grade_out(question, attempt_id, stored.image_path, stored.grade)
     image = None
     if body.image is not None:
         if not settings.llm_vision:
             raise HTTPException(status.HTTP_409_CONFLICT, "当前配置的模型不能看图，只能交文字答案")
-        image = _answer_image(body.image)
+        image = inline_image(body.image)
     if not request.app.state.grade_limiter.allow(question.id):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "这道题刚批改过，稍等一下")
 
@@ -553,7 +479,7 @@ async def grade_answer(
     model_settings = quick_model_settings(settings, session_id_for(f"bank-grade:{attempt_id}"))
     try:
         async with asyncio.timeout(grading.GRADE_TIMEOUT):
-            rubric = await _rubric_for(bank, question, section, model, model_settings)
+            rubric = await rubric_for(bank, question, section, model, model_settings)
             graded = await grading.grade(
                 model=model,
                 question=question,
@@ -561,7 +487,7 @@ async def grade_answer(
                 rubric=rubric,
                 text=text or None,
                 image=image,
-                question_images=_question_images(bank, question, settings.llm_vision),
+                question_images=question_images(bank, question, settings.llm_vision),
                 model_settings=model_settings,
             )
     except TimeoutError as error:
@@ -571,74 +497,6 @@ async def grade_answer(
     except grading.GradeUnavailable as error:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from error
     return _save_grade(bank, services, question, body, attempt_id, text, image, rubric, graded)
-
-
-async def _rubric_for(
-    bank: BankStore,
-    question: Question,
-    section: SectionRow | None,
-    model: Model | str | None,
-    model_settings: ModelSettings | None,
-    *,
-    regenerate: bool = False,
-    allow_fallback: bool = True,
-) -> grading.Rubric:
-    """拿到这道题的评分表：库里有的直接用，没有才让模型出一份（并缓存）。
-
-    评分表生成失败不报错，按参考答案的要点均分顶上：粗一点的评分表也好过批不了。
-    """
-    if not regenerate:
-        stored = bank.rubric(question.id)
-        if stored is not None:
-            try:
-                return grading.Rubric.model_validate(stored.rubric)
-            except ValidationError:
-                logger.warning("题库里 %s 的评分表不合法，重新生成", question.id)
-    generated = await grading.generate_rubric(
-        model=model, question=question, section=section, model_settings=model_settings
-    )
-    if generated is None:
-        if not allow_fallback:
-            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "评分表没能生成，请稍后再试")
-        generated = grading.fallback_rubric(question)
-        source = "fallback"
-    else:
-        source = "ai"
-    with contextlib.suppress(sqlite3.Error, OSError):
-        bank.save_rubric(question.id, generated.model_dump(), source)
-    return generated
-
-
-def _answer_image(data_uri: str) -> BinaryContent:
-    require_inline_image(data_uri)
-    try:
-        image = BinaryContent.from_data_uri(data_uri)
-    except ValueError as error:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "图片数据不正确") from error
-    if image.media_type not in ALLOWED_IMAGES:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "只支持 PNG 或 JPEG 图片")
-    if len(image.data) > grading.MAX_ANSWER_IMAGE_BYTES:
-        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "答案图片不能超过 8 MB")
-    return image
-
-
-def _question_images(bank: BankStore, question: Question, vision: bool) -> list[BinaryContent]:
-    """题干附图也交给模型看；读不出来、太大或没有视觉能力就当没有。"""
-    if not vision:
-        return []
-    images: list[BinaryContent] = []
-    for name in question.images[: grading.MAX_QUESTION_IMAGES]:
-        target = bank.resolve_asset(name)
-        media_type = _IMAGE_SUFFIXES.get(target.suffix.lower()) if target is not None else None
-        if target is None or media_type is None:
-            continue
-        try:
-            data = target.read_bytes()
-        except OSError:
-            continue
-        if len(data) <= MAX_QUESTION_IMAGE_BYTES:
-            images.append(BinaryContent(data=data, media_type=media_type))
-    return images
 
 
 def _save_grade(
@@ -661,18 +519,7 @@ def _save_grade(
         suffix = "png" if image.media_type == "image/png" else "jpg"
         with contextlib.suppress(OSError):
             image_path = bank.save_answer_image(attempt_id, image.data, suffix)
-    record: dict[str, Any] = {
-        "score": graded.score,
-        "max_score": graded.max_score,
-        "correct": correct,
-        "evidence": evidence,
-        "concept": concept,
-        "steps": [step.model_dump() for step in graded.steps],
-        "comments": [comment.model_dump() for comment in graded.comments],
-        "errors": [error.model_dump() for error in graded.errors],
-        "summary": graded.summary,
-        "rubric": rubric.model_dump(),
-    }
+    record = grade_record(graded, rubric, concept=concept, evidence=evidence, correct=correct)
     with contextlib.suppress(sqlite3.Error, OSError):
         bank.save_attempt(
             Attempt(
@@ -787,7 +634,7 @@ async def put_rubric(
         )
         try:
             async with asyncio.timeout(grading.GRADE_TIMEOUT):
-                rubric = await _rubric_for(
+                rubric = await rubric_for(
                     bank,
                     question,
                     bank.section(question.section_id),
@@ -1015,7 +862,7 @@ async def search_bank(
     result = await embeddings.search(bank, services.embedder, q, subject=subject, limit=limit)
     return SearchOut(
         results=[
-            SearchHitOut(question=_question_out(hit.question), score=hit.score, matched=hit.matched)
+            SearchHitOut(question=question_out(hit.question), score=hit.score, matched=hit.matched)
             for hit in result.hits
         ],
         total=result.total,

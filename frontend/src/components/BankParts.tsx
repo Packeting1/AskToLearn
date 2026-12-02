@@ -68,9 +68,19 @@ interface OptionsProps {
   compact?: boolean;
   /** Part B 的选项在整页上方列一次，这里只点字母。 */
   lettersOnly?: boolean;
+  /** 这一题正在提交：再点会发出第二次作答、重复记账。 */
+  disabled?: boolean;
 }
 
-export function ChoiceOptions({ question, picked, onPick, result, compact, lettersOnly }: OptionsProps) {
+export function ChoiceOptions({
+  question,
+  picked,
+  onPick,
+  result,
+  compact,
+  lettersOnly,
+  disabled,
+}: OptionsProps) {
   const correct = result?.answer.choices ?? [];
   const revealed = result !== undefined;
   const multiple = isMultiple(question.kind);
@@ -92,7 +102,7 @@ export function ChoiceOptions({ question, picked, onPick, result, compact, lette
             type="button"
             className={classes}
             aria-pressed={chosen}
-            disabled={revealed}
+            disabled={revealed || disabled}
             onClick={() => onPick(index)}
           >
             <span className="bank-letter">{LETTERS[index]}</span>

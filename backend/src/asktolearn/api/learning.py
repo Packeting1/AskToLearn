@@ -6,6 +6,7 @@
 import dataclasses
 import logging
 import sqlite3
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Annotated
 
@@ -88,26 +89,32 @@ EXAM_PREFIX = "exam:"
 ATTEMPT_PREFIXES = ("grade:", "bank:")
 
 
-def _attempt_question_id(bank: BankStore | None, attempt_id: str) -> str | None:
-    """题库的作答存档里查题目 id；题库没导入、查不到、老库都只当没有，不报错。"""
-    if bank is None or not attempt_id:
-        return None
+def _attempt_ref(mistake_id: str) -> str | None:
+    """错题 id 里带的题库作答 id（`grade:` / `bank:` 前缀）；其它来源没有。"""
+    for prefix in ATTEMPT_PREFIXES:
+        if mistake_id.startswith(prefix):
+            return mistake_id[len(prefix) :]
+    return None
+
+
+def _attempt_question_ids(bank: BankStore | None, mistake_ids: Sequence[str]) -> dict[str, str]:
+    """一次查完这些错题对应的题目 id；题库没导入、查不到、老库都只当没有，不报错。"""
+    refs = [ref for ref in map(_attempt_ref, mistake_ids) if ref]
+    if bank is None or not refs:
+        return {}
     try:
-        attempt = bank.attempt(attempt_id)
+        return bank.attempt_question_ids(refs)
     except (BankMissing, sqlite3.Error, OSError):
         logger.warning("错题对不回题目：读作答存档失败", exc_info=True)
-        return None
-    return attempt.question_id if attempt is not None else None
+        return {}
 
 
-def _question_id(mistake_id: str, bank: BankStore | None) -> str | None:
+def _question_id(mistake_id: str, question_ids: Mapping[str, str]) -> str | None:
     if mistake_id.startswith(EXAM_PREFIX):
         _, _, question_id = mistake_id[len(EXAM_PREFIX) :].partition(":")
         return question_id or None
-    for prefix in ATTEMPT_PREFIXES:
-        if mistake_id.startswith(prefix):
-            return _attempt_question_id(bank, mistake_id[len(prefix) :])
-    return None
+    ref = _attempt_ref(mistake_id)
+    return question_ids.get(ref) if ref else None
 
 
 @router.get("")
@@ -165,11 +172,15 @@ def get_mistakes(
     learning: Annotated[LearningStore, Depends(_get_learning)],
     services: Annotated[Services, Depends(get_services)],
 ) -> MistakeList:
-    mistakes = [
-        dataclasses.replace(mistake, question_id=_question_id(mistake.id, services.bank))
-        for mistake in learning.mistakes(MISTAKE_LIMIT)
-    ]
-    return MistakeList(mistakes=mistakes, open_total=learning.open_mistakes())
+    mistakes = learning.mistakes(MISTAKE_LIMIT)
+    question_ids = _attempt_question_ids(services.bank, [mistake.id for mistake in mistakes])
+    return MistakeList(
+        mistakes=[
+            dataclasses.replace(mistake, question_id=_question_id(mistake.id, question_ids))
+            for mistake in mistakes
+        ],
+        open_total=learning.open_mistakes(),
+    )
 
 
 @router.post("/mistakes/{mistake_id}/answer")

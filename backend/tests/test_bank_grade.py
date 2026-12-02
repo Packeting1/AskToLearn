@@ -275,6 +275,38 @@ def test_the_rubric_is_generated_once_and_reused(tmp_path: Path) -> None:
     assert stored["created_at"]
 
 
+def test_the_same_attempt_returns_the_archived_grade_without_asking_again(
+    tmp_path: Path,
+) -> None:
+    _seed(tmp_path)
+    replies = _Replies()
+    client = _client(tmp_path, replies)
+
+    first = _grade_request(client, attempt_id="same")
+    assert first.status_code == 200
+    calls = len(replies.prompts)
+
+    second = _grade_request(client, attempt_id="same")
+
+    assert second.status_code == 200
+    assert second.json()["score"] == first.json()["score"]
+    assert len(replies.prompts) == calls
+
+
+def test_an_attempt_id_belonging_to_another_question_is_rejected(tmp_path: Path) -> None:
+    _seed(tmp_path)
+    client = _client(tmp_path, _Replies())
+    assert _grade_request(client, attempt_id="a1").status_code == 200
+
+    response = client.post(
+        "/bank/grade",
+        json={"question_id": "math2-2016-16", "attempt_id": "a1", "text": "面积是 2"},
+    )
+
+    assert response.status_code == 422
+    assert "另一道题" in response.json()["detail"]
+
+
 def test_a_bad_rubric_falls_back_to_equal_points(tmp_path: Path) -> None:
     _seed(tmp_path)
     # 只有一个采分点不合法（至少要 2 条）：生成不出来就用参考答案的要点均分。

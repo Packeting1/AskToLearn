@@ -26,6 +26,8 @@ from asktolearn.services import fsrs
 logger = logging.getLogger(__name__)
 
 GRADE_TIMEOUT = 45.0
+# 生成评分表的预算（含最多两次尝试）。它只是批改的前置步骤，超时就按要点均分兜底。
+RUBRIC_TIMEOUT = 15.0
 GRADE_MIN_INTERVAL = 10.0
 MAX_ANSWER_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_QUESTION_IMAGES = 2
@@ -316,14 +318,20 @@ async def generate_rubric(
 ) -> Rubric | None:
     """让模型按参考答案出评分表；失败、超时、不合格都返回 None，由调用方兜底。"""
     prompt = f"{_question_text(question, section)}\n【参考答案】\n{reference_answer(question)}"
-    for attempt in (1, 2):
-        try:
-            generated = await _ask(
-                model, _GeneratedRubric, RUBRIC_INSTRUCTIONS, [prompt], model_settings
-            )
-            return _scaled(question, generated)
-        except Exception as error:  # 模型报错、超时、输出校验不过：再试一次
-            logger.warning("第 %d 次生成评分表没成功：%s", attempt, error)
+    try:
+        # 评分表只是批改的前置步骤：给它的时间要有限，剩下的预算留给真正判分的调用，
+        # 不然两次重试会把 45 秒吃光，最后一道明明有兜底评分表的题却超时 503。
+        async with asyncio.timeout(RUBRIC_TIMEOUT):
+            for attempt in (1, 2):
+                try:
+                    generated = await _ask(
+                        model, _GeneratedRubric, RUBRIC_INSTRUCTIONS, [prompt], model_settings
+                    )
+                    return _scaled(question, generated)
+                except Exception as error:  # 模型报错、输出校验不过：再试一次
+                    logger.warning("第 %d 次生成评分表没成功：%s", attempt, error)
+    except TimeoutError:
+        logger.warning("生成评分表超时，改用兜底")
     return None
 
 

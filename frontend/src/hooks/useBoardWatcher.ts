@@ -55,7 +55,8 @@ export function useBoardWatcher({
   }, []);
 
   const runGlance = useCallback(async (show: boolean) => {
-    if (running.current) return null;
+    // undefined 表示「这次没跑」（已经有一个请求在飞），和「看了但没问题」（null）分开。
+    if (running.current) return undefined;
     running.current = true;
     try {
       const note = await latest.current.glance();
@@ -78,6 +79,8 @@ export function useBoardWatcher({
       runGlance(false)
         .then((note) => {
           if (cancelled) return;
+          // 已经有请求在跑：这次没看，不要弹「没发现问题」。
+          if (note === undefined) return;
           if (note) latest.current.onNote(note);
           else latest.current.onEmpty?.();
         })

@@ -4,6 +4,8 @@
 两次生成至少隔 `ANALYSIS_MIN_INTERVAL` 秒：一次几十秒、还占模型额度。
 """
 
+import logging
+import sqlite3
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -20,6 +22,8 @@ from asktolearn.services.analysis import (
     build_analysis_input,
     write_analysis,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/learning", dependencies=[Depends(require_access_token)])
 
@@ -40,7 +44,12 @@ def _store(services: Services) -> AnalysisStore:
 
 @router.get("/analysis")
 def get_analysis(services: Annotated[Services, Depends(get_services)]) -> AnalysisView:
-    return AnalysisView(analysis=_store(services).latest())
+    try:
+        return AnalysisView(analysis=_store(services).latest())
+    except (sqlite3.Error, OSError):
+        # 读不到旧分析就当还没有，不让学生看到一个空白页的 500。
+        logger.warning("读学习分析失败", exc_info=True)
+        return AnalysisView(analysis=None)
 
 
 @router.post("/analysis")
@@ -51,7 +60,13 @@ async def create_analysis(
     learning, memory, survey = services.learning, services.memory, services.survey
     if learning is None or memory is None or survey is None:
         raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, "后端没有开启记忆功能")
-    prompt = build_analysis_input(learning, memory, survey)
+    try:
+        prompt = build_analysis_input(learning, memory, survey)
+    except (sqlite3.Error, OSError) as error:
+        logger.warning("拼学习分析的输入失败", exc_info=True)
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "读不到学习数据，稍后再试"
+        ) from error
     if prompt is None:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "还没有足够的数据：先做几道题，或填一下调查问卷"
@@ -67,4 +82,10 @@ async def create_analysis(
         )
     except AnalysisFailed as error:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from error
-    return AnalysisView(analysis=store.add(text))
+    try:
+        return AnalysisView(analysis=store.add(text))
+    except (sqlite3.Error, OSError) as error:
+        logger.warning("保存学习分析失败", exc_info=True)
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "分析写好了，但没能存下来"
+        ) from error

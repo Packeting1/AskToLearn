@@ -48,6 +48,7 @@ def bag(text: str, dim: int = DIM) -> list[float]:
 class FakeEmbedder:
     def __init__(self, model: str = "fake-embed-1", *, failing: bool = False) -> None:
         self.model = model
+        self.dimensions = 0
         self.failing = failing
         self.calls: list[list[str]] = []
 
@@ -170,6 +171,7 @@ def _public(stem: str, options: tuple[str, ...] = ("甲", "乙")) -> PublicQuest
         images=(),
         tags=("极限",),
         topic="极限",
+        chapter=None,
         verify="ok",
         retired=False,
     )
@@ -199,6 +201,8 @@ def test_the_hash_covers_the_text_and_the_model() -> None:
     assert text_hash("同一个题面", "m1") != text_hash("另一个题面", "m1")
     # 换了模型要重嵌，所以模型名也算进指纹。
     assert text_hash("同一个题面", "m1") != text_hash("同一个题面", "m2")
+    # 只改维度不改模型名时，旧向量长度对不上会被跳过；指纹带维度才会自动重嵌。
+    assert text_hash("同一个题面", "m1", 64) != text_hash("同一个题面", "m1", 128)
 
 
 # ---- 嵌入请求 ----

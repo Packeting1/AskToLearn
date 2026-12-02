@@ -1,3 +1,4 @@
+import { RightOutlined } from "@ant-design/icons";
 import { Empty, Spin, Tag } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -67,21 +68,24 @@ export function ExamHistory({ onClose, onBack }: ExamHistoryProps) {
               <button
                 key={exam.id}
                 type="button"
-                className="settings-row exam-history-row"
+                className="settings-row exam-history-row profile-exam-row"
                 onClick={() => setOpenId(exam.id)}
               >
-                <span className="settings-label">{exam.title}</span>
-                <span className="settings-value">
-                  <span className="bank-score">
+                <span className="profile-exam-main">
+                  <span className="profile-exam-title">{exam.title}</span>
+                  <span className="profile-exam-meta">
                     {subjectLabel(exam.subject)} · {dateOf(exam)}
                   </span>
+                </span>
+                <span className="profile-exam-side">
                   <Tag color={STATUS_COLOR[exam.status]}>{examStatusLabel(exam.status)}</Tag>
                   {exam.score !== null && (
-                    <span className="bank-score">
+                    <span className="profile-exam-score">
                       {exam.score} / {exam.total_score}
                     </span>
                   )}
                 </span>
+                <RightOutlined className="settings-chevron" />
               </button>
             ))}
           </div>

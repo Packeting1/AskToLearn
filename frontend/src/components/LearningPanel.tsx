@@ -37,6 +37,9 @@ interface LearningPanelProps {
   onChanged: () => void;
 }
 
+/** 每组先露出这么多个知识点，长列表不一页堆到底。 */
+const GROUP_PREVIEW = 5;
+
 function ConceptRow({
   concept,
   onDelete,
@@ -77,15 +80,27 @@ function ConceptGroup({
   items: Concept[];
   onDelete: (name: string) => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
   if (items.length === 0) return null;
+  const shown = expanded ? items : items.slice(0, GROUP_PREVIEW);
   return (
     <div className="concept-group">
       <h4 className="learning-subhead">{title}</h4>
       <ul className="learner-list">
-        {items.map((concept) => (
+        {shown.map((concept) => (
           <ConceptRow key={concept.name} concept={concept} onDelete={onDelete} />
         ))}
       </ul>
+      {items.length > GROUP_PREVIEW && (
+        <Button
+          type="link"
+          className="concept-more"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? "收起" : `查看全部 ${items.length} 个`}
+        </Button>
+      )}
     </div>
   );
 }

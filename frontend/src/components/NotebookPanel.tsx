@@ -57,6 +57,33 @@ function Source({
   );
 }
 
+/** 超过这个长度的摘录默认收起，一屏里才能看到好几条。 */
+const COLLAPSE_CHARS = 240;
+
+function BookmarkText({ text, label }: { text: string; label: string }) {
+  const long = text.length > COLLAPSE_CHARS;
+  const [expanded, setExpanded] = useState(false);
+  const collapsed = long && !expanded;
+  return (
+    <>
+      <div className={collapsed ? "bookmark-text is-collapsed" : "bookmark-text"}>
+        <Markdown final>{text}</Markdown>
+      </div>
+      {long && (
+        <Button
+          type="link"
+          className="bookmark-toggle"
+          aria-expanded={expanded}
+          aria-label={`${expanded ? "收起" : "展开"}摘录：${label}`}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? "收起" : "展开全文"}
+        </Button>
+      )}
+    </>
+  );
+}
+
 /** 接下一页时按 id 去重：中途新增 / 删除会让同一条跨页重复出现。 */
 function appendPage(existing: Bookmark[], next: Bookmark[]): Bookmark[] {
   const seen = new Set(existing.map((item) => item.id));
@@ -226,9 +253,7 @@ export function NotebookPanel({
                 const label = Array.from(item.text.replace(/\s+/g, " ")).slice(0, LABEL_CHARS).join("");
                 return (
                   <li key={item.id} className="bookmark">
-                    <div className="bookmark-text">
-                      <Markdown final>{item.text}</Markdown>
-                    </div>
+                    <BookmarkText text={item.text} label={label} />
                     <InlineEdit
                       value={item.note}
                       placeholder="加一条备注"

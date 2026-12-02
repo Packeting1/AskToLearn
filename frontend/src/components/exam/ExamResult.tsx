@@ -1,5 +1,5 @@
 import { DownloadOutlined, PrinterOutlined, ReloadOutlined } from "@ant-design/icons";
-import { Alert, Button, Empty, Popconfirm, Progress, Spin, Tag } from "antd";
+import { Alert, Button, Empty, Modal, Popconfirm, Progress, Spin, Tag } from "antd";
 import { useCallback, useEffect, useState } from "react";
 
 import {
@@ -84,6 +84,17 @@ export function ExamResult({ detail, notice, onExit, onRestart, onGradingDone }:
     } finally {
       setBusy(false);
     }
+  }
+
+  // 打印的答案卷只能覆盖失分题（结果接口只给失分题），先提醒一句，免得学生以为漏了题。
+  function confirmPrintAnswers() {
+    Modal.confirm({
+      title: "打印答案与解析",
+      content: "打印的答案解析只包含本场失分的题；要看整卷答案请用「导出 Word（含答案）」。继续打印？",
+      okText: "继续打印",
+      cancelText: "取消",
+      onOk: () => setPrinting("answers"),
+    });
   }
 
   async function restart() {
@@ -324,7 +335,7 @@ export function ExamResult({ detail, notice, onExit, onRestart, onGradingDone }:
             <Button icon={<PrinterOutlined />} onClick={() => setPrinting("paper")}>
               打印试卷
             </Button>
-            <Button icon={<PrinterOutlined />} onClick={() => setPrinting("answers")}>
+            <Button icon={<PrinterOutlined />} onClick={confirmPrintAnswers}>
               打印答案与解析
             </Button>
             <Button icon={<DownloadOutlined />} loading={busy} onClick={() => void download(false)}>
@@ -346,6 +357,9 @@ export function ExamResult({ detail, notice, onExit, onRestart, onGradingDone }:
               <Button danger>删除</Button>
             </Popconfirm>
           </div>
+          <p className="bank-note">
+            打印的「答案与解析」只包含本场失分的题；整卷答案请用「导出 Word（含答案）」。
+          </p>
         </section>
       </div>
 

@@ -205,6 +205,17 @@ describe("成绩页", () => {
     expect(document.body.querySelector(".exam-print")).toBeNull();
 
     await act(async () => button("打印答案与解析")?.click());
+    // 打印答案卷前会提醒「只含失分题」，确认后才生成打印视图。
+    await act(async () => {
+      const confirm = () =>
+        Array.from(document.querySelectorAll("button")).find(
+          (item) => item.textContent?.replace(/\s+/g, "") === "继续打印",
+        );
+      for (let tries = 0; tries < 25 && !confirm(); tries += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      confirm()?.click();
+    });
     const answerSheet = document.body.querySelector(".exam-print");
     expect(answerSheet?.textContent).toContain("答案与解析");
     expect(answerSheet?.textContent).toContain("正确答案：A");

@@ -62,15 +62,25 @@ def test_prompt_keeps_going_when_the_store_fails() -> None:
     assert "学生画像" not in prompt
 
 
-def test_clean_keeps_at_most_three_short_questions() -> None:
-    # 建议显示成输入框上方的一行气泡：三条以内、每条几个字，长的直接不要。
-    long = "这是一句很长很长的建议问题，长到一行放不下"
+def test_clean_keeps_only_useful_questions() -> None:
+    # 一行气泡：三条以内；空话（「换个讲法」「为什么」）和太长的都不要。
+    long = "这是一句很长很长的建议问题，长到一行放不下也看不出重点"
     kept = suggest.clean(
-        ["  换个\n讲法  ", long, "", "换个 讲法", "出个例子", "还能用在哪", "有陷阱吗"]
+        [
+            "  什么是洛必达法则  ",
+            "换个\n讲法",
+            "为什么",
+            long,
+            "",
+            "什么是洛必达法则？",
+            "泰勒展开怎么用",
+            "极值和最值怎么区分",
+            "第四个好问题",
+        ]
     )
 
     assert suggest.MAX_QUESTIONS == 3
-    assert kept == ["换个 讲法", "出个例子", "还能用在哪"]
+    assert kept == ["什么是洛必达法则", "泰勒展开怎么用", "极值和最值怎么区分"]
 
 
 def _client(answer: list[str] | Exception) -> TestClient:
@@ -103,12 +113,12 @@ def _post(client: TestClient, **body: Any) -> Any:
 
 
 def test_suggestions_are_returned_and_cleaned() -> None:
-    client = _client(["为什么要先代入？", "换个讲法", "换个讲法"])
+    client = _client(["为什么要先代入？", "换个讲法", "泰勒展开怎么用"])
 
     response = _post(client)
 
     assert response.status_code == 200
-    assert response.json() == {"questions": ["为什么要先代入？", "换个讲法"]}
+    assert response.json() == {"questions": ["为什么要先代入", "泰勒展开怎么用"]}
 
 
 def test_model_failure_is_503_not_500() -> None:

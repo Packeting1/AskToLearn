@@ -14,9 +14,25 @@ from asktolearn.services.learning import LearningStore
 
 logger = logging.getLogger(__name__)
 
-# 建议显示在输入框上方的一行气泡里：越多越挤、越长越占地方，所以只留三条、每条几个字。
+# 建议显示在输入框上方的一行气泡里：越多越挤、越长越占地方，所以只留三条、每条一句短问题。
 MAX_QUESTIONS = 3
-MAX_QUESTION_CHARS = 12
+MAX_QUESTION_CHARS = 18
+# 没有对象的空指令（「举个例子」「为什么」）：学生点之前不知道要问什么，再短也不要。
+VAGUE = frozenset(
+    {
+        "举个例子",
+        "举个例子吧",
+        "换个讲法",
+        "换种说法",
+        "再讲一遍",
+        "再来一题",
+        "有陷阱吗",
+        "继续",
+        "为什么",
+        "还有吗",
+        "详细点",
+    }
+)
 # 送进去的对话：最近几条、每条截多长。
 MAX_MESSAGES = 6
 MAX_MESSAGE_CHARS = 1200
@@ -26,10 +42,12 @@ MAX_CONCEPTS = 3
 SUGGEST_INSTRUCTIONS = f"""\
 你在帮一个考研学生想「他接下来可能想问什么」。
 看最近的对话和学生画像，写出 3 个他很可能接着问的问题，用学生自己的口吻。
-- 这些会显示成输入框上方一排很短的按钮，所以每条**只要几个字**，不超过
-  {MAX_QUESTION_CHARS} 个字，像「举个例子」「为什么」「再来一题」「有陷阱吗」。
-  不要编号、不要解释、不要写成完整的长问句。
-- 紧接刚才讲到的内容和没说透的地方：换个讲法、要个例子、要推导、出同类题、问易错点。
+- 这些会显示成输入框上方一排很短的按钮：每条 5 到 {MAX_QUESTION_CHARS} 个字，
+  是一句**单独拿出来也看得懂、且点得出具体对象**的短问题。
+- 必须点到刚才讲的那个知识点 / 方法 / 公式的名字，例如「什么是洛必达法则」「泰勒展开怎么用」
+  「极值和最值的区别」「这一步为什么能代换」。**不要**只写「举个例子」「为什么」「再来一题」
+  「有陷阱吗」这种没有对象的空话——学生看不出点了会问什么。
+- 不要编号、不要解释、不要写成带很多从句的长问句，也不要带问号以外的标点。
 - 至少一条和学生的薄弱知识点或考试目标有关；不要重复刚才已经回答过的问题。
 - 不要问需要他先提供新信息的问题（比如「你的目标院校是什么」）。
 - 学生没问过的科目、没学过的内容不要硬提。
@@ -85,12 +103,15 @@ def build_prompt(
 
 
 def clean(questions: Sequence[str]) -> list[str]:
-    """去掉空串、超长的和重复的，最多留 MAX_QUESTIONS 条。"""
+    """只留有用的问题：去掉空串、太短的空话、超长的和重复的，最多 MAX_QUESTIONS 条。"""
     seen: set[str] = set()
     kept: list[str] = []
     for question in questions:
-        text = " ".join(question.split())
-        if not text or len(text) > MAX_QUESTION_CHARS or text in seen:
+        text = " ".join(question.split()).strip("？?。！! ")
+        # 中文里的空格只是排版，比较「空话」时先抹掉。
+        if not text or len(text) < 5 or len(text) > MAX_QUESTION_CHARS:
+            continue
+        if text.replace(" ", "") in VAGUE or text in seen:
             continue
         seen.add(text)
         kept.append(text)

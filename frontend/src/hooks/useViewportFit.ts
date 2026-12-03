@@ -22,6 +22,11 @@ export function useViewportFit() {
       );
       root.style.setProperty("--vv-top", `${metrics.top}px`);
       root.style.setProperty("--vv-height", `${metrics.height}px`);
+      if (metrics.keyboard) {
+        // iOS 26 偶尔会把布局视口本身滚走一截（body 已经是 fixed 也拦不住），
+        // 那截滚走的地方就露白。每次量到键盘打开都锁回顶部。
+        window.scrollTo(0, 0);
+      }
       if (metrics.assist > 0) root.style.setProperty("--safe-bottom", `${metrics.assist}px`);
       else root.style.removeProperty("--safe-bottom");
       root.dataset.keyboard = metrics.keyboard ? "open" : "closed";

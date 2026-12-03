@@ -20,7 +20,10 @@ export interface ViewportMetrics {
  * 而是把可见区域顶上去 / 缩一截，页面底下就露出一条底色。界面按可见视口摆放就没有这条缝。
  *
  * 两种情况的处理不一样：
- * - 软键盘（占掉一大块，常见 250 像素以上）：外壳缩到可见视口，输入框正好在键盘上面；
+ * - 软键盘（占掉一大块，常见 250 像素以上）：外壳从屏幕顶部一直铺到键盘上沿。
+ *   键盘开着时 iOS 会为了露出输入框把可见区往上挪（`offsetTop` 变大），这里**不跟着挪**：
+ *   iOS 26 上 `position: fixed` 会被这个平移一起带走，跟着挪等于把整块界面向下推、
+ *   中间留出一片空白。外壳多出来的那一截（`offsetTop`）在键盘上方、屏幕之外，看不见。
  * - 系统辅助条（只占底部几十像素）：外壳保持整屏高，只让底部控件让开这一截，
  *   工具栏浮在内容上，不会把整个界面顶上去、在下面留一条空白。
  */
@@ -28,10 +31,16 @@ export function viewportMetrics(
   visual: { height: number; offsetTop: number },
   layoutHeight: number,
 ): ViewportMetrics {
-  const top = Math.max(0, visual.offsetTop);
+  const offset = Math.max(0, visual.offsetTop);
   const covered = Math.max(0, layoutHeight - visual.height);
   if (covered > KEYBOARD_MIN_PX) {
-    return { top, height: visual.height, keyboard: true, assist: 0 };
+    // 下沿落在键盘上沿（offsetTop + 可见高度），上沿留在屏幕顶部。
+    return {
+      top: 0,
+      height: Math.min(layoutHeight, offset + visual.height),
+      keyboard: true,
+      assist: 0,
+    };
   }
   if (covered > 0) {
     // 底部少了一小截：系统在页面底下浮了一条辅助条，页面本身没有变矮。

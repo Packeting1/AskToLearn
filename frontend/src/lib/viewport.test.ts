@@ -12,13 +12,20 @@ describe("viewportMetrics", () => {
     });
   });
 
-  it("键盘占掉一大块：标记键盘，并带上被顶起的偏移", () => {
+  it("键盘占掉一大块：外壳留在顶部，一直铺到键盘上沿，不跟着可见区往下挪", () => {
+    // 键盘开着时 iOS 会把可见区往上挪 120，跟着挪会在屏幕上方推出一片空白。
     expect(viewportMetrics({ height: 480, offsetTop: 120 }, 800)).toEqual({
-      top: 120,
-      height: 480,
+      top: 0,
+      height: 600,
       keyboard: true,
       assist: 0,
     });
+  });
+
+  it("偏移大到超过布局高度时按布局高度封顶", () => {
+    const metrics = viewportMetrics({ height: 480, offsetTop: 400 }, 800);
+    expect(metrics.height).toBe(800);
+    expect(metrics.top).toBe(0);
   });
 
   it("iPadOS 的手写工具栏：只少底部几十像素，外壳不缩短，只让底部控件让开", () => {

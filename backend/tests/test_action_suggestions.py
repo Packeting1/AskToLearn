@@ -5,11 +5,13 @@
 
 import json
 from collections.abc import AsyncIterator
+from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
@@ -19,9 +21,18 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 
 from asktolearn.agents.prompts import SUGGEST
+from asktolearn.agents.tools import PROPOSE_ACTION_DESCRIPTION
 from asktolearn.app import create_app
 from asktolearn.config import Settings
-from asktolearn.services.actions import ACCEPTED, ACTIONS, DECLINED
+from asktolearn.services.actions import (
+    ACCEPTED,
+    ACTION_PARAMS,
+    ACTIONS,
+    DECLINED,
+    MAX_CONCEPTS,
+    ActionName,
+    ProposeActionInput,
+)
 
 SUGGESTION: dict[str, Any] = {
     "action": "open_plan",
@@ -132,6 +143,17 @@ def _post(client: TestClient, model: FunctionModel, body: dict[str, Any]):
         return client.post("/chat", json=body)
 
 
+def _suggestion(action: str = "open_bank", **params: object) -> ProposeActionInput:
+    return ProposeActionInput.model_validate(
+        {
+            "action": action,
+            "title": "去刷几道真题",
+            "detail": "练手最快。",
+            **params,
+        }
+    )
+
+
 # ---- 交到前端 ----
 
 
@@ -230,6 +252,118 @@ def test_a_badly_formed_suggestion_is_sent_back_to_the_model(
     assert reason in str(_retries(seen[-1])[0].content)
 
 
+@pytest.mark.parametrize(
+    ("action", "extra"),
+    [
+        ("add_review_concept", {"concept": "极限"}),
+        ("bookmark_answer", {"text": "极限存在的两个条件：左右极限都存在且相等。"}),
+    ],
+)
+def test_the_reversible_actions_are_still_suggestions(
+    tmp_path: Path, action: str, extra: dict[str, Any]
+) -> None:
+    args = {**SUGGESTION, "action": action, **extra}
+
+    response = _post(_client(tmp_path), _calls("propose_action", args), _body(_user()))
+
+    assert response.status_code == 200
+    available = [e for e in _events(response.text) if e["type"] == "tool-input-available"]
+    assert [(e["toolName"], e["input"]) for e in available] == [("propose_action", args)]
+
+
+# ---- 参数 ----
+
+
+def test_every_action_declares_its_parameters() -> None:
+    assert set(ACTIONS) == set(ACTION_PARAMS)
+    assert set(get_args(ActionName)) == set(ACTIONS)
+
+
+@pytest.mark.parametrize("year", [1990, 2100])
+def test_the_year_bounds_are_inclusive(year: int) -> None:
+    assert _suggestion(year=year).year == year
+
+
+@pytest.mark.parametrize("year", [1989, 2101])
+def test_a_year_outside_the_bank_is_refused(year: int) -> None:
+    with pytest.raises(ValidationError, match="year"):
+        _suggestion(year=year)
+
+
+def test_an_unknown_subject_is_refused() -> None:
+    with pytest.raises(ValidationError, match="subject"):
+        _suggestion(subject="math1")
+
+
+@pytest.mark.parametrize(
+    ("field", "limit", "action"),
+    [
+        ("topic", 30, "open_bank"),
+        ("kind", 20, "open_bank"),
+        ("question_id", 80, "open_bank"),
+        ("tab", 20, "open_learning"),
+        ("concept", 30, "add_review_concept"),
+        ("text", 1000, "bookmark_answer"),
+    ],
+)
+def test_string_parameters_stop_at_their_limit(field: str, limit: int, action: str) -> None:
+    assert getattr(_suggestion(action, **{field: "字" * limit}), field) == "字" * limit
+    with pytest.raises(ValidationError, match=field):
+        _suggestion(action, **{field: "字" * (limit + 1)})
+
+
+def test_concepts_are_limited_to_ten_and_each_to_thirty_chars() -> None:
+    concepts = [f"知识点{i}" for i in range(MAX_CONCEPTS)]
+
+    assert _suggestion("start_review", concepts=concepts).concepts == concepts
+    with pytest.raises(ValidationError, match="concepts"):
+        _suggestion("start_review", concepts=[*concepts, "多出来的"])
+    with pytest.raises(ValidationError, match="concepts"):
+        _suggestion("start_review", concepts=["字" * 31])
+
+
+def test_action_parameters_serialize_for_the_frontend() -> None:
+    item = _suggestion(
+        "open_bank",
+        year=2020,
+        subject="math2",
+        topic="极限",
+        kind="single",
+        question_id="2019-math2-3",
+    )
+
+    dumped = item.model_dump(mode="json", exclude_none=True)
+    assert {key: dumped[key] for key in ("year", "subject", "topic", "kind", "question_id")} == {
+        "year": 2020,
+        "subject": "math2",
+        "topic": "极限",
+        "kind": "single",
+        "question_id": "2019-math2-3",
+    }
+
+
+def test_a_date_parameter_serializes_as_an_iso_date() -> None:
+    item = _suggestion("open_plan", date="2026-05-01")
+
+    assert item.date == date(2026, 5, 1)
+    assert item.model_dump(mode="json")["date"] == "2026-05-01"
+
+
+def test_parameters_the_action_does_not_use_are_ignored() -> None:
+    item = _suggestion(
+        "bookmark_answer",
+        text="要收藏的回答",
+        year=2020,
+        concepts=["极限"],
+        concept="导数",
+    )
+
+    assert item.text == "要收藏的回答"
+    assert item.year is None
+    assert item.concepts == []
+    assert item.concept is None
+
+
 # ---- 交回的结果 ----
 
 
@@ -258,3 +392,13 @@ def test_the_suggest_section_names_every_action_it_may_propose() -> None:
     for action in ACTIONS:
         assert action in SUGGEST
     assert "不要说「已经帮你打开了」" in SUGGEST
+    assert "参数只在相关动作上有意义" in SUGGEST
+    assert "无效的参数会被忽略" in SUGGEST
+    assert "需要学生确认" in SUGGEST
+
+
+def test_the_tool_description_lists_every_action_and_its_parameters() -> None:
+    for action in ACTIONS:
+        assert action in PROPOSE_ACTION_DESCRIPTION
+    assert "year（1990–2100）" in PROPOSE_ACTION_DESCRIPTION
+    assert "concepts（最多 10 个知识点，每个 ≤30 字）" in PROPOSE_ACTION_DESCRIPTION

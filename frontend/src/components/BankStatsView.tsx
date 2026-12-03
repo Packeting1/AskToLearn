@@ -1,4 +1,4 @@
-import { Alert, Segmented } from "antd";
+import { Alert, Button, Segmented } from "antd";
 import { Fragment, useEffect, useState } from "react";
 import "../styles/bank-stats.css";
 
@@ -31,7 +31,9 @@ function Bar({ label, value, max, note }: { label: string; value: number; max: n
   const ratio = max === 0 ? 0 : value / max;
   return (
     <div className="bank-bar">
-      <span className="bank-bar-label">{label}</span>
+      <span className="bank-bar-label" title={label}>
+        {label}
+      </span>
       <span className="bank-bar-track">
         <span className="bank-bar-fill" style={{ transform: `translateX(${(ratio - 1) * 100}%)` }} />
       </span>
@@ -66,7 +68,13 @@ function Heat({ rows, years }: { rows: HeatRow[]; years: number[] }) {
               const count = row.byYear[year] ?? 0;
               const level = count === 0 ? 0 : Math.min(4, Math.ceil((count / max) * 4));
               return (
-                <span key={year} className={`bank-heat-cell level-${level}`} title={`${row.topic} · ${year}：${count} 题`}>
+                <span
+                  key={year}
+                  role="img"
+                  aria-label={`${row.topic} · ${year} 年：${count} 题`}
+                  className={`bank-heat-cell level-${level}`}
+                  title={`${row.topic} · ${year}：${count} 题`}
+                >
                   {count > 0 ? count : ""}
                 </span>
               );
@@ -101,6 +109,7 @@ export function BankStatsView() {
   const [selection, setSelection] = useState<RangeSelection>(ALL_YEARS);
   const [loaded, setLoaded] = useState<Loaded>();
   const [failedKey, setFailedKey] = useState<string>();
+  const [reload, setReload] = useState(0);
   const key = keyOf(subject, selection);
   const failed = failedKey === key;
 
@@ -115,7 +124,7 @@ export function BankStatsView() {
       },
     );
     return () => controller.abort();
-  }, [subject, selection]);
+  }, [subject, selection, reload]);
 
   // 换科目或范围时旧内容留着、盖一层转圈，不把整块清空再闪出来。
   const data = loaded?.bundle;
@@ -143,11 +152,28 @@ export function BankStatsView() {
         options={SUBJECTS.map((item) => ({ label: item.label, value: item.id }))}
       />
       <StatsRangePicker selection={selection} years={data?.years ?? []} onChange={setSelection} />
-      {failed && <Alert type="warning" showIcon title="规律读不出来，确认后端已导入真题。" />}
+      {failed && (
+        <Alert
+          type="warning"
+          showIcon
+          title="规律读不出来，确认后端已导入真题。"
+          action={
+            <Button
+              size="small"
+              onClick={() => {
+                setFailedKey(undefined);
+                setReload((value) => value + 1);
+              }}
+            >
+              重试
+            </Button>
+          }
+        />
+      )}
       {!data && !failed && <StatsSkeleton />}
       {data && sample && (
         <div className="bank-stats-body" aria-busy={loading || undefined}>
-          <p className="bank-sample">
+          <p className="bank-sample" role="status">
             样本{scoped ? `（${selectionLabel(selection)}）` : ""}：{sampleLabel(sample)}
           </p>
           {sample.papers === 0 && <Alert type="info" showIcon title="这个年份范围里这一科没有试卷，换一段年份看看。" />}

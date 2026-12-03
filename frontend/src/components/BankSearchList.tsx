@@ -30,7 +30,7 @@ export function BankSearchList({ shown, onOpen }: Props) {
       )}
       {shown && shown.hits.length > 0 && (
         <>
-          <p className="bank-search-note">
+          <p className="bank-search-note" role="status">
             找到 {shown.total} 道
             {shown.semantic ? "（关键词和语义一起排的序）" : "（只用了关键词）"}
           </p>

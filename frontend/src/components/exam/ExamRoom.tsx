@@ -27,7 +27,7 @@ import {
 import { ExamBehaviorRecorder } from "../../lib/examBehavior";
 import { kindLabel, isChoice, isGrouped, isMultiple, questionTitle, type Subject } from "../../lib/bank";
 import { prepareImage } from "../../lib/images";
-import { BankMarkdown, ChoiceOptions, MaterialBlock, QuestionImages } from "../BankParts";
+import { BankMarkdown, ChoiceOptions, MaterialBlock, PartBLegend, QuestionImages } from "../BankParts";
 import { Loading, LoadingInline } from "../Loading";
 import { NumberStrip } from "../NumberStrip";
 import { ExamBoard } from "./ExamBoard";
@@ -77,6 +77,8 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
   const behavior = useRef(new ExamBehaviorRecorder());
   const boardQuestion = useRef<string>(undefined);
   const file = useRef<HTMLInputElement>(null);
+  // 交卷确认框的 OK 按钮在 loading 生效前可能被连点两次。
+  const submitLock = useRef(false);
   const locked = submitting || grading !== undefined;
 
   const page: ExamPage | undefined = pages[index];
@@ -183,7 +185,7 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
   }
 
   function go(to: number) {
-    if (to < 0 || to >= pages.length || to === index) return;
+    if (locked || to < 0 || to >= pages.length || to === index) return;
     elapsed(pages[index].question.id);
     void flush();
     setEnter(to > index ? "next" : "prev");
@@ -191,6 +193,7 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
   }
 
   function pick(questionId: string, choice: number, multiple: boolean) {
+    if (locked) return;
     const current = chosenOf(answers[questionId]);
     const next = multiple
       ? current.includes(choice)
@@ -208,6 +211,7 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
   }
 
   function write(questionId: string, text: string) {
+    if (locked) return;
     behavior.current.text(questionId, text, performance.now());
     setAnswers((state) => ({
       ...state,
@@ -255,6 +259,7 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
   }
 
   function toggleMark(questionId: string) {
+    if (locked) return;
     setMarked((current) => {
       const next = new Set(current);
       if (next.has(questionId)) next.delete(questionId);
@@ -283,51 +288,57 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
   });
 
   async function submit() {
-    setConfirmOpen(false);
-    setSubmitting(true);
-    setError(undefined);
-    if (page) elapsed(page.question.id);
-    const saved = await flush();
-    if (!saved) {
-      setSubmitting(false);
-      return;
-    }
-    // 行为上报是尽力而为：漏一两道题也不能把交卷卡住。
-    const now = performance.now();
-    await Promise.allSettled(
-      behavior.current.ids().map((questionId) => {
-        const value = behavior.current.value(questionId, now);
-        return value ? saveExamObservation(exam.id, questionId, value) : Promise.resolve();
-      }),
-    );
-    let result: Awaited<ReturnType<typeof submitExam>>;
+    if (submitLock.current) return;
+    submitLock.current = true;
     try {
-      result = await submitExam(exam.id, boardImage);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "交卷失败，请稍后再试");
-      setSubmitting(false);
-      return;
-    }
-    // 超时不额外提示：成绩页的表头会标「超时交卷」。
-    if (result.pending.length === 0) {
-      setSubmitting(false);
-      onSubmitted(result.exam);
-      return;
-    }
-    const total = result.pending.length;
-    setGrading({ done: 0, total });
-    try {
-      const graded = await gradeExam(exam.id, (progress) =>
-        setGrading({ done: total - progress.remaining, total }),
+      setConfirmOpen(false);
+      setSubmitting(true);
+      setError(undefined);
+      if (page) elapsed(page.question.id);
+      const saved = await flush();
+      if (!saved) {
+        setSubmitting(false);
+        return;
+      }
+      // 行为上报是尽力而为：漏一两道题也不能把交卷卡住。
+      const now = performance.now();
+      await Promise.allSettled(
+        behavior.current.ids().map((questionId) => {
+          const value = behavior.current.value(questionId, now);
+          return value ? saveExamObservation(exam.id, questionId, value) : Promise.resolve();
+        }),
       );
-      onSubmitted(graded);
-    } catch (failure) {
-      // 卷子已经交上去了，批不完也不能把学生留在考场里。
-      const why = failure instanceof Error ? failure.message : "批改中断了";
-      onSubmitted(result.exam, `${why}。成绩页可以继续批改。`);
+      let result: Awaited<ReturnType<typeof submitExam>>;
+      try {
+        result = await submitExam(exam.id, boardImage);
+      } catch (failure) {
+        setError(failure instanceof Error ? failure.message : "交卷失败，请稍后再试");
+        setSubmitting(false);
+        return;
+      }
+      // 超时不额外提示：成绩页的表头会标「超时交卷」。
+      if (result.pending.length === 0) {
+        setSubmitting(false);
+        onSubmitted(result.exam);
+        return;
+      }
+      const total = result.pending.length;
+      setGrading({ done: 0, total });
+      try {
+        const graded = await gradeExam(exam.id, (progress) =>
+          setGrading({ done: total - progress.remaining, total }),
+        );
+        onSubmitted(graded);
+      } catch (failure) {
+        // 卷子已经交上去了，批不完也不能把学生留在考场里。
+        const why = failure instanceof Error ? failure.message : "批改中断了";
+        onSubmitted(result.exam, `${why}。成绩页可以继续批改。`);
+      } finally {
+        setSubmitting(false);
+        setGrading(undefined);
+      }
     } finally {
-      setSubmitting(false);
-      setGrading(undefined);
+      submitLock.current = false;
     }
   }
 
@@ -351,10 +362,12 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
   const warning = left <= TIME_WARNING_SECONDS;
 
   return (
-    <section className="exam-overlay exam-room" role="dialog" aria-modal="true" aria-label="模拟考试">
+    <section className="exam-overlay exam-room" role="dialog" aria-modal="true" aria-label="模拟考试" aria-busy={locked || undefined}>
       <header className="exam-top">
         <div className="exam-top-main">
-          <strong className="exam-title">{exam.title}</strong>
+          <strong className="exam-title" title={exam.title}>
+            {exam.title}
+          </strong>
           <span className="exam-meta">
             {exam.questions} 题 · {exam.total_score} 分 · 已答 {answered}/{pages.length}
           </span>
@@ -399,6 +412,7 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
                 size="small"
                 type={marked.has(question.id) ? "primary" : "default"}
                 aria-pressed={marked.has(question.id)}
+                disabled={locked}
                 onClick={() => toggleMark(question.id)}
               >
                 {marked.has(question.id) ? "已标记" : "标记待检查"}
@@ -411,18 +425,7 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
           )}
           {page.section.instructions && <p className="bank-instructions">{page.section.instructions}</p>}
 
-          {page.section.kind === "part_b" && question.options.length > 0 && (
-            <ol className="bank-legend">
-              {question.options.map((option, optionIndex) => (
-                <li key={optionIndex}>
-                  <span className="bank-letter">{String.fromCharCode(65 + optionIndex)}</span>
-                  <span className="bank-option-text">
-                    <BankMarkdown text={option} />
-                  </span>
-                </li>
-              ))}
-            </ol>
-          )}
+          {page.section.kind === "part_b" && <PartBLegend options={question.options} />}
 
           {question.stem && !(blank && question.stem.includes("见材料")) && (
             <div className="bank-stem">
@@ -437,6 +440,7 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
                 question={question}
                 picked={chosenOf(answer)}
                 onPick={(choice) => pick(question.id, choice, multiple)}
+                disabled={locked}
               />
             ) : (
               <p className="bank-note">这道题的选项在原图里，考场上先跳过，交卷后看答案再补。</p>
@@ -482,7 +486,27 @@ export function ExamRoom({ detail, onExit, onSubmitted }: ExamRoomProps) {
             </div>
           )}
 
-          {error && <Alert type="warning" showIcon title={error} />}
+          {error && (
+            <Alert
+              type="warning"
+              showIcon
+              title={error}
+              action={
+                saveState === "failed" ? (
+                  <Button
+                    size="small"
+                    disabled={locked}
+                    onClick={() => {
+                      setError(undefined);
+                      void flush();
+                    }}
+                  >
+                    重试保存
+                  </Button>
+                ) : undefined
+              }
+            />
+          )}
         </main>
 
         {!narrow && (

@@ -1,9 +1,8 @@
 /* 左右划切页：跟手位移、离场和新页进入。只动 transform 和 opacity。
+   位移 / 透明度由 hooks/useSwipe.ts 直接写元素的内联样式，不经过会继承的 CSS 变量。
    离场时长要和 hooks/useSwipe.ts 的 SETTLE_MS（120ms，等于 --dur-press）一致。 */
 
 [data-swiping] {
-  opacity: var(--swipe-o, 1);
-  transform: translate3d(var(--swipe-x, 0), 0, 0);
   will-change: transform, opacity;
 }
 

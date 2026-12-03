@@ -51,6 +51,8 @@ export function useHistory({ classify }: UseHistoryOptions = {}) {
   const [items, setItems] = useState<ConversationSummary[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  /** 第一次读 IndexedDB 是否已经结束（成功或失败）：侧栏据此决定显示骨架还是空状态。 */
+  const [loaded, setLoaded] = useState(false);
   /** 已经加载到第几条，下一页从这里接着取。 */
   const loadedCount = useRef(0);
   const loading = useRef(false);
@@ -72,9 +74,13 @@ export function useHistory({ classify }: UseHistoryOptions = {}) {
         loadedCount.current = Math.min(page.length, PAGE_SIZE);
         setItems(page.slice(0, PAGE_SIZE));
         setHasMore(page.length > PAGE_SIZE);
+        setLoaded(true);
       })
       .catch(() => {
-        if (active) setItems([]);
+        if (!active) return;
+        setItems([]);
+        // 存储不可用时也算"读完了"：列表该显示真正的空状态，而不是一直转骨架。
+        setLoaded(true);
       });
     return () => {
       active = false;
@@ -292,6 +298,7 @@ export function useHistory({ classify }: UseHistoryOptions = {}) {
 
   return {
     items,
+    loaded,
     hasMore,
     loadingMore,
     loadMore,

@@ -1,5 +1,6 @@
+import { DeleteOutlined } from "@ant-design/icons";
 import { Button, Input, Popconfirm, Segmented, Select } from "antd";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   type Note,
@@ -10,7 +11,7 @@ import {
   deleteNote,
   updateNote,
 } from "../../lib/learning";
-import { DeleteButton, InlineEdit } from "../LearningControls";
+import { InlineEdit } from "../LearningControls";
 import { SettingsSection } from "../settings/Rows";
 
 /** 和后端 `MAX_NOTE_CHARS` 一致。 */
@@ -39,15 +40,31 @@ export function MemoryManager({ notes, change }: MemoryManagerProps) {
   const [kind, setKind] = useState<NoteKind>("other");
 
   const [all, setAll] = useState(false);
+  /** 正在写的操作：按钮转圈，并挡住同一行的第二次提交。 */
+  const [busy, setBusy] = useState<string | number>();
+  const busyRef = useRef<string | number>(undefined);
 
   const matching = filter === "all" ? notes : notes.filter((note) => note.kind === filter);
   const shown = all ? matching : matching.slice(0, PREVIEW);
 
+  async function run(id: string | number, action: () => Promise<unknown>) {
+    // ref 挡住同一帧里的第二次点击；state 只负责界面。
+    if (busyRef.current) return;
+    busyRef.current = id;
+    setBusy(id);
+    try {
+      await change(action);
+    } finally {
+      busyRef.current = undefined;
+      setBusy(undefined);
+    }
+  }
+
   function add() {
     const text = draft.trim();
-    if (!text) return;
+    if (!text || busyRef.current) return;
     setDraft("");
-    void change(() => addNote(text, kind));
+    void run("add", () => addNote(text, kind));
   }
 
   return (
@@ -61,9 +78,15 @@ export function MemoryManager({ notes, change }: MemoryManagerProps) {
             okText="清空"
             okButtonProps={{ danger: true }}
             cancelText="取消"
-            onConfirm={() => void change(clearNotes)}
+            onConfirm={() => void run("clear", clearNotes)}
           >
-            <Button type="text" size="small" danger>
+            <Button
+              type="text"
+              size="small"
+              danger
+              loading={busy === "clear"}
+              disabled={busy !== undefined && busy !== "clear"}
+            >
               清空全部
             </Button>
           </Popconfirm>
@@ -77,6 +100,7 @@ export function MemoryManager({ notes, change }: MemoryManagerProps) {
           aria-label="按种类筛选笔记"
           value={filter}
           options={FILTERS}
+          disabled={busy !== undefined}
           onChange={(value) => setFilter(value as Filter)}
         />
       </div>
@@ -99,15 +123,27 @@ export function MemoryManager({ notes, change }: MemoryManagerProps) {
                 className="note-kind"
                 size="small"
                 value={note.kind}
-                onChange={(next) => void change(() => updateNote(note.id, note.text, next))}
+                disabled={busy !== undefined}
+                onChange={(next) => void run(note.id, () => updateNote(note.id, note.text, next))}
                 options={NOTE_KINDS.map(({ kind: value, label }) => ({ value, label }))}
                 aria-label={`分类：${note.text}`}
               />
-              <DeleteButton
-                label={`删除笔记：${note.text}`}
+              <Popconfirm
                 title="删除这条笔记？"
-                onConfirm={() => void change(() => deleteNote(note.id))}
-              />
+                okText="删除"
+                okButtonProps={{ danger: true }}
+                cancelText="取消"
+                onConfirm={() => void run(note.id, () => deleteNote(note.id))}
+              >
+                <Button
+                  type="text"
+                  danger
+                  icon={<DeleteOutlined />}
+                  aria-label={`删除笔记：${note.text}`}
+                  loading={busy === note.id}
+                  disabled={busy !== undefined && busy !== note.id}
+                />
+              </Popconfirm>
             </div>
           ))}
         </div>
@@ -122,6 +158,7 @@ export function MemoryManager({ notes, change }: MemoryManagerProps) {
         <Select
           value={kind}
           onChange={setKind}
+          disabled={busy !== undefined}
           options={NOTE_KINDS.map(({ kind: value, label }) => ({ value, label }))}
           aria-label="笔记类型"
         />
@@ -133,7 +170,11 @@ export function MemoryManager({ notes, change }: MemoryManagerProps) {
           onChange={(event) => setDraft(event.target.value)}
           onPressEnter={add}
         />
-        <Button onClick={add} disabled={!draft.trim()}>
+        <Button
+          onClick={add}
+          disabled={!draft.trim() || busy !== undefined}
+          loading={busy === "add"}
+        >
           添加
         </Button>
       </div>

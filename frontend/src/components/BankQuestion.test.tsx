@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { BankQuestion, Page } from "../lib/bank";
-import { QuestionPage } from "./BankQuestion";
+import { QuestionPage, type SubmitInput } from "./BankQuestion";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -44,13 +44,16 @@ const page: Page = {
   questions: [question(21), question(22)],
 };
 
-function render(target: Page) {
+function render(
+  target: Page,
+  onSubmit: (question: BankQuestion, input: SubmitInput) => Promise<void> = async () => {},
+) {
   const host = document.createElement("div");
   document.body.append(host);
   hosts.push(host);
   act(() => {
     createRoot(host).render(
-      <QuestionPage page={target} results={{}} onSubmit={async () => {}} active={false} />,
+      <QuestionPage page={target} results={{}} onSubmit={onSubmit} active={false} />,
     );
   });
   return host;
@@ -88,5 +91,56 @@ describe("阅读题的版式", () => {
     const host = render(cloze);
     expect(host.querySelector(".bank-reader")?.className).not.toContain("is-reading");
     expect(host.querySelector(".bank-reader-toggle")).toBeNull();
+  });
+
+  it("没有题的一页只给一句说明，不按空数组下标崩掉", () => {
+    const empty: Page = {
+      section: { ...page.section, material: null, questions: [] },
+      questions: [],
+    };
+    const host = render(empty);
+    expect(host.textContent).toContain("这一页没有题目");
+    expect(host.querySelector(".bank-option")).toBeNull();
+  });
+
+  it("选择题没有选项时说明选项在原图里", () => {
+    const questionWithoutOptions = { ...question(21), options: [] };
+    const host = render({
+      section: { ...page.section, material: null, questions: [questionWithoutOptions] },
+      questions: [questionWithoutOptions],
+    });
+    expect(host.textContent).toContain("选项在原图里");
+  });
+
+  it("一组提交还没回来时再点，不会把同一组重复发出去", async () => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const calls: string[] = [];
+    const onSubmit = vi.fn(async (item: BankQuestion) => {
+      calls.push(item.id);
+      await gate;
+    });
+    const host = render(page, onSubmit);
+    const options = [...host.querySelectorAll<HTMLButtonElement>(".bank-option")];
+    act(() => {
+      options[0].click();
+      options[4].click();
+    });
+    const submit = () =>
+      [...host.querySelectorAll("button")].find(
+        (item) => item.textContent?.replace(/\s+/g, "") === "提交这一组",
+      );
+    act(() => {
+      submit()?.click();
+      submit()?.click();
+    });
+    await act(async () => {});
+    expect(calls).toEqual(["eng-21"]);
+
+    release();
+    await act(async () => {});
+    expect(calls).toEqual(["eng-21", "eng-22"]);
   });
 });

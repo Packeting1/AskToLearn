@@ -2,7 +2,7 @@ import { ArrowDownOutlined } from "@ant-design/icons";
 import { useChat } from "@ai-sdk/react";
 import { Alert, Button, message } from "antd";
 import type { FileUIPart, UIMessage } from "ai";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
 import { useOnline } from "../hooks/useOnline";
 import { useSelectionQuote } from "../hooks/useSelectionQuote";
@@ -235,6 +235,21 @@ export function ChatView({
   const anchorRef = useRef<{ id: string; chars: number } | null>(null);
   /** 滚动事件用 rAF 合并成一帧一次，长对话滚动时不会每个事件都重渲染。 */
   const scrollFrame = useRef(0);
+  /** 贴底跟随也合并到一帧：流式回答每个 delta 都改 messages，不能每个都读一次布局。 */
+  const pinFrame = useRef(0);
+  /**
+   * 仍在底部时把滚动区钉到最后：直接写 scrollTop，不经过 scrollIntoView。
+   * 用户往上翻（stickRef 为 false）或打开时指定了要跳的消息时都不动。
+   */
+  const schedulePin = useCallback(() => {
+    if (!stickRef.current || pinFrame.current !== 0) return;
+    pinFrame.current = requestAnimationFrame(() => {
+      pinFrame.current = 0;
+      if (!stickRef.current) return;
+      const element = scrollRef.current;
+      if (element) element.scrollTop = element.scrollHeight;
+    });
+  }, []);
   /** 点完按钮到真正滚到底之前，别把这次滚动当成"用户又往上翻了"。 */
   const snappingRef = useRef(false);
   const snapTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -280,6 +295,7 @@ export function ChatView({
   useEffect(
     () => () => {
       cancelAnimationFrame(scrollFrame.current);
+      cancelAnimationFrame(pinFrame.current);
       clearTimeout(snapTimer.current);
     },
     [],
@@ -321,21 +337,25 @@ export function ChatView({
       : undefined;
 
   // 输入区浮在消息上面（毛玻璃），把它的高度告诉消息区，末尾才不会被盖住。
+  // 输入区变高（询问卡、追问建议）或窗口变矮（软键盘）时，贴底的人要重新贴住最后一条。
   useEffect(() => {
     const input = inputRef.current;
     const chat = input?.parentElement;
-    if (!input || !chat) return;
+    const scroller = scrollRef.current;
+    if (!input || !chat || !scroller) return;
     const observer = new ResizeObserver(() => {
       chat.style.setProperty("--input-h", `${input.offsetHeight}px`);
+      schedulePin();
     });
     observer.observe(input);
+    observer.observe(scroller);
     return () => observer.disconnect();
-  }, []);
+  }, [schedulePin]);
 
-  // 贴底时跟着新内容滚动；用户往上翻看时不打断。
+  // 贴底时跟着新内容滚动；用户往上翻看时不打断。rAF 合并，流式增量不会每帧读布局。
   useEffect(() => {
-    if (stickRef.current) endRef.current?.scrollIntoView({ block: "end" });
-  }, [messages, status]);
+    schedulePin();
+  }, [messages, schedulePin, status]);
 
   // 自动朗读只读这次新生成的回答：打开历史会话时不重读以前的回答。
   const [restored] = useState(
@@ -568,6 +588,8 @@ export function ChatView({
 
   const branchTarget = pending?.messageId;
   // 子会话里前 contextCount 条是继承来的上下文，不在抽屉里显示。
+  // 主会话（contextCount = 0）直接复用 messages 的引用：useSuggestions 的效果依赖它，
+  // 每次渲染都复制一份会让请求刚发出就被下一次渲染的清理中止。
   const visible = contextCount > 0 ? messages.slice(contextCount) : messages;
   /** 回答完在后台猜下一步想问什么；猜不出来就什么都不显示。 */
   const suggestions = useSuggestions({
@@ -586,15 +608,16 @@ export function ChatView({
     if (!latest) return;
     const anchor = anchorRef.current;
     if (!anchor) return;
+    const shown = contextCount > 0 ? messages.slice(contextCount) : messages;
     const count = newMessagesSince(
-      visible.map((message) => message.id),
+      shown.map((message) => message.id),
       anchor.id,
     );
-    const last = visible[visible.length - 1];
+    const last = shown[shown.length - 1];
     const grew =
       last !== undefined && last.id === anchor.id && textGrew(textOf(last).length, anchor.chars);
     setFresh((prev) => (prev.count === count && prev.grew === grew ? prev : { count, grew }));
-  }, [latest, visible]);
+  }, [contextCount, latest, messages]);
 
   return (
     <div className="chat">

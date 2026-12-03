@@ -21,6 +21,8 @@ const COPIED_MS = 1600;
 interface AnswerActionsProps {
   /** 回答的 Markdown 原文，复制和收藏用它。 */
   text: string;
+  /** 生成中的回答只留朗读；不传时保持原来的整排操作。 */
+  showCopy?: boolean;
   /** 朗读；后端没有 TTS 时不传。 */
   speech?: { phase?: SpeakerState["phase"]; onSpeak: () => void; onStop: () => void };
   /** 重新生成这一条；只有最后一条回答、且没在生成时才传。 */
@@ -32,9 +34,19 @@ interface AnswerActionsProps {
 }
 
 /** 回答下面的一排操作；图标变化就是反馈，触屏上看不到 Tooltip。 */
-export function AnswerActions({ text, speech, onRegenerate, onBookmark, extra }: AnswerActionsProps) {
+export function AnswerActions({
+  text,
+  showCopy = true,
+  speech,
+  onRegenerate,
+  onBookmark,
+  extra,
+}: AnswerActionsProps) {
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  // 收藏是网络请求：用 ref 同步挡住同一帧里的第二次点击，防止重复写进笔记本。
+  const savingRef = useRef(false);
   const timer = useRef<number>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
@@ -49,22 +61,34 @@ export function AnswerActions({ text, speech, onRegenerate, onBookmark, extra }:
   }
 
   async function bookmark() {
-    if (saved) return;
-    if ((await onBookmark?.()) !== false) setSaved(true);
+    if (saved || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      if ((await onBookmark?.()) !== false) setSaved(true);
+    } catch {
+      // 调用方通常已经提示过；这里兜住没处理的异常，按钮保持可再试。
+      void message.error("收藏失败");
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   }
 
   const phase = speech?.phase;
   return (
-    <div className="answer-actions">
-      <Tooltip title={copied ? "已复制" : "复制回答"}>
-        <Button
-          type="text"
-          size="small"
-          aria-label={copied ? "已复制" : "复制回答"}
-          icon={copied ? <CheckOutlined /> : <CopyOutlined />}
-          onClick={() => void copy()}
-        />
-      </Tooltip>
+    <div className="answer-actions" role="group" aria-label="回答操作">
+      {showCopy && (
+        <Tooltip title={copied ? "已复制" : "复制回答"}>
+          <Button
+            type="text"
+            size="small"
+            aria-label={copied ? "已复制" : "复制回答"}
+            icon={copied ? <CheckOutlined /> : <CopyOutlined />}
+            onClick={() => void copy()}
+          />
+        </Tooltip>
+      )}
       {onRegenerate && (
         <Tooltip title="重新生成">
           <Button
@@ -101,8 +125,10 @@ export function AnswerActions({ text, speech, onRegenerate, onBookmark, extra }:
             type="text"
             size="small"
             className={saved ? "is-on" : undefined}
-            aria-label={saved ? "已收藏" : "收藏回答"}
+            aria-label={saving ? "正在收藏" : saved ? "已收藏" : "收藏回答"}
             aria-pressed={saved}
+            aria-busy={saving}
+            loading={saving}
             icon={saved ? <StarFilled /> : <StarOutlined />}
             onClick={() => void bookmark()}
           />

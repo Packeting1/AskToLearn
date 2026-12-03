@@ -8,7 +8,7 @@ import {
 } from "@ant-design/icons";
 import { App as AntApp, Badge, Button, ConfigProvider, Drawer, theme } from "antd";
 import type { UIMessage } from "ai";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
 
 import { BankPanel } from "./components/BankPanel";
@@ -32,12 +32,12 @@ import { useChildSessions } from "./hooks/useChildSessions";
 import { useDynamicType } from "./hooks/useDynamicType";
 import { useHistory } from "./hooks/useHistory";
 import { useLearningSummary } from "./hooks/useLearningSummary";
+import { useMediaQuery } from "./hooks/useMediaQuery";
 import { type ActiveChild, sheetBack, useOverlays } from "./hooks/useOverlays";
 import { useStableCallback } from "./hooks/useStableCallback";
 import { useSurveyStatus } from "./hooks/useSurveyStatus";
 import { useViewportFit } from "./hooks/useViewportFit";
 import { useWindowControls } from "./hooks/useWindowControls";
-import { useWindowWidth } from "./hooks/useWindowWidth";
 import {
   type BackendConfig,
   checkHealth,
@@ -74,9 +74,9 @@ import { SURVEY_PROMPT, shouldAutoOpen } from "./lib/survey";
 
 const HEALTH_INTERVAL_MS = 15_000;
 /** 窗口至少这么宽才常驻侧栏；iPad 竖屏、台前调度的小窗口走抽屉。 */
-const SIDEBAR_MIN_WIDTH = 768;
+const SIDEBAR_QUERY = "(min-width: 768px)";
 /** 侧栏 280 + 画板 392 之后，对话区还剩 400 左右才并排；再窄画板就浮在对话上面。 */
-const BOARD_DOCK_MIN_WIDTH = 1100;
+const BOARD_DOCK_QUERY = "(min-width: 1100px)";
 
 const FONT_FAMILY =
   '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif';
@@ -202,9 +202,9 @@ function Workspace({
     session.id,
     loadChildren,
   );
-  const width = useWindowWidth();
-  const wide = width >= SIDEBAR_MIN_WIDTH;
-  const dockBoard = width >= BOARD_DOCK_MIN_WIDTH;
+  // 只订阅断点，不订阅像素宽度：拖窗口时只有跨过 768 / 1100 的那一下才重渲染。
+  const wide = useMediaQuery(SIDEBAR_QUERY);
+  const dockBoard = useMediaQuery(BOARD_DOCK_QUERY);
   // 窄窗口里侧边本来就铺满，直接按全屏摆；不改写偏好，回到宽窗口还是原来的模式。
   const boardMode: BoardMode = effectiveBoardMode(preferences.boardMode, wide);
 
@@ -489,6 +489,8 @@ function Workspace({
   }
 
   function startNew(autoSend?: string, quote?: string) {
+    // 「回试卷成绩」只服务从成绩页离开后的那段对话，换了会话就不该再留着。
+    setExamReturn(undefined);
     setSession({ id: newConversationId(), messages: [], autoSend, quote });
     resetViews();
   }
@@ -570,6 +572,7 @@ function Workspace({
   }
 
   async function openConversation(id: string) {
+    setExamReturn(undefined);
     resetViews();
     if (id === session.id) return;
     const stored = await history.load(id);
@@ -598,6 +601,8 @@ function Workspace({
     <ConversationPanel
       items={history.items}
       activeId={session.id}
+      loaded={history.loaded}
+      entrancesPending={capabilities.pending}
       hasMore={history.hasMore}
       loadingMore={history.loadingMore}
       onNew={() => startNew()}
@@ -709,7 +714,7 @@ function Workspace({
   return (
     <div className={boardFull ? "shell board-fullscreen" : "shell"}>
       {wide ? (
-        <aside className="sidebar" inert={boardFull}>
+        <aside className="sidebar" inert={boardFull || overlays.modalOpen}>
           {panel}
         </aside>
       ) : (
@@ -717,7 +722,7 @@ function Workspace({
           open={drawers.sidebar}
           onClose={() => dispatch({ type: "drawer:close", name: "sidebar" })}
           placement="left"
-          size={290}
+          size={280}
           closable={false}
           styles={{ body: { padding: 0 } }}
         >
@@ -728,7 +733,7 @@ function Workspace({
       {/* 画板浮在右边，窗口够宽时给主区域留出位置，免得盖住输入框；全屏时下面保持挂载但不可见、不可聚焦。 */}
       <main
         className={boardOpen && boardMode === "side" && dockBoard ? "main board-docked" : "main"}
-        inert={boardFull}
+        inert={boardFull || overlays.modalOpen}
       >
         <header className={wide ? "topbar" : "topbar topbar-compact"}>
           {!wide && (
@@ -1098,12 +1103,18 @@ function Workspace({
 
       {/* 从成绩页去了主对话：留一颗按钮，点一下直接回到那场考试的成绩页，
           不再经过真题抽屉，也就不会先闪一下面板。 */}
-      {examReturn && !reopenExam && (
-        <button type="button" className="exam-return" onClick={() => setReopenExam(examReturn)}>
-          <FileDoneOutlined aria-hidden />
-          回试卷成绩
-        </button>
-      )}
+      {examReturn &&
+        !reopenExam &&
+        !boardOpen &&
+        !reader &&
+        !sheet &&
+        !surveyVisible &&
+        !quickAsk && (
+          <button type="button" className="exam-return" onClick={() => setReopenExam(examReturn)}>
+            <FileDoneOutlined aria-hidden />
+            回试卷成绩
+          </button>
+        )}
 
       {reopenExam && (
         <ExamSession
@@ -1160,7 +1171,9 @@ export default function App() {
   // iPadOS 26 窗口化时给系统窗口按钮让一条（后端把窗口控件样式换成了 unified）。
   useWindowControls();
 
-  useEffect(() => {
+  // 首帧的主题 / 字号由 index.html 的内联脚本先写一遍；这里在绘制前跟上 React 的状态，
+  // 切换主题时也走 layout effect，避免先画旧色再刷成新色。
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
     document.documentElement.dataset.font = preferences.fontSize;
   }, [dark, preferences.fontSize]);

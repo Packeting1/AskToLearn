@@ -70,6 +70,18 @@ describe("SelectionToolbar", () => {
     expect(labels()).toEqual(["复制", "停止"]);
   });
 
+  it("是带名称的工具条，朗读按钮用 aria-pressed 反映开关", () => {
+    render({ onRead: vi.fn(), reading: true });
+    const bar = host.querySelector(".selection-toolbar") as HTMLElement;
+    expect(bar.getAttribute("role")).toBe("toolbar");
+    expect(bar.getAttribute("aria-label")).toBe("选中的文字");
+
+    const stop = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent?.replace(/\s/g, "") === "停止",
+    );
+    expect(stop?.getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("浮在选区上方，触屏上停靠在固定位置", () => {
     render();
     const bar = host.querySelector<HTMLElement>(".selection-toolbar")!;

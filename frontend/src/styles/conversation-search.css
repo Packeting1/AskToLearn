@@ -94,12 +94,58 @@
 
 .search-status {
   display: flex;
+  gap: var(--space-1);
   align-items: center;
   justify-content: center;
   min-height: 44px;
   margin: var(--space-4) 0 0;
   font-size: var(--text-footnote);
   color: var(--muted);
+}
+
+.search-retry.ant-btn {
+  height: auto;
+  min-height: 32px;
+  padding: 0 var(--space-2);
+  font-size: var(--text-footnote);
+}
+
+@media (pointer: coarse) {
+  .search-retry.ant-btn {
+    min-height: var(--row-min);
+  }
+}
+
+/* 首次读 IndexedDB 时的骨架：行高和真实会话行一致，读完换成列表时高度不跳。 */
+.conversation-skeleton {
+  gap: 0;
+  padding: var(--space-2) var(--space-2) 0;
+}
+
+.conversation-skeleton-row {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 var(--space-2);
+}
+
+/* 能力返回前给底部三个入口留出等高的位置，footer 不会从 1 行突然长到 4 行。 */
+.sidebar-footer-pending {
+  gap: 0;
+}
+
+.sidebar-footer-ghost {
+  display: flex;
+  align-items: center;
+  min-height: var(--row-min);
+  padding: 0 var(--space-3);
+}
+
+/* 会话很多时跳过屏幕外行的排版和绘制；auto 会记住真实高度，滚动条不跳。 */
+.conversation-list .ant-conversations-item,
+.search-hit {
+  content-visibility: auto;
+  contain-intrinsic-size: auto var(--row-min);
 }
 
 .pin-mark {

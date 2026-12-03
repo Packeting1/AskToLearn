@@ -56,6 +56,15 @@ describe("ReviewButton", () => {
     expect(document.body.textContent).toContain("已加入复习，今天就会出现在到期里");
   });
 
+  it("只显示图标，不显示文字", async () => {
+    const container = await render();
+
+    const trigger = container.querySelector<HTMLButtonElement>(".review-button");
+    expect(trigger?.textContent).toBe("");
+    expect(trigger?.getAttribute("aria-label")).toBe("加入复习");
+    expect(trigger?.querySelector("svg")).not.toBeNull();
+  });
+
   it("名字是空的时不能提交", async () => {
     const container = await render();
 

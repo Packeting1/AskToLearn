@@ -86,9 +86,22 @@ export function Skeleton({ width = "100%", height = 14, shape = "bar", className
 }
 
 /** 一整块内容首次加载时的占位：容器标 `aria-busy`，里面的骨架条对读屏隐藏。 */
-export function SkeletonGroup({ label, children }: { label: string; children: ReactNode }) {
+export function SkeletonGroup({
+  label,
+  className,
+  children,
+}: {
+  label: string;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
-    <div className="skeleton-group" role="status" aria-busy="true" aria-label={label}>
+    <div
+      className={`skeleton-group${className ? ` ${className}` : ""}`}
+      role="status"
+      aria-busy="true"
+      aria-label={label}
+    >
       {children}
     </div>
   );

@@ -134,6 +134,7 @@ antd 的 `ConfigProvider` token（`App.tsx`）和这里对齐：同一个主色�
 ## 3. 触控与状态
 
 - **命中区 ≥ 44pt**：`@media (pointer: coarse)` 里把图标按钮、列表行、选项、题号抬到 44（见 `App.css` 末尾）。桌面保持 28–32 的小尺寸。
+- **选项分列**：出题卡、AI 询问卡、对话里的真题卡按选项文字宽度自动选列（`hooks/useOptionColumns.ts` + `lib/optionLayout.ts`）：短选项可 4×1，稍长 2×2，长选项（政治题等）退回 1 列；列数只取能整除选项数的值，不出现「第一行 3 个、第二行 1 个」。刷题页和考场保持竖排。
 - **按下就反馈**：`.quiz-option`、`.bank-option`、`.btw-chip`、`.sidebar-profile`、`.settings-row`、`.sidebar-footer .ant-btn`、`.profile-card` 都有 `:active`（底色或 `scale(0.97–0.99)`），过渡 120ms `--ease-out`。画板上的按钮另有一套「按下就生效」的逻辑（`hooks/usePress.ts`，iPad 上第一下 click 常被吞），不要改成 `onClick`。
 - **hover 必须门禁**：所有 `:hover` 写在 `@media (hover: hover) and (pointer: fine)` 里。iPad 上点一下会留下 sticky hover，这是"网页感"最大的来源。
 - **不依赖 Tooltip**：触屏上 antd 的 Tooltip 被整条隐藏（`@media (hover: none)`）。任何只有当悬停才知道的功能都算缺陷；按钮要有 `aria-label`，必要时用文字标签（输入条的动作就是这样）。
@@ -248,11 +249,12 @@ antd 的 `ConfigProvider` token（`App.tsx`）和这里对齐：同一个主色�
 ## 10. 加载、底部面板、贴底条、滑动翻页（真题区域起头，可复用）
 
 - **加载占位**（`components/Loading.tsx`、`styles/loading.css`）：`Loading`（12 根辐条的菊花，颜色跟文字色，reduced-motion 下改成缓慢明暗呼吸）、`LoadingBlock`（容器里居中）、`LoadingCover`（盖在旧内容上，转圈钉在可见区域中部，内容不闪白）、`LoadingInline`（按钮旁一行）、`Skeleton` / `SkeletonGroup`（首次加载的骨架，流光只动 `transform`，容器标 `aria-busy`）。**首次进入用骨架，换条件重新取数用 `LoadingCover` 盖住旧内容**，不要清空再转圈。全 app 已经不再用 antd `Spin`（设置、个人资料、学习、笔记本、试卷历史、答题记录、问卷、会话列表都换成了这里的 `LoadingBlock` / `Loading`），新界面一律用这几个。
-- **底部面板**（`components/BottomSheet.tsx`）：手机上的选择（科目、年份、题型、考点、年份范围、完整题号）一律用底部面板里的 `ChipGroup` 胶囊，不用下拉——下拉在触屏上难点。`size="auto"` 按内容高度，最高 `--vv-height` 的 82%，软键盘弹出时跟着可见视口；不叠加抽屉的推挤（`push={false}`）。
+- **底部面板**（`components/BottomSheet.tsx`）：手机上的选择（科目、年份、题型、考点、年份范围、完整题号）一律用底部面板里的 `ChipGroup` 胶囊，不用下拉——下拉在触屏上难点。`size="auto"` 按内容高度，最高 `--vv-height` 的 82%，软键盘弹出时跟着可见视口；不叠加抽屉的推挤（`push={false}`）。标题栏可下拉收起：只绑标题栏，1:1 跟手，按拖动距离 + 释放速度判定，回弹途中可以再按住接着拖；内容区滚动不参与手势。antd 6 的内容节点是 `.ant-drawer-section`（不再是 `.ant-drawer-content`），升级 antd 后先确认这个类名。
 - **贴底条**（题号条 `NumberStrip`、练习页操作条 `.bank-actions`）：抽屉正文是 flex 列，内容区自己滚，条用 `position: sticky; bottom: 0` + 半透明 `--bank-dock-bg` + 模糊 + 顶部发丝线，底部加 `--safe-bottom`。同一页底部有两条时，只有最底下那条留安全区。题号 ≥ 20 个时只露一行横滑 + 「全部」按钮开底部面板里的网格。
 - **滑动翻页**（`hooks/useSwipe.ts`、`lib/swipe.ts`、`styles/swipe.css`）：手势意图判定在纯函数里（横向为主且距离或甩动速度过阈值才算；文本框、可横向滚动的元素、带 `data-no-swipe` 的图片区或调用方 `ignore` 命中的不触发），触屏用 Pointer Events，页面跟手 `translateX`，松手超过阈值或速度够就翻页、否则回弹；翻页后吞掉随后的 click；边界上只做阻尼不翻。进入动画由调用方给 `page-turn-next / page-turn-prev` 类，reduced-motion 下只淡入。
 - **滑动翻页的复用**：成绩页的页签（总览 / 分析 / 失分题 / 观察）也接了 `useSwipe`，挂在共用的滚动容器上，第一页 / 最后一页不跟手；接新界面时给它一个可滚动、且内容确实是一页一页的元素。
 - **真题全屏**：宽窗口（≥768）抽屉头有切换按钮（偏好 `bankMode`，沿用上次）；全屏铺满，内容居中到 820px 的阅读宽度（`--bank-pad-x`）；窄窗口本来就铺满，不显示切换。
 - **长文 + 题目的版式**（英语阅读，`styles/bank.css` 的 `.bank-reader`）：文章不能压成一长条挡在题目上面。判断用 **CSS 容器查询**（`.bank-question { container-type: inline-size }` + `@container (min-width: 760px)`），因为要看的是面板宽度——同一页在侧边抽屉（560）和全屏（820）该给不同摆法，媒体查询看窗口宽度会判断错。宽屏两栏：文章 `position: sticky; top: 0` 并自己滚动（`max-height: 66vh`），题目在右栏；窄屏一次只显示一块，右下角一颗胶囊（`position: fixed`、`min-height: 44px`、压在贴底条上方约 78px + 安全区）在「去答题 / 看文章」之间切。默认显示文章：阅读题本来就是先读后答。正文和空格必须一起看的题型（完形、Part B）不要套这层。
 - **草稿纸**（`components/DraftBoard.tsx`、`styles/draft-board.css`；画布算法和考场 `ExamBoard` 共用 `lib/ink.ts`）：默认是浮在底部的半屏面板（`height: min(58vh, 620px)`、`--radius-xl` 上圆角、`--shadow-sheet`），题目还露在上面，边看边算；头部「全屏 / 半屏」切换，全屏时才按 `--vv-top-safe` / `--vv-height-safe` 铺满并加安全区。顶部一行「标题 + 撤销 / 清空 / 全屏 / 收起」，半屏时省掉底部说明。`touch-action: none` + `user-select: none`；Esc 只关画板（捕获阶段 `stopPropagation`，别顺带把抽屉关掉）。笔迹是父组件的状态（按 key 分开存），关掉再打开要接着写，所以画布组件用 `key` 重挂载、从 `initial` 画回来。
-- **回答下方的操作栏**（`components/AnswerActions.tsx`）：图标按钮一行，命中区用伪元素扩到 44pt；触屏看不到 Tooltip，所以反馈靠图标变化（复制变对勾、收藏变实心星）和 `aria-pressed`。只出现在有正文的回答下；生成中的最后一条只留朗读按钮（边生成边读时才能停）。
+- **文件阅读器**（`components/FileViewer.tsx`、`PdfPages.tsx`）：图片支持单指平移、双指捏合、双击 2 倍切换、Ctrl/⌘ + 滚轮缩放；只改 `transform`，不做缩放动画，进入框选时自动复位以保证裁剪坐标对应原图。PDF 按页宽渲染，失败可重试，页元素用 `content-visibility: auto` 跳过离屏排版。Word / PDF 保留原生选区。
+- **回答下方的操作栏**（`components/AnswerActions.tsx`）：图标按钮一行，命中区用伪元素扩到 44pt；触屏看不到 Tooltip，所以反馈靠图标变化（复制变对勾、收藏变实心星）和 `aria-pressed`。只出现在有正文的回答下；生成中的最后一条只留朗读按钮（边生成边读时才能停）。「加入复习」只显示图标，文字留在 `title` / `aria-label` 里。

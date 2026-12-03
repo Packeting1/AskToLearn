@@ -24,13 +24,26 @@ import {
   questionNote,
   questionTitle,
 } from "../lib/bank";
-import { AnswerReview, BankMarkdown, ChoiceOptions, MaterialBlock, QuestionImages, VerifyTag } from "./BankParts";
+import {
+  AnswerReview,
+  BankMarkdown,
+  ChoiceOptions,
+  MaterialBlock,
+  PartBLegend,
+  QuestionImages,
+  VerifyTag,
+} from "./BankParts";
 import { BankGrade } from "./exam/BankGrade";
 
 export interface SubmitInput {
   choice?: number | number[];
   text?: string;
   elapsed_ms?: number;
+}
+
+/** 只在作答事件里调用；抽到组件外，React Compiler 不会把计时当成渲染期读取。 */
+function clockNow(): number {
+  return performance.now();
 }
 
 interface QuestionPageProps {
@@ -92,10 +105,12 @@ export function QuestionPage({
   const [picked, setPicked] = useState<Record<string, number[]>>({});
   const [texts, setTexts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<Record<string, boolean>>({});
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   // 防双击：state 更新是异步的，同一帧里的第二次点击读到的 busy 还是 false。
   const inFlight = useRef(new Set<string>());
+  const groupInFlight = useRef(false);
   // 页面挂载时开始计时，同一页的每一道题共用这个起点。
   const shownAt = useRef<number>(undefined);
 
@@ -133,8 +148,8 @@ export function QuestionPage({
     setBusy((current) => ({ ...current, [question.id]: true }));
     setError(undefined);
     try {
-      const start = shownAt.current ?? performance.now();
-      await onSubmit(question, { ...input, elapsed_ms: Math.round(performance.now() - start) });
+      const start = shownAt.current ?? clockNow();
+      await onSubmit(question, { ...input, elapsed_ms: Math.round(clockNow() - start) });
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "提交失败，请稍后再试");
     } finally {
@@ -172,17 +187,25 @@ export function QuestionPage({
   }
 
   async function submitAll() {
-    for (const question of page.questions) {
-      if (results[question.id]) continue;
-      if (isChoice(question.kind)) {
-        const choice = picked[question.id] ?? [];
-        if (choice.length === 0) continue;
-        await send(question, { choice: isMultiple(question.kind) ? choice : choice[0] });
-      } else {
-        const text = answerText(question.id).trim();
-        if (text === "") continue;
-        await send(question, { text });
+    if (groupInFlight.current) return;
+    groupInFlight.current = true;
+    setSubmitting(true);
+    try {
+      for (const question of page.questions) {
+        if (results[question.id]) continue;
+        if (isChoice(question.kind)) {
+          const choice = picked[question.id] ?? [];
+          if (choice.length === 0) continue;
+          await send(question, { choice: isMultiple(question.kind) ? choice : choice[0] });
+        } else {
+          const text = answerText(question.id).trim();
+          if (text === "") continue;
+          await send(question, { text });
+        }
       }
+    } finally {
+      groupInFlight.current = false;
+      setSubmitting(false);
     }
   }
 
@@ -209,6 +232,15 @@ export function QuestionPage({
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  // 后端换库或筛选边界上可能给到没有题的一页；给一句说明，别让下面按下标取题直接崩。
+  if (page.questions.length === 0) {
+    return (
+      <section className="bank-question" aria-label="真题">
+        <p className="bank-status">这一页没有题目。</p>
+      </section>
+    );
+  }
+
   const single = page.questions.length === 1 ? page.questions[0] : undefined;
   const heading = single
     ? questionTitle(single)
@@ -219,7 +251,7 @@ export function QuestionPage({
       ref={root}
       className={`bank-question${enter ? ` page-turn-${enter}` : ""}${turning ? " is-busy" : ""}`}
       aria-label="真题"
-      aria-busy={turning || undefined}
+      aria-busy={turning || submitting || undefined}
     >
       <header className="bank-question-head">
         <h3>{heading}</h3>
@@ -240,18 +272,7 @@ export function QuestionPage({
         <div className="bank-reader-rail">
       {page.section.instructions && <p className="bank-instructions">{page.section.instructions}</p>}
 
-      {page.section.kind === "part_b" && page.questions[0]?.options.length > 0 && (
-        <ol className="bank-legend">
-          {page.questions[0].options.map((option, index) => (
-            <li key={index}>
-              <span className="bank-letter">{String.fromCharCode(65 + index)}</span>
-              <span className="bank-option-text">
-                <BankMarkdown text={option} />
-              </span>
-            </li>
-          ))}
-        </ol>
-      )}
+      {page.section.kind === "part_b" && <PartBLegend options={page.questions[0]?.options ?? []} />}
 
       {page.questions.map((question) => {
         const result = results[question.id];
@@ -278,15 +299,20 @@ export function QuestionPage({
             )}
             <QuestionImages question={question} />
             {choice ? (
-              <ChoiceOptions
-                question={question}
-                picked={picked[question.id] ?? []}
-                onPick={(index) => pick(question, index)}
-                result={result}
-                compact={compact}
-                lettersOnly={lettersOnly}
-                disabled={busy[question.id]}
-              />
+              <>
+                <ChoiceOptions
+                  question={question}
+                  picked={picked[question.id] ?? []}
+                  onPick={(index) => pick(question, index)}
+                  result={result}
+                  compact={compact}
+                  lettersOnly={lettersOnly}
+                  disabled={busy[question.id]}
+                />
+                {question.options.length === 0 && (
+                  <p className="bank-note">这道题的选项在原图里，暂时不能直接点选。</p>
+                )}
+              </>
             ) : (
               <>
                 {!result && (
@@ -303,7 +329,8 @@ export function QuestionPage({
                     />
                     <Button
                       type="primary"
-                      disabled={answerText(question.id).trim() === "" || busy[question.id] === true}
+                      loading={busy[question.id] === true}
+                      disabled={answerText(question.id).trim() === ""}
                       onClick={() => void send(question, { text: answerText(question.id) })}
                     >
                       提交
@@ -331,11 +358,16 @@ export function QuestionPage({
         {/* 提交条也在题目那一块里：只看文章时它不该孤零零露出来。 */}
         {needsButton && (
           <div className="bank-submit">
-            <Button type="primary" disabled={pending.length === 0} onClick={() => void submitAll()}>
+            <Button
+              type="primary"
+              loading={submitting}
+              disabled={pending.length === 0}
+              onClick={() => void submitAll()}
+            >
               提交这一组
             </Button>
             {answered.length > 0 && (
-              <span className="bank-score-summary">
+              <span className="bank-score-summary" role="status" aria-live="polite">
                 已答 {answered.length}/{page.questions.length} · 答对 {rightCount}
                 {totalScore > 0 && ` · 得 ${Math.round(score * 10) / 10}/${totalScore} 分`}
               </span>
@@ -358,7 +390,7 @@ export function QuestionPage({
           <Button icon={<LeftOutlined />} disabled={!onPrev} onClick={onPrev}>
             上一题
           </Button>
-          <Button icon={<RightOutlined />} disabled={!onNext} onClick={onNext}>
+          <Button icon={<RightOutlined />} loading={turning} disabled={!onNext || turning} onClick={onNext}>
             下一题
           </Button>
         </div>

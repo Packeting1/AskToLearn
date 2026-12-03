@@ -173,6 +173,13 @@ describe("VisualFrame", () => {
     expect(frames()).toHaveLength(1);
   });
 
+  it("心跳到达前显示加载占位，到达后撤掉", () => {
+    render();
+    expect(text()).toContain("正在加载图形");
+    post(frames()[0], ready);
+    expect(text()).not.toContain("正在加载图形");
+  });
+
   it("收到错误就显示没能加载，正文照旧", () => {
     render();
     post(frames()[0], ready);

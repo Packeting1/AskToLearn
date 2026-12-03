@@ -1,11 +1,12 @@
 .mm-scroll {
-  padding: 12px;
+  padding: var(--space-3);
   overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .mm-zoomed {
   max-height: 80vh;
-  padding: 24px;
+  padding: var(--space-6);
 }
 
 .mm-branch {
@@ -19,28 +20,28 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  margin-left: 20px;
+  margin-left: var(--space-5);
 }
 
 .mm-kids::before {
   position: absolute;
   top: 50%;
-  left: -20px;
-  width: 20px;
+  left: calc(-1 * var(--space-5));
+  width: var(--space-5);
   border-top: 1px solid var(--border);
   content: "";
 }
 
 .mm-kid {
   position: relative;
-  padding: 4px 0 4px 20px;
+  padding: var(--space-1) 0 var(--space-1) var(--space-5);
 }
 
 .mm-kid::before {
   position: absolute;
   top: 50%;
   left: 0;
-  width: 20px;
+  width: var(--space-5);
   border-top: 1px solid var(--border);
   content: "";
 }
@@ -68,20 +69,34 @@
 
 .mm-pill {
   display: inline-flex;
-  gap: 6px;
+  gap: var(--space-1);
   align-items: center;
   min-height: 36px;
-  max-width: 280px;
-  padding: 4px 14px;
+  /* 深一点的树在手机上本来就横向滚；限制单个节点宽度，别让一个长句把大家推得太远。 */
+  max-width: min(280px, calc(100vw - 96px));
+  padding: var(--space-1) var(--space-3);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-subheadline);
   line-height: 1.35;
   color: var(--ant-color-text);
   text-align: left;
+  overflow-wrap: anywhere;
   cursor: pointer;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: var(--radius-pill);
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    background-color var(--dur-press) var(--ease-out);
+}
+
+.mm-pill:active {
+  transform: scale(0.98);
+}
+
+.mm-pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .mm-level-0 {
@@ -96,10 +111,27 @@
 }
 
 .mm-count {
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .mm-level-0 .mm-count {
   color: inherit;
+}
+
+@media (pointer: coarse) {
+  .mm-pill {
+    min-height: var(--row-min);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-pill {
+    transition: none;
+  }
+
+  .mm-pill:active {
+    transform: none;
+  }
 }

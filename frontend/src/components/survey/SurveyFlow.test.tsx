@@ -249,6 +249,18 @@ describe("首次问卷", () => {
     expect(text()).not.toContain("「极限」你掌握到什么程度？");
   });
 
+  it("上一步回到基本情况，答案还在", async () => {
+    await mount();
+    act(() => option("基础复习")?.click());
+    act(() => button("下一步：各科自评")?.click());
+    expect(text()).toContain("基础数学");
+
+    act(() => button("上一步")?.click());
+    expect(text()).toContain("你想考哪所学校、什么专业？");
+    expect(option("基础复习")?.getAttribute("aria-checked")).toBe("true");
+    await wait(900);
+  });
+
   it("完成先进完成页，再点按钮让 AI 重新分析", async () => {
     const { onClose, onAskAI } = await mount();
     act(() => button("下一步：各科自评")?.click());

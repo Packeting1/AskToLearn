@@ -19,6 +19,11 @@
   display: none;
 }
 
+/* 拖动时把合成层提前建好，跟手更稳；松手后撤掉，不长期占显存。 */
+.quick-chat-layer.is-dragging {
+  will-change: transform;
+}
+
 .quick-chat {
   display: flex;
   flex-direction: column;
@@ -42,8 +47,18 @@
   align-items: center;
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
   border-bottom: 0.5px solid var(--separator-hairline);
-  /* 拖拽时手指不要顺带滚页面。 */
+  /* 拖拽时手指不要顺带滚页面，也不要把标题选中。 */
   touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+@media (pointer: coarse) {
+  .quick-chat-head .ant-btn {
+    min-width: var(--row-min);
+    height: var(--row-min);
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -78,8 +93,15 @@
 }
 
 .quick-chat-context.is-open .quick-chat-context-body {
-  max-height: min(40vh, calc(var(--vv-height-safe) * 0.4));
+  max-height: calc(var(--vv-height-safe) * 0.4);
   overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.quick-chat-fold:focus-visible,
+.quick-chat-pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .quick-chat-fold {
@@ -105,6 +127,7 @@
 .quick-chat-body {
   flex: 1;
   min-height: 0;
+  overscroll-behavior: contain;
 }
 
 .quick-chat-body .chat {

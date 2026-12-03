@@ -20,6 +20,7 @@ export function ExamSession({ examId, onClose, onAsk }: ExamSessionProps) {
   const [detail, setDetail] = useState<ExamDetail>();
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  const [retrying, setRetrying] = useState(false);
   const controller = useRef<AbortController>(undefined);
 
   // id 变化（再考一次）和交卷后刷新都走这里，试卷和已保存的作答一起重取。
@@ -50,7 +51,19 @@ export function ExamSession({ examId, onClose, onAsk }: ExamSessionProps) {
     return (
       <section className="exam-overlay exam-session" role="dialog" aria-modal="true" aria-label="模拟考试">
         <Alert type="warning" showIcon title={error} />
-        <Button onClick={onClose}>返回</Button>
+        <div className="exam-session-actions">
+          <Button
+            type="primary"
+            loading={retrying}
+            onClick={() => {
+              setRetrying(true);
+              void load().finally(() => setRetrying(false));
+            }}
+          >
+            重试
+          </Button>
+          <Button onClick={onClose}>返回</Button>
+        </div>
       </section>
     );
   }

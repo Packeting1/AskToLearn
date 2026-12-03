@@ -26,6 +26,8 @@ export function ResultMenu({
 }: ResultMenuProps) {
   const [confirming, setConfirming] = useState(false);
   const first = useRef<HTMLButtonElement>(null);
+  const sheet = useRef<HTMLDivElement>(null);
+  const confirmCancel = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const opener = document.activeElement;
@@ -35,6 +37,11 @@ export function ResultMenu({
     };
   }, []);
 
+  // 二次确认出现时原来那颗「删除」已经被换掉，焦点会掉回 body。
+  useEffect(() => {
+    if (confirming) confirmCancel.current?.focus();
+  }, [confirming]);
+
   // 动作做完先收起面板，再执行：打印和对话框不该叠在面板后面。
   const run = (action: () => void) => () => {
     onClose();
@@ -42,15 +49,38 @@ export function ResultMenu({
   };
 
   function onKeyDown(event: KeyboardEvent) {
-    if (event.key !== "Escape") return;
-    event.stopPropagation();
-    onClose();
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      onClose();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const items = [
+      ...(sheet.current?.querySelectorAll<HTMLElement>("button:not(:disabled)") ?? []),
+    ];
+    if (items.length === 0) return;
+    const firstItem = items[0];
+    const lastItem = items[items.length - 1];
+    if (event.shiftKey && document.activeElement === firstItem) {
+      event.preventDefault();
+      lastItem.focus();
+    } else if (!event.shiftKey && document.activeElement === lastItem) {
+      event.preventDefault();
+      firstItem.focus();
+    }
   }
 
   return (
     <>
       <div className="exam-result-sheet-backdrop" onClick={onClose} aria-hidden="true" />
-      <div className="exam-result-sheet" role="dialog" aria-label="更多操作" onKeyDown={onKeyDown}>
+      <div
+        ref={sheet}
+        className="exam-result-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label="更多操作"
+        onKeyDown={onKeyDown}
+      >
         <div className="exam-result-sheet-group">
           <SheetItem ref={first} icon={<PrinterOutlined />} onClick={run(onPrintPaper)}>
             打印试卷
@@ -71,7 +101,9 @@ export function ResultMenu({
             <div className="exam-result-sheet-confirm" role="alert">
               <p>删除这场考试？试卷、作答和成绩都会删掉。</p>
               <div className="exam-result-sheet-confirm-actions">
-                <Button onClick={() => setConfirming(false)}>取消</Button>
+                <Button ref={confirmCancel} onClick={() => setConfirming(false)}>
+                  取消
+                </Button>
                 <Button danger type="primary" onClick={run(onDelete)}>
                   删除
                 </Button>

@@ -56,11 +56,17 @@
   align-items: center;
 }
 
+/* 固定住「保存中 / 已保存 / 没保存上」的宽度，状态一变不会把时钟和按钮推来推去。 */
 .exam-save {
-  min-width: 60px;
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  justify-content: flex-end;
+  min-width: calc(var(--space-10) * 2);
   font-size: var(--text-caption);
   color: var(--muted);
   text-align: end;
+  white-space: nowrap;
 }
 
 .exam-save-failed {
@@ -92,11 +98,13 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  min-width: 0;
   padding: var(--space-4);
   overflow-y: auto;
   background: var(--panel);
   border-radius: var(--radius-lg);
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 .exam-question-head {
@@ -108,10 +116,12 @@
 }
 
 .exam-question-head h3 {
+  min-width: 0;
   margin: 0;
   font-size: var(--text-headline);
   font-weight: 600;
   letter-spacing: -0.2px;
+  overflow-wrap: anywhere;
 }
 
 .exam-numbers {
@@ -142,6 +152,11 @@
 .exam-number:active {
   transform: scale(0.94);
   background: var(--quote);
+}
+
+.exam-number:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .exam-number.is-answered {
@@ -223,6 +238,11 @@
   gap: 12px;
 }
 
+.exam-session-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
 .exam-board {
   position: fixed;
   top: var(--vv-top-safe);
@@ -270,6 +290,7 @@
   background: var(--panel);
 }
 
+/* 考试记录会一直长：屏外的行先不排版，滚动时再算。 */
 .exam-history-row {
   display: flex;
   flex-wrap: wrap;
@@ -281,6 +302,8 @@
   background: none;
   border: 0;
   border-bottom: 0.5px solid var(--border);
+  content-visibility: auto;
+  contain-intrinsic-size: auto calc(var(--row-min) + var(--space-5));
   transition: background-color var(--dur-press) var(--ease-out);
 }
 
@@ -300,6 +323,7 @@
   gap: 2px;
   align-items: flex-start;
   justify-content: center;
+  min-width: 0;
   min-height: 44px;
   padding: 0;
   color: inherit;
@@ -310,6 +334,11 @@
   cursor: pointer;
 }
 
+.exam-history-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .exam-new {
   display: flex;
   flex-direction: column;
@@ -317,7 +346,9 @@
 }
 
 .exam-history-title {
+  max-width: 100%;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .exam-history-meta {
@@ -517,7 +548,24 @@
   cursor: pointer;
   background: color-mix(in srgb, var(--ant-color-error) 18%, transparent);
   border: 2px solid var(--ant-color-error);
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
+}
+
+/* 批注框本身可能只有几个像素宽：用透明伪元素把命中区补到 44pt，视觉框大小不变。 */
+.grade-box::before {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, var(--row-min));
+  height: max(100%, var(--row-min));
+  content: "";
+  transform: translate(-50%, -50%);
+}
+
+.grade-box:focus-visible {
+  z-index: 2;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .grade-box.is-open {
@@ -707,8 +755,16 @@
   .exam-number,
   .exam-top-actions .ant-btn,
   .exam-board-actions .ant-btn,
-  .exam-foot .ant-btn {
-    min-height: 44px;
+  .exam-foot .ant-btn,
+  .exam-question-head .ant-btn,
+  .exam-history-actions .ant-btn,
+  .bank-grade .ant-btn {
+    min-height: var(--row-min);
+  }
+
+  /* 批注框的「去掉图片」是 small 按钮，触屏上也要够得着。 */
+  .bank-grade-image .ant-btn {
+    min-height: var(--row-min);
   }
 }
 
@@ -717,5 +773,9 @@
   .exam-grading,
   .grade-box-text {
     transition: none;
+  }
+
+  .exam-number:active {
+    transform: none;
   }
 }

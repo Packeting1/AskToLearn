@@ -55,6 +55,11 @@ export function applyWindowControls(): void {
     innerHeight: window.innerHeight,
   });
   const root = document.documentElement;
-  if (inset > 0) root.dataset.windowControls = "1";
-  else delete root.dataset.windowControls;
+  // resize 期间窗口尺寸每像素都会报一次：值没变就不要写 dataset，
+  // 否则每次都会让根节点上的样式失效一遍。
+  if (inset > 0) {
+    if (root.dataset.windowControls !== "1") root.dataset.windowControls = "1";
+  } else if (root.dataset.windowControls !== undefined) {
+    delete root.dataset.windowControls;
+  }
 }

@@ -54,6 +54,8 @@ export function SelectionToolbar({
     <div
       className={pending.docked ? "selection-toolbar docked" : "selection-toolbar"}
       style={pending.docked ? undefined : { top: pending.top, left: pending.left }}
+      role="toolbar"
+      aria-label="选中的文字"
       // 点工具条不能把选区弄丢，所以按下时就拦下来。
       onPointerDown={(event) => event.preventDefault()}
       onMouseDown={(event) => event.preventDefault()}
@@ -66,6 +68,7 @@ export function SelectionToolbar({
           type="text"
           size="small"
           icon={reading ? <PauseCircleOutlined /> : <SoundOutlined />}
+          aria-pressed={reading}
           onClick={act(onRead)}
         >
           {reading ? "停止" : "朗读"}

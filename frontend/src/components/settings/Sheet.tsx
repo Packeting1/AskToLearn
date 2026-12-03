@@ -16,6 +16,9 @@ interface SheetProps {
   children: ReactNode;
 }
 
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 /**
  * 设置和个人资料共用的整屏面板：宽窗口居中成一张卡片，窄窗口铺满可见视口。
  * 关掉后焦点回到打开它的那个按钮（antd 的 Modal 以前负责这件事）。
@@ -49,6 +52,29 @@ export function Sheet({ title, onClose, onBack, extra, hideTitle, children }: Sh
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
+        onKeyDown={(event) => {
+          if (event.key !== "Tab") return;
+          const root = sheet.current;
+          if (!root) return;
+          const items = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+            (item) => !item.closest("[inert]") && item.getAttribute("aria-hidden") !== "true",
+          );
+          if (items.length === 0) {
+            event.preventDefault();
+            root.focus();
+            return;
+          }
+          const first = items[0];
+          const last = items[items.length - 1];
+          const active = document.activeElement;
+          if (event.shiftKey && (active === first || active === root)) {
+            event.preventDefault();
+            last.focus();
+          } else if (!event.shiftKey && active === last) {
+            event.preventDefault();
+            first.focus();
+          }
+        }}
       >
         <header className="sheet-head">
           {onBack ? (

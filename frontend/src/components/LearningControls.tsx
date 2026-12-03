@@ -38,6 +38,7 @@ export function InlineEdit({ value, placeholder, maxLength, label, onSave }: Inl
       aria-label={label}
       defaultValue={value}
       maxLength={maxLength}
+      enterKeyHint="done"
       onPressEnter={(event) => event.currentTarget.blur()}
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;

@@ -1,11 +1,11 @@
 import { RightOutlined } from "@ant-design/icons";
-import { Empty, Tag } from "antd";
+import { Button, Empty, Tag } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { type Exam, examStatusLabel, fetchExams } from "../../lib/bankExam";
 import { subjectLabel } from "../../lib/bank";
 import { ExamSession } from "../exam/ExamSession";
-import { LoadingBlock } from "../Loading";
+import { Skeleton, SkeletonGroup } from "../Loading";
 import { Sheet } from "../settings/Sheet";
 import "../../styles/bank-exam.css";
 
@@ -56,13 +56,38 @@ export function ExamHistory({ onClose, onBack, onAsk }: ExamHistoryProps) {
     return () => controller.current?.abort();
   }, [load]);
 
+  function retry() {
+    setExams(undefined);
+    setFailed(false);
+    void load();
+  }
+
   return (
     <Sheet title="试卷历史" onClose={onClose} onBack={onBack}>
       <div className="sheet-page">
         {failed ? (
-          <p className="settings-footnote">这个后端还没有模拟考试接口，或者题库还没导入。</p>
+          <>
+            <p className="settings-footnote">
+              这个后端还没有模拟考试接口，或者题库还没导入。
+            </p>
+            <div className="settings-actions">
+              <Button onClick={retry}>重试</Button>
+            </div>
+          </>
         ) : exams === undefined ? (
-          <LoadingBlock className="answer-loading" />
+          <SkeletonGroup label="正在读取试卷列表">
+            <div className="settings-group">
+              {[0, 1, 2].map((index) => (
+                <div key={index} className="settings-row">
+                  <span className="profile-exam-main">
+                    <Skeleton width={index === 1 ? "52%" : "72%"} height={15} />
+                    <Skeleton width="38%" height={12} />
+                  </span>
+                  <Skeleton width={56} height={20} shape="pill" />
+                </div>
+              ))}
+            </div>
+          </SkeletonGroup>
         ) : exams.length === 0 ? (
           <Empty description="还没有模拟考试记录" />
         ) : (

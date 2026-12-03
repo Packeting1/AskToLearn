@@ -56,6 +56,10 @@ let root: Root;
 
 const flush = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
 const text = () => host.textContent ?? "";
+const button = (label: string) =>
+  [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (element) => element.textContent?.replace(/\s/g, "") === label,
+  );
 
 function stubBackend() {
   vi.stubGlobal(
@@ -122,6 +126,18 @@ describe("试卷历史", () => {
   it("后端没有模拟考试接口时只说一句，不报错", async () => {
     await mount();
     expect(text()).toContain("这个后端还没有模拟考试接口");
+  });
+
+  it("读失败后可以重试，恢复后照常列出记录", async () => {
+    examsStatus = 500;
+    await mount();
+    expect(text()).toContain("这个后端还没有模拟考试接口");
+
+    examsStatus = 200;
+    exams = [exam];
+    act(() => button("重试")?.click());
+    await flush();
+    expect(text()).toContain("2024 数学二真题（模拟考）");
   });
 
   it("有接口但还没有记录时给空状态", async () => {

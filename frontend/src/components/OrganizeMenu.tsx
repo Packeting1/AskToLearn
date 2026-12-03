@@ -28,7 +28,13 @@ export function OrganizeMenu({ slot, disabled, tts, onPick }: OrganizeMenuProps)
         onClick: ({ key }) => onPick(key as OrganizeAction),
       }}
     >
-      <Button type="text" icon={<AppstoreAddOutlined />} aria-label="整理" disabled={disabled}>
+      <Button
+        type="text"
+        icon={<AppstoreAddOutlined />}
+        aria-label="整理"
+        aria-haspopup="menu"
+        disabled={disabled}
+      >
         整理
       </Button>
     </Dropdown>,

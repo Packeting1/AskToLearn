@@ -45,14 +45,21 @@ export function SurveyFlow({ onClose, onAskAI }: SurveyFlowProps) {
   const [failed, setFailed] = useState(false);
   const [step, setStep] = useState<Step>("basics");
   const [direction, setDirection] = useState<"forward" | "back">("forward");
+  const [finishing, setFinishing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const lastStep = useRef(step);
   const goStep = (next: Step) => {
     setDirection(STEP_ORDER.indexOf(next) >= STEP_ORDER.indexOf(step) ? "forward" : "back");
     setStep(next);
   };
 
   useEffect(() => {
+    const changed = lastStep.current !== step;
+    lastStep.current = step;
     bodyRef.current?.scrollTo?.({ top: 0 });
+    // 换步骤后原来的按钮已经卸载，焦点要落到新内容上，读屏才会从第一步开始读。
+    if (changed) bodyRef.current?.focus({ preventScroll: true });
   }, [step]);
   /** 正在生成的科目，或正在清空的节 id；对应的按钮转圈。 */
   const [busy, setBusy] = useState<string>();
@@ -70,19 +77,24 @@ export function SurveyFlow({ onClose, onAskAI }: SurveyFlowProps) {
     const patch = pending.current;
     pending.current = {};
     if (Object.keys(patch).length === 0) return Promise.resolve();
-    return saveAnswers(patch).then(
-      (saved) => {
-        // 保存期间又改过的题以本地为准。
-        setView((current) =>
-          current && saved ? { ...saved, answers: { ...saved.answers, ...pending.current } } : current,
-        );
-        setError(undefined);
-      },
-      (reason: unknown) => {
-        pending.current = { ...patch, ...pending.current };
-        setError(reason instanceof Error ? reason.message : "答案没保存上");
-      },
-    );
+    setSaving(true);
+    return saveAnswers(patch)
+      .then(
+        (saved) => {
+          // 保存期间又改过的题以本地为准。
+          setView((current) =>
+            current && saved
+              ? { ...saved, answers: { ...saved.answers, ...pending.current } }
+              : current,
+          );
+          setError(undefined);
+        },
+        (reason: unknown) => {
+          pending.current = { ...patch, ...pending.current };
+          setError(reason instanceof Error ? reason.message : "答案没保存上");
+        },
+      )
+      .finally(() => setSaving(false));
   }, []);
 
   const flush = useCallback(() => {
@@ -186,6 +198,8 @@ export function SurveyFlow({ onClose, onAskAI }: SurveyFlowProps) {
       okText: "重新填写",
       cancelText: "取消",
       okButtonProps: { danger: true },
+      // 清空问卷不可恢复，默认焦点放在「取消」。
+      autoFocusButton: "cancel",
       onOk: async () => {
         try {
           await clearSurvey();
@@ -202,8 +216,14 @@ export function SurveyFlow({ onClose, onAskAI }: SurveyFlowProps) {
   }
 
   async function finish() {
-    await flush();
-    goStep("done");
+    if (finishing) return;
+    setFinishing(true);
+    try {
+      await flush();
+      goStep("done");
+    } finally {
+      setFinishing(false);
+    }
   }
 
   const basics = view?.sections.find((section) => section.kind === "basics");
@@ -334,7 +354,12 @@ export function SurveyFlow({ onClose, onAskAI }: SurveyFlowProps) {
           </div>
           <div className="survey-head-actions">
             {view && view.status !== "none" && (
-              <Button size="small" type="text" onClick={restart}>
+              <Button
+                size="small"
+                type="text"
+                onClick={restart}
+                disabled={busy !== undefined || finishing}
+              >
                 重新作答
               </Button>
             )}
@@ -350,14 +375,19 @@ export function SurveyFlow({ onClose, onAskAI }: SurveyFlowProps) {
               percent={progress.total === 0 ? 0 : Math.round((progress.answered / progress.total) * 100)}
               showInfo={false}
               size="small"
+              aria-label="问卷完成进度"
             />
             <span className="survey-progress-text">
               已填 {progress.answered} / {progress.total} 题
             </span>
+            {/* 固定占一格：保存中出现 / 消失时进度条不跟着变宽变窄。 */}
+            <span className="survey-saving" role="status">
+              {saving ? "保存中…" : "\u00A0"}
+            </span>
           </div>
         )}
 
-        <div ref={bodyRef} className="survey-body">
+        <div ref={bodyRef} className="survey-body" tabIndex={-1}>
           {error && <Alert className="survey-error" type="warning" showIcon title={error} />}
           <div key={step} className="survey-step" data-direction={direction}>
             {body()}
@@ -372,8 +402,10 @@ export function SurveyFlow({ onClose, onAskAI }: SurveyFlowProps) {
           )}
           {step === "subjects" && (
             <>
-              <Button onClick={() => goStep("basics")}>上一步</Button>
-              <Button type="primary" onClick={() => void finish()}>
+              <Button disabled={finishing} onClick={() => goStep("basics")}>
+                上一步
+              </Button>
+              <Button type="primary" loading={finishing} onClick={() => void finish()}>
                 完成
               </Button>
             </>

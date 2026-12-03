@@ -220,6 +220,27 @@ describe("成绩页", () => {
     expect(host.querySelector(".exam-result-badge")?.textContent).toBe("1");
   });
 
+  it("成绩取不出来时可以重试，成功后留在同一页", async () => {
+    let fail = true;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({ url, method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.includes("/result")) {
+        if (fail) {
+          fail = false;
+          return Promise.resolve(json({ detail: "成绩暂时取不到" }, 503));
+        }
+        return Promise.resolve(json(result));
+      }
+      return Promise.resolve(json({}));
+    });
+    await render();
+    expect(host.textContent).toContain("成绩暂时取不到");
+    await act(async () => button("重试")?.click());
+    await act(async () => {});
+    expect(host.textContent).toContain("72");
+  });
+
   it("切页签只换内容，回到总览时滚动位置按页还原", async () => {
     await render();
     const scroller = host.querySelector<HTMLElement>(".exam-result-scroll");

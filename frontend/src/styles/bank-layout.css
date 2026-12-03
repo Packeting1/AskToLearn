@@ -61,6 +61,11 @@
   flex: 1 0 auto;
 }
 
+.bank-paper-head strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* 贴底条（题号条、练习页的操作条）：铺满窗口宽、含底部安全区，顶上一根发丝线。 */
 .bank-body .number-strip,
 .bank-body .has-actions-dock .bank-actions {
@@ -73,8 +78,8 @@
   padding-inline: var(--bank-pad-x) var(--bank-pad-r);
   background: var(--bank-dock-bg);
   border-top: 0.5px solid var(--border);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
-  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(var(--material-blur));
+  backdrop-filter: saturate(180%) blur(var(--material-blur));
 }
 
 .bank-body .has-actions-dock .bank-actions {
@@ -142,6 +147,11 @@
   gap: 0 var(--space-2);
   min-width: 0;
   font-size: var(--text-subheadline);
+  overflow-wrap: anywhere;
+}
+
+.bank-filter-summary > .anticon {
+  flex: none;
 }
 
 .bank-filter-parts > span + span::before {
@@ -184,12 +194,29 @@
   .bank-nav .ant-btn,
   .bank-tools .ant-btn,
   .bank-filter-actions .ant-btn,
-  .bank-paper-years .ant-btn {
+  .bank-paper-head .ant-btn,
+  .bank-paper-years .ant-btn,
+  .bank-pane .ant-alert .ant-btn {
     min-height: var(--row-min);
   }
 
   .bank-paper-years .ant-btn {
     min-width: 64px;
+  }
+
+  /* iPad 宽窗口仍然是触屏：分段控件和下拉也要 44pt 命中区。 */
+  .bank-body .ant-segmented-item-label {
+    min-height: var(--row-min);
+    line-height: var(--row-min);
+  }
+
+  .bank-filter-row .ant-select {
+    min-height: var(--row-min);
+  }
+
+  .bank-filter-row .ant-select-selector {
+    min-height: var(--row-min);
+    align-items: center;
   }
 }
 
@@ -224,5 +251,15 @@
 @keyframes bank-switch-fade {
   from {
     opacity: 0;
+  }
+}
+
+/* 减少透明度：贴底条退回实色并去掉模糊（blur(0) 仍会建合成层）。 */
+@media (prefers-reduced-transparency: reduce) {
+  .bank-body .number-strip,
+  .bank-body .has-actions-dock .bank-actions {
+    background: var(--panel);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }

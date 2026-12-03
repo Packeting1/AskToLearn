@@ -2,7 +2,7 @@ import { RotateLeftOutlined, RotateRightOutlined, UndoOutlined } from "@ant-desi
 import { Button, Modal } from "antd";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 
-import { Loading } from "./Loading";
+import { LoadingBlock } from "./Loading";
 import "../styles/image-editor.css";
 import {
   FULL_RECT,
@@ -61,7 +61,14 @@ function Editor({ picture, onCancel, onConfirm }: Required<ImageEditorProps>) {
   const [saving, setSaving] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ handle: Handle; start: Rect; x: number; y: number }>(null);
+  const savingRef = useRef(false);
+  const drag = useRef<{
+    pointerId: number;
+    handle: Handle;
+    start: Rect;
+    x: number;
+    y: number;
+  }>(null);
 
   useEffect(() => {
     let alive = true;
@@ -79,26 +86,37 @@ function Editor({ picture, onCancel, onConfirm }: Required<ImageEditorProps>) {
   }, [image, turns]);
 
   function rotate(direction: 1 | -1) {
+    if (savingRef.current) return;
     setTurns((current) => (current + direction + 4) % 4);
     setRect((current) => rotateRect(current, direction));
   }
 
   function reset() {
+    if (savingRef.current) return;
     setTurns(0);
     setRect(FULL_RECT);
   }
 
   // 整个裁剪框只挂一组指针事件：按在手柄上拖边 / 角，按在框里拖整块。
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
+    // 多指时只认第一根手指，第二根落下不能让裁剪框跳位。
+    if (drag.current) return;
     const target = (event.target as HTMLElement).dataset.handle as Handle | undefined;
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { handle: target ?? "move", start: rect, x: event.clientX, y: event.clientY };
+    drag.current = {
+      pointerId: event.pointerId,
+      handle: target ?? "move",
+      start: rect,
+      x: event.clientX,
+      y: event.clientY,
+    };
   }
 
   function onPointerMove(event: PointerEvent<HTMLDivElement>) {
     const active = drag.current;
     const bounds = stageRef.current?.getBoundingClientRect();
-    if (!active || !bounds || bounds.width === 0 || bounds.height === 0) return;
+    if (!active || active.pointerId !== event.pointerId) return;
+    if (!bounds || bounds.width === 0 || bounds.height === 0) return;
     setRect(
       dragRect(
         active.start,
@@ -109,13 +127,15 @@ function Editor({ picture, onCancel, onConfirm }: Required<ImageEditorProps>) {
     );
   }
 
-  function onPointerEnd() {
+  function onPointerEnd(event: PointerEvent<HTMLDivElement>) {
+    if (drag.current?.pointerId !== event.pointerId) return;
     drag.current = null;
   }
 
   async function confirm() {
     const source = canvasRef.current;
-    if (!source) return;
+    if (!source || savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       const { sx, sy, sw, sh } = cropPixels(rect, source.width, source.height);
@@ -131,6 +151,7 @@ function Editor({ picture, onCancel, onConfirm }: Required<ImageEditorProps>) {
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "无法处理图片");
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
@@ -141,7 +162,7 @@ function Editor({ picture, onCancel, onConfirm }: Required<ImageEditorProps>) {
     <>
       <div className="image-editor-body">
         {error && !ready && <p className="image-editor-error">{error}</p>}
-        {!ready && !error && <Loading size={20} />}
+        {!ready && !error && <LoadingBlock label="正在打开图片" />}
         {ready && (
           <div ref={stageRef} className="image-editor-stage">
             <canvas ref={canvasRef} />
@@ -170,6 +191,7 @@ function Editor({ picture, onCancel, onConfirm }: Required<ImageEditorProps>) {
               onPointerMove={onPointerMove}
               onPointerUp={onPointerEnd}
               onPointerCancel={onPointerEnd}
+              onLostPointerCapture={onPointerEnd}
             >
               {HANDLES.map((handle) => (
                 <span key={handle} className={`image-editor-handle image-editor-handle-${handle}`} data-handle={handle} />
@@ -181,14 +203,26 @@ function Editor({ picture, onCancel, onConfirm }: Required<ImageEditorProps>) {
       </div>
       <div className="image-editor-actions">
         <div className="image-editor-tools">
-          <Button aria-label="向左转 90 度" icon={<RotateLeftOutlined />} disabled={!ready} onClick={() => rotate(-1)} />
-          <Button aria-label="向右转 90 度" icon={<RotateRightOutlined />} disabled={!ready} onClick={() => rotate(1)} />
-          <Button icon={<UndoOutlined />} disabled={!ready} onClick={reset}>
+          <Button
+            aria-label="向左转 90 度"
+            icon={<RotateLeftOutlined />}
+            disabled={!ready || saving}
+            onClick={() => rotate(-1)}
+          />
+          <Button
+            aria-label="向右转 90 度"
+            icon={<RotateRightOutlined />}
+            disabled={!ready || saving}
+            onClick={() => rotate(1)}
+          />
+          <Button icon={<UndoOutlined />} disabled={!ready || saving} onClick={reset}>
             重置
           </Button>
         </div>
         <div className="image-editor-tools">
-          <Button onClick={onCancel}>取消</Button>
+          <Button disabled={saving} onClick={onCancel}>
+            取消
+          </Button>
           <Button type="primary" disabled={!ready} loading={saving} onClick={() => void confirm()}>
             确定
           </Button>

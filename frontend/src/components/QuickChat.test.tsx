@@ -107,6 +107,28 @@ describe("QuickChat", () => {
     expect(document.body.querySelector(".quick-chat-pill")).toBeNull();
   });
 
+  it("拖标题栏跟手改 transform，对话不重挂载", async () => {
+    await render();
+    const layer = document.body.querySelector<HTMLElement>(".quick-chat-layer");
+    const head = document.body.querySelector<HTMLElement>(".quick-chat-head");
+    const pointer = (type: string, clientX: number, clientY: number) =>
+      new PointerEvent(type, { bubbles: true, pointerId: 1, pointerType: "touch", clientX, clientY });
+
+    await act(async () => {
+      head?.dispatchEvent(pointer("pointerdown", 10, 10));
+      head?.dispatchEvent(pointer("pointermove", 40, 30));
+    });
+
+    expect(layer?.style.transform).toBe("translate(30px, 20px)");
+    expect(layer?.classList.contains("is-dragging")).toBe(true);
+    expect(document.body.querySelector(".stub-chat")).not.toBeNull();
+
+    await act(async () => {
+      head?.dispatchEvent(pointer("pointerup", 40, 30));
+    });
+    expect(layer?.classList.contains("is-dragging")).toBe(false);
+  });
+
   it("点关闭先播退场，动画走完再卸掉；减弱动态效果下立刻卸", async () => {
     vi.useFakeTimers();
     const { onClose } = await render();

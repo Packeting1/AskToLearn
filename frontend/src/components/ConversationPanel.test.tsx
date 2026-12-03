@@ -107,6 +107,57 @@ describe("ConversationPanel 的\"我的学习\"入口", () => {
   });
 });
 
+describe("ConversationPanel 的冷启动", () => {
+  it("历史还没读完时显示骨架，不先闪出空状态", () => {
+    const { container } = panel({ loaded: false });
+
+    expect(container.querySelector(".conversation-skeleton")).not.toBeNull();
+    expect(container.querySelectorAll(".conversation-skeleton-row")).toHaveLength(6);
+    expect(container.querySelector(".ant-empty")).toBeNull();
+    expect(container.textContent).not.toContain("还没有历史会话");
+  });
+
+  it("读完后空列表才显示空状态", () => {
+    const { container } = panel({ loaded: true });
+
+    expect(container.querySelector(".conversation-skeleton")).toBeNull();
+    expect(container.querySelector(".ant-empty")).not.toBeNull();
+  });
+
+  it("能力未返回时底部入口用等高占位行撑住，不先露出入口", () => {
+    const container = panel({
+      entrancesPending: true,
+      learning: { dueCount: 3, onOpen: () => {} },
+      onOpenNotebook: () => {},
+      onOpenBank: () => {},
+    }).container;
+
+    const footer = container.querySelector(".sidebar-footer");
+    expect(footer?.querySelectorAll(".sidebar-footer-ghost")).toHaveLength(3);
+    expect(learningButton(container)).toBeUndefined();
+    expect([...footer!.querySelectorAll("button")].some((b) => b.textContent?.includes("设置"))).toBe(
+      true,
+    );
+  });
+
+  it("能力返回后占位换成实际入口，顺序不变", () => {
+    const { container, update } = panel({ entrancesPending: true });
+
+    update({
+      entrancesPending: false,
+      learning: { dueCount: 3, onOpen: () => {} },
+      onOpenNotebook: () => {},
+      onOpenBank: () => {},
+    });
+
+    expect(container.querySelectorAll(".sidebar-footer-ghost")).toHaveLength(0);
+    const labels = [...container.querySelectorAll(".sidebar-footer button")].map((b) =>
+      b.textContent?.replace(/\d+/g, "").trim(),
+    );
+    expect(labels).toEqual(["我的学习", "笔记本", "真题", "设置"]);
+  });
+});
+
 describe("ConversationPanel 的个人资料行", () => {
   it("排在最上面，显示头像字和目标，点了进个人资料", () => {
     const onOpen = vi.fn();
@@ -341,6 +392,25 @@ describe("ConversationPanel 的搜索", () => {
 
     act(() => container.querySelector<HTMLButtonElement>(".search-hit")?.click());
     expect(onSelect).toHaveBeenCalledWith("t");
+  });
+
+  it("搜索失败给重试，重试后显示结果", async () => {
+    vi.useFakeTimers();
+    let fail = true;
+    const onSearch = vi.fn(async () => {
+      if (fail) throw new Error("offline");
+      return [hit("retry-ok")];
+    });
+    const { container } = panel({ items: SAMPLES, onSearch });
+
+    await typeQuery(container, "泰勒");
+    await settle();
+    expect(container.querySelector(".search-status")?.textContent).toContain("搜索失败了");
+
+    fail = false;
+    act(() => container.querySelector<HTMLButtonElement>(".search-retry")?.click());
+    await settle();
+    expect(container.querySelector(".search-hit-title")?.textContent).toBe("retry-ok");
   });
 
   it("没有结果给一句说明，清空后回到原列表", async () => {

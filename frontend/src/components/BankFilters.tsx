@@ -57,6 +57,8 @@ function summary({ subject, year, kind, topic, mark }: BankFilterState): string[
 /** 练习页的筛选：宽屏是科目分段加三个下拉；手机上是一行摘要，点开在底部面板里用胶囊选。 */
 export function BankFilters(props: Props) {
   const { subject, year, kind, topic, mark, papers, topics, compact, search, disabled } = props;
+  const paperList = papers ?? [];
+  const chapters = topics ?? [];
   const chips = (list: { value: string; label: string }[]) => [{ value: ALL, label: "全部" }, ...list];
   // 「我的薄弱点」模式下这几项不起作用，置灰比静默忽略更诚实。
   const withDisabled = <T extends string | number>(list: { value: T; label: string }[]) =>
@@ -80,7 +82,7 @@ export function BankFilters(props: Props) {
             disabled={disabled}
             value={year}
             onChange={(value) => props.onYear(value)}
-            options={(papers ?? []).map((item) => ({ label: String(item.year), value: item.year }))}
+            options={paperList.map((item) => ({ label: String(item.year), value: item.year }))}
           />
           <Select<string>
             allowClear
@@ -99,7 +101,7 @@ export function BankFilters(props: Props) {
             disabled={disabled}
             value={topic}
             onChange={(value) => props.onTopic(value)}
-            options={topicGroups(topics ?? [])}
+            options={topicGroups(chapters)}
           />
         </div>
         <div className="bank-filter-row">
@@ -119,7 +121,13 @@ export function BankFilters(props: Props) {
 
   return (
     <>
-      <button type="button" className="bank-filter-summary" aria-haspopup="dialog" onClick={() => props.onSheetOpen(true)}>
+      <button
+        type="button"
+        className="bank-filter-summary"
+        aria-haspopup="dialog"
+        aria-expanded={props.sheetOpen}
+        onClick={() => props.onSheetOpen(true)}
+      >
         <span className="bank-filter-parts">
           {summary(props).map((part, index) => (
             <span key={index} className={index > 0 && part.startsWith("全部") ? "is-unset" : undefined}>
@@ -158,7 +166,7 @@ export function BankFilters(props: Props) {
             label="年份"
             value={year ? String(year) : ALL}
             chips={withDisabled(
-              chips((papers ?? []).map((item) => ({ value: String(item.year), label: String(item.year) }))),
+              chips(paperList.map((item) => ({ value: String(item.year), label: String(item.year) }))),
             )}
             onChange={(value) => props.onYear(value === ALL ? undefined : Number(value))}
           />
@@ -177,12 +185,12 @@ export function BankFilters(props: Props) {
           <ChipGroup
             label="考点"
             value={topic ?? ALL}
-            chips={withDisabled([{ value: ALL, label: "全部" }])}
+            chips={[{ value: ALL, label: "全部", disabled }]}
             onChange={() => props.onTopic(undefined)}
           />
-          {(topics ?? []).map((chapter) => (
+          {chapters.map((chapter) => (
             <div key={chapter.chapter} className="sheet-subsection">
-              {chapter.chapter !== "" || (topics ?? []).length > 1 ? (
+              {chapter.chapter !== "" || chapters.length > 1 ? (
                 <h5>{chapter.chapter || UNCHAPTERED_LABEL}</h5>
               ) : null}
               <ChipGroup

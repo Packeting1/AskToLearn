@@ -80,8 +80,17 @@
 
 .survey-progress-text {
   flex: none;
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--muted);
+  white-space: nowrap;
+}
+
+.survey-saving {
+  flex: none;
+  min-width: 4em;
+  font-size: var(--text-caption);
+  color: var(--muted);
+  text-align: end;
   white-space: nowrap;
 }
 
@@ -93,6 +102,9 @@
   min-height: 0;
   padding: 12px calc(16px + var(--safe-right)) 16px calc(16px + var(--safe-left));
   overflow-y: auto;
+  overscroll-behavior: contain;
+  /* 步骤切换后由脚本聚焦滚动区，读屏从新步骤开头读；容器本身不画焦点圈。 */
+  outline: none;
 }
 
 .survey-foot {
@@ -159,13 +171,13 @@
 
 .survey-question-text {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-subheadline);
   font-weight: 500;
 }
 
 .survey-hint {
   margin: 4px 0 0;
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--muted);
 }
 
@@ -190,6 +202,7 @@
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
+  touch-action: manipulation;
   transition:
     transform var(--dur-press) var(--ease-out),
     background-color var(--dur-press) var(--ease-out),
@@ -199,6 +212,12 @@
 .survey-chip:active,
 .survey-option:active {
   transform: scale(0.97);
+}
+
+.survey-chip:focus-visible,
+.survey-option:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .survey-foot .ant-btn {
@@ -250,6 +269,7 @@
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
+  touch-action: manipulation;
   transition:
     transform var(--dur-press) var(--ease-out),
     background-color var(--dur-press) var(--ease-out),

@@ -69,17 +69,26 @@
   border-color: var(--accent);
 }
 
+.bank-search-list button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .bank-search-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   font-size: var(--text-footnote);
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .bank-search-stem {
   font-size: var(--text-caption);
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 /* 来源徽标：语义和两者都命中时要一眼分得清，颜色差别不能太细。 */
@@ -102,6 +111,7 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
 }
 
 .bank-question-head {
@@ -112,8 +122,10 @@
 }
 
 .bank-question-head h3 {
+  min-width: 0;
   margin: 0;
   font-size: 15px;
+  overflow-wrap: anywhere;
 }
 
 .bank-head-tags {
@@ -129,6 +141,14 @@
 .bank-score {
   font-size: 12px;
   color: var(--muted);
+}
+
+.bank-topic {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.bank-score {
   white-space: nowrap;
 }
 
@@ -136,6 +156,7 @@
   margin: 0;
   font-size: 13px;
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .bank-material .ant-collapse-content-box {
@@ -143,7 +164,9 @@
 }
 
 .bank-stem {
+  min-width: 0;
   line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
 .bank-images {
@@ -170,6 +193,12 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* 对话题卡按文字长短分列；列数只取能整除选项数的值，避免末行只剩一个。 */
+.bank-options.is-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--option-columns, 1), minmax(0, 1fr));
 }
 
 .bank-options.is-compact {
@@ -295,9 +324,15 @@
   color: var(--muted);
 }
 
+.bank-option > .anticon {
+  flex: none;
+  align-self: center;
+}
+
 .bank-option-text {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .bank-item {
@@ -510,6 +545,7 @@
   flex-direction: column;
   gap: var(--space-2);
   min-width: min(440px, calc(100vw - 120px));
+  overflow-wrap: anywhere;
   padding: var(--space-3) var(--space-4);
   margin: var(--space-2) 0;
   background: var(--quote);
@@ -566,19 +602,48 @@
   right: 20px;
   bottom: calc(78px + var(--safe-bottom));
   z-index: 4;
-  min-height: 44px;
+  min-height: var(--row-min);
   padding: 0 var(--space-4);
   font: inherit;
-  font-size: 14px;
-  color: var(--text);
+  font-size: var(--text-subheadline);
+  color: var(--label);
+  cursor: pointer;
   background: var(--panel);
   border: 0.5px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   box-shadow: var(--shadow-panel);
+  transition: transform var(--dur-press) var(--ease-out);
 }
 
 .bank-reader-toggle:active {
   transform: scale(0.98);
+}
+
+.bank-reader-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  /* 完形 / Part B 的紧凑选项在触屏上也要 44pt，不然一排几个很难点准。 */
+  .bank-options.is-compact .bank-option {
+    min-height: var(--row-min);
+  }
+
+  .bank-card .ant-btn,
+  .bank-submit .ant-btn,
+  .bank-actions .ant-btn,
+  .bank-tools .ant-btn {
+    min-height: var(--row-min);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bank-search-list button:active,
+  .bank-option:not(:disabled):active,
+  .bank-reader-toggle:active {
+    transform: none;
+  }
 }
 
 @container (min-width: 760px) {

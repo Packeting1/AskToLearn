@@ -98,6 +98,29 @@ describe("BankStatsView", () => {
     expect(host.textContent).toContain("规律读不出来");
   });
 
+  it("一科完全没有卷时仍写出 0 的样本，不崩也不留空白", async () => {
+    vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/bank/questions")) {
+        return Promise.resolve(new Response(JSON.stringify({ questions: [], total: 0 })));
+      }
+      const by = new URL(url, "http://x").searchParams.get("by") ?? "year";
+      return Promise.resolve(
+        Response.json({
+          subject: "politics",
+          by,
+          total: { ...empty, questions: 0 },
+          groups: [],
+          answers: [],
+          coverage: [{ subject: "politics", years: [], questions: 0 }],
+        }),
+      );
+    });
+    await render();
+    expect(host.textContent).toContain("0 套卷、0 题");
+    expect(host.textContent).toContain("年份覆盖");
+  });
+
   it("切回已经看过的科目时命中缓存，不重新算一遍", async () => {
     serve();
     await render();

@@ -85,11 +85,18 @@ export function DraftBoard({ title, strokes, onChange, onClose }: DraftBoardProp
 
   function onDown(event: ReactPointerEvent<HTMLCanvasElement>) {
     if (event.button !== 0 && event.pointerType === "mouse") return;
+    // 第二根手指 / 手掌落下时不接管这一笔，否则笔迹会跳到新指针的位置。
+    // 同一个指针 id 再落下是上一笔的抬笔丢了，照旧先把它收下。
+    if (drawingPointer.current !== null && drawingPointer.current !== event.pointerId) return;
     // Pencil 离屏再落下时上一笔可能还没收到 pointerup；先收下，晚到的抬笔不能结束新笔。
     finishStroke();
     drawingPointer.current = event.pointerId;
     pressedAt.current = event.timeStamp;
-    event.currentTarget.setPointerCapture(event.pointerId);
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // 没有指针捕获时只能画到指针离开画布为止，不影响正常落笔。
+    }
     drawing.current = { points: [pointAt(event)] };
     const context = canvas.current?.getContext("2d");
     const start = drawing.current.points[0];
@@ -126,6 +133,14 @@ export function DraftBoard({ title, strokes, onChange, onClose }: DraftBoardProp
   function onUp(event: ReactPointerEvent<HTMLCanvasElement>) {
     if (event.pointerId !== drawingPointer.current || event.timeStamp < pressedAt.current) return;
     finishStroke();
+  }
+
+  /** 系统手势 / 掌压打断了这一笔：丢掉半笔，不要当成正常抬笔存下来。 */
+  function onCancel(event: ReactPointerEvent<HTMLCanvasElement>) {
+    if (event.pointerId !== drawingPointer.current) return;
+    drawing.current = null;
+    drawingPointer.current = null;
+    if (canvas.current) drawStrokes(canvas.current, ink.current);
   }
 
   function undo() {
@@ -174,7 +189,7 @@ export function DraftBoard({ title, strokes, onChange, onClose }: DraftBoardProp
         onPointerDown={onDown}
         onPointerMove={onMove}
         onPointerUp={onUp}
-        onPointerCancel={onUp}
+        onPointerCancel={onCancel}
         onLostPointerCapture={onUp}
       />
       <p className="draft-board-note">草稿只用来算题，不会发给模型；笔迹在这台设备上留到关掉应用为止。</p>

@@ -257,4 +257,41 @@ describe("PdfPages", () => {
     );
     await settled(() => expect(onError).toHaveBeenCalledWith("坏文件"));
   });
+
+  it("失败后可以重试，重试会重新创建文档并清掉父层提示", async () => {
+    const onRetry = vi.fn();
+    pdfjs.getDocument.mockReset();
+    pdfjs.getDocument
+      .mockReturnValueOnce({
+        promise: Promise.reject(new Error("坏文件")),
+        destroy: pdfjs.destroy,
+      })
+      .mockReturnValueOnce({
+        promise: Promise.resolve(fakeDocument(1)),
+        destroy: pdfjs.destroy,
+      });
+    act(() =>
+      root.render(
+        <PdfPages
+          file={new File(["x"], "a.pdf")}
+          scrollRef={{ current: scrollRoot }}
+          cropMode={false}
+          onCrop={() => {}}
+          onError={onError}
+          onRetry={onRetry}
+        />,
+      ),
+    );
+    act(() => resize(600));
+    await settled(() => expect(onError).toHaveBeenCalledWith("坏文件"));
+    expect(host.querySelector(".pdf-page")).toBeNull();
+
+    const retry = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+      (element) => element.textContent?.replace(/\s/g, "") === "重试",
+    );
+    act(() => retry?.click());
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    await settled(() => expect(host.querySelectorAll(".pdf-page")).toHaveLength(1));
+    expect(pdfjs.getDocument).toHaveBeenCalledTimes(2);
+  });
 });

@@ -1,9 +1,11 @@
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask, TextLayer } from "pdfjs-dist";
+import { Button } from "antd";
 import { type RefObject, memo, useEffect, useRef, useState } from "react";
 
 import { type CropRect, cropPdfPage } from "../lib/fileViewer";
 import { canvasRatio, fitScale, loadPdfjs, pdfDataUrls } from "../lib/pdf";
 import { CropOverlay } from "./CropOverlay";
+import { LoadingBlock } from "./Loading";
 
 /** 离可见区域一屏之内的页就开始画，翻页时不会先看到空白。 */
 const PREFETCH_MARGIN = "100% 0px";
@@ -57,6 +59,9 @@ const PdfPage = memo(function PdfPage({
 
     void (async () => {
       const module = await loadPdfjs();
+      if (cancelled) return;
+      // 之前失败过的页在重新进入可见区域时要给一次重画的机会。
+      setFailed(false);
       const page = await doc.getPage(pageNumber);
       if (cancelled) return;
       release = () => page.cleanup();
@@ -100,7 +105,17 @@ const PdfPage = memo(function PdfPage({
   }, [active, doc, pageNumber, scale]);
 
   return (
-    <div className="pdf-page" data-page={pageNumber} style={{ width, height }}>
+    <div
+      className="pdf-page"
+      data-page={pageNumber}
+      // 页数多时让浏览器跳过离屏页的内部布局 / 绘制；占位尺寸已经由 width / height 固定，不会影响滚动高度。
+      style={{
+        width,
+        height,
+        contentVisibility: "auto",
+        containIntrinsicSize: `${width}px ${height}px`,
+      }}
+    >
       <canvas ref={canvasRef} className="pdf-canvas" style={{ width, height }} />
       <div ref={textRef} className="textLayer" />
       {cropMode && active && (
@@ -127,6 +142,8 @@ interface PdfPagesProps {
   /** 框选的结果；裁不出来时是 undefined。 */
   onCrop: (image: File | undefined) => void;
   onError: (message: string) => void;
+  /** 点「重试」时清掉父层旧的错误提示。 */
+  onRetry?: () => void;
   /** 当前露出最多的那一页（从 1 数起）；只在页码变了才调用。 */
   onPage?: (page: number) => void;
 }
@@ -145,14 +162,24 @@ function freeDocument(loading: PDFDocumentLoadingTask | undefined): void {
  * 整份 PDF 的懒渲染：先量出每一页的尺寸、用占位撑起完整的滚动高度，
  * 再只给可见区域附近的页画 canvas，页数多也不会把内存吃光。
  */
-export function PdfPages({ file, scrollRef, cropMode, onCrop, onError, onPage }: PdfPagesProps) {
+export function PdfPages({
+  file,
+  scrollRef,
+  cropMode,
+  onCrop,
+  onError,
+  onRetry,
+  onPage,
+}: PdfPagesProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState<Loaded>();
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [width, setWidth] = useState(0);
   const [near, setNear] = useState<ReadonlySet<number>>(() => new Set());
-  const latest = useRef({ onCrop, onError, onPage });
+  const latest = useRef({ onCrop, onError, onRetry, onPage });
   useEffect(() => {
-    latest.current = { onCrop, onError, onPage };
+    latest.current = { onCrop, onError, onRetry, onPage };
   });
   const [onCropped] = useState(() => (image: File | undefined) => latest.current.onCrop(image));
 
@@ -193,13 +220,15 @@ export function PdfPages({ file, scrollRef, cropMode, onCrop, onError, onPage }:
       );
       if (active) setLoaded({ doc, sizes });
     })().catch((error: unknown) => {
-      if (active) latest.current.onError(error instanceof Error ? error.message : "打不开这个 PDF");
+      if (!active) return;
+      setFailed(true);
+      latest.current.onError(error instanceof Error ? error.message : "打不开这个 PDF");
     });
     return () => {
       active = false;
       freeDocument(loading);
     };
-  }, [file]);
+  }, [file, attempt]);
 
   const ready = loaded !== undefined && width > 0;
   useEffect(() => {
@@ -253,9 +282,30 @@ export function PdfPages({ file, scrollRef, cropMode, onCrop, onError, onPage }:
     return () => observer.disconnect();
   }, [ready, scrollRef]);
 
+  function retry() {
+    latest.current.onRetry?.();
+    setFailed(false);
+    setLoaded(undefined);
+    setNear(new Set());
+    setAttempt((value) => value + 1);
+  }
+
+  if (failed) {
+    return (
+      <div className="pdf-doc" ref={hostRef}>
+        <p className="reader-hint">这个 PDF 没能打开。</p>
+        <div className="answer-more">
+          <Button size="small" onClick={retry}>
+            重试
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="pdf-doc" ref={hostRef}>
-      {!loaded && <p className="reader-hint">正在打开 PDF…</p>}
+    <div className="pdf-doc" ref={hostRef} aria-busy={!ready}>
+      {!ready && <LoadingBlock label="正在打开 PDF" />}
       {ready &&
         loaded.sizes.map((size, index) => (
           <PdfPage

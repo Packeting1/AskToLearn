@@ -4,6 +4,29 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, viewport-fit=cover" />
     <title>AskToLearn</title>
+    <script>
+      // 首帧前先把主题 / 字号写到 <html>：App 的 layout effect 要等 JS 加载完，
+      // 深色用户否则会先看到一帧白底。存储不可用时静默，等 React 挂载后再补。
+      (() => {
+        try {
+          const raw = localStorage.getItem("asktolearn.preferences");
+          const prefs = raw ? JSON.parse(raw) : {};
+          const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+          const theme =
+            prefs?.theme === "light" || prefs?.theme === "dark"
+              ? prefs.theme
+              : systemDark
+                ? "dark"
+                : "light";
+          const font =
+            prefs?.fontSize === "small" || prefs?.fontSize === "large" ? prefs.fontSize : "medium";
+          document.documentElement.dataset.theme = theme;
+          document.documentElement.dataset.font = font;
+        } catch {
+          // 隐私模式 / 老 WebView 里读存储或 matchMedia 会抛，保持默认即可。
+        }
+      })();
+    </script>
   </head>
 
   <body>

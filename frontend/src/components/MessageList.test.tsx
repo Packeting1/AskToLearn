@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { NO_CAPABILITIES } from "../lib/api";
 import type { UiAction } from "../lib/actions";
+import type { SpeakerState } from "../hooks/useSpeaker";
 import type { ConversationSummary } from "../lib/history";
 import type { Starter } from "../lib/learning";
 import type { TodayPlan } from "../lib/plan";
@@ -59,6 +60,7 @@ function render(
     onToolOutput?: (tool: ToolCall, output: unknown) => void;
     onAction?: (action: UiAction) => boolean;
     status?: "ready" | "submitted" | "streaming";
+    speaking?: SpeakerState | null;
     tts?: boolean;
     onRegenerate?: () => void;
     onBookmarkAnswer?: (messageId: string, text: string) => Promise<boolean | void> | void;
@@ -76,7 +78,7 @@ function render(
         messages={messages}
         status={options.status ?? "ready"}
         capabilities={{ ...NO_CAPABILITIES, tts: options.tts ?? false }}
-        speaking={null}
+        speaking={options.speaking ?? null}
         showThinking
         childSessions={options.childSessions ?? []}
         onSpeak={() => {}}
@@ -503,6 +505,47 @@ describe("回答的操作栏、追问与编辑提问", () => {
     act(() => (container.querySelector('[data-message-id="a1"] [aria-label="收藏回答"]') as HTMLElement).click());
     await flush();
     expect(container.querySelector('[data-message-id="a1"] [aria-label="收藏回答"]')).not.toBeNull();
+  });
+
+  it("收藏还在提交时重复点击不会再发请求，成功后变成已收藏", async () => {
+    let finish: (saved: boolean) => void = () => {};
+    const request = new Promise<boolean>((resolve) => {
+      finish = resolve;
+    });
+    const onBookmarkAnswer = vi.fn(() => request);
+    const container = render(turns(), { onBookmarkAnswer });
+    const button = container.querySelector('[data-message-id="a2"] [aria-label="收藏回答"]') as HTMLElement;
+
+    act(() => {
+      button.click();
+      button.click();
+    });
+    expect(onBookmarkAnswer).toHaveBeenCalledOnce();
+    expect(button.getAttribute("aria-busy")).toBe("true");
+
+    await act(async () => {
+      finish(true);
+      await request;
+    });
+    expect(container.querySelector('[data-message-id="a2"] [aria-label="已收藏"]')).not.toBeNull();
+  });
+
+  it("生成中的最后一条回答只留朗读按钮，其余操作等结束后再出现", () => {
+    const container = render(turns(), {
+      status: "streaming",
+      tts: true,
+      speaking: { id: "a2", phase: "playing" },
+      onRegenerate: vi.fn(),
+      onBookmarkAnswer: vi.fn(),
+      answerExtra: () => <span className="probe" />,
+    });
+    const actions = container.querySelector('[data-message-id="a2"] .answer-actions') as HTMLElement;
+
+    expect(actions.querySelector('[aria-label="复制回答"]')).toBeNull();
+    expect(actions.querySelector('[aria-label="收藏回答"]')).toBeNull();
+    expect(actions.querySelector('[aria-label="重新生成"]')).toBeNull();
+    expect(actions.querySelector(".probe")).toBeNull();
+    expect(actions.querySelector('[aria-label="停止朗读"]')).not.toBeNull();
   });
 
   it("操作栏的空位只出现在最后一条回答上", () => {

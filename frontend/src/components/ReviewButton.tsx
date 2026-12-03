@@ -71,9 +71,15 @@ export function ReviewButton({ defaultName = "", onAdded }: ReviewButtonProps) {
         </form>
       }
     >
-      <Button type="text" size="small" icon={<HistoryOutlined />} className="review-button">
-        加入复习
-      </Button>
+      {/* 回答气泡底部只放图标，避免和历史操作按钮挤成一排；文字靠 title 和 aria-label 保留。 */}
+      <Button
+        type="text"
+        size="small"
+        icon={<HistoryOutlined />}
+        aria-label="加入复习"
+        title="加入复习"
+        className="review-button"
+      />
     </Popover>
   );
 }

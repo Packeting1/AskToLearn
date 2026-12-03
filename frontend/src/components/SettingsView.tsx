@@ -18,7 +18,7 @@
   UserOutlined,
 } from "@ant-design/icons";
 import { Alert, App as AntApp, Button, Input, Slider } from "antd";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import pkg from "../../package.json";
 import { useWindowWidth } from "../hooks/useWindowWidth";
@@ -134,6 +134,20 @@ function hostOf(baseUrl: string): string {
   }
 }
 
+/** 校验地址；空串留给「保存」按钮的禁用状态，不算格式错误。 */
+function addressErrorOf(value: string): string | undefined {
+  if (!value.trim()) return undefined;
+  try {
+    const parsed = new URL(normalizeBaseUrl(value));
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return "地址要以 http:// 或 https:// 开头";
+    }
+    return undefined;
+  } catch {
+    return "地址格式不对，例如 http://192.168.1.10:8000";
+  }
+}
+
 export function SettingsView({
   config,
   preferences,
@@ -169,35 +183,70 @@ export function SettingsView({
   const [baseUrl, setBaseUrl] = useState(config.baseUrl);
   const [token, setToken] = useState(config.token);
   const [testing, setTesting] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [addressTouched, setAddressTouched] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string }>();
+  const listRef = useRef<HTMLDivElement>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
+  const previousPage = useRef<Page | null>(page);
 
   const patch = (values: Partial<Preferences>) =>
     onPreferences(updatePreferences({ ...preferences, ...values }));
 
   const nextConfig: BackendConfig = { baseUrl: normalizeBaseUrl(baseUrl), token: token.trim() };
   const dirty = nextConfig.baseUrl !== config.baseUrl || nextConfig.token !== config.token;
+  const unsaved = dirty && !saved;
+  // 输入过程中不立刻标红；失焦或点过保存之后才显示原因。
+  const addressError = addressTouched ? addressErrorOf(baseUrl) : undefined;
+
+  function editBaseUrl(value: string) {
+    setBaseUrl(value);
+    setSaved(false);
+    setResult(undefined);
+  }
+
+  function editToken(value: string) {
+    setToken(value);
+    setSaved(false);
+    setResult(undefined);
+  }
 
   function saveConfig() {
+    setAddressTouched(true);
+    const invalid = addressErrorOf(baseUrl);
     if (!baseUrl.trim()) {
       setResult({ ok: false, text: "先填写后端地址" });
+      return;
+    }
+    if (invalid) {
+      // 地址拼错时每个请求都会抛 TypeError，只显示「读不到数据」；在这里挡下来。
+      setResult({ ok: false, text: invalid });
       return;
     }
     try {
-      const parsed = new URL(nextConfig.baseUrl);
-      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new Error("协议");
-    } catch {
-      // 地址拼错时每个请求都会抛 TypeError，只显示「读不到数据」；在这里挡下来。
-      setResult({ ok: false, text: "地址格式不对，例如 http://192.168.1.10:8000" });
+      onSaveConfig(nextConfig);
+    } catch (reason) {
+      setResult({
+        ok: false,
+        text: reason instanceof Error ? reason.message : "保存失败，检查本机存储权限",
+      });
       return;
     }
-    onSaveConfig(nextConfig);
     setBaseUrl(nextConfig.baseUrl);
     setToken(nextConfig.token);
+    setSaved(true);
+    setResult(undefined);
   }
 
   async function testConnection() {
+    setAddressTouched(true);
+    const invalid = addressErrorOf(baseUrl);
     if (!baseUrl.trim()) {
       setResult({ ok: false, text: "先填写后端地址" });
+      return;
+    }
+    if (invalid) {
+      setResult({ ok: false, text: invalid });
       return;
     }
     const target = nextConfig;
@@ -222,10 +271,27 @@ export function SettingsView({
             ? `连接成功，后端支持：${features.join("、")}`
             : "连接成功，但后端没有启用图片、语音输入、朗读和学习记录",
       });
+    } catch (reason) {
+      setResult({
+        ok: false,
+        text:
+          reason instanceof Error
+            ? `连接失败：${reason.message}`
+            : "连接失败，检查地址、网络和后端是否在运行",
+      });
     } finally {
       setTesting(false);
     }
   }
+
+  // 窄窗口推入 / 返回后，焦点要从已经 inert 的列表移到新页（或移回来），Tab 才不会落在背景里。
+  useEffect(() => {
+    const before = previousPage.current;
+    previousPage.current = page;
+    if (wide || before === page) return;
+    if (page) detailRef.current?.focus({ preventScroll: true });
+    else listRef.current?.focus({ preventScroll: true });
+  }, [page, wide]);
 
   function askClearHistory() {
     modal.confirm({
@@ -234,6 +300,8 @@ export function SettingsView({
       okText: "清空",
       okButtonProps: { danger: true },
       cancelText: "取消",
+      // 破坏性操作默认停在「取消」上，误按回车也不会删。
+      autoFocusButton: "cancel",
       onOk: () => {
         onClearHistory();
         onClose();
@@ -480,31 +548,57 @@ export function SettingsView({
                 <span className="settings-field-label">后端地址</span>
                 <Input
                   value={baseUrl}
-                  onChange={(event) => setBaseUrl(event.target.value)}
+                  onChange={(event) => editBaseUrl(event.target.value)}
+                  onPressEnter={saveConfig}
+                  onBlur={() => setAddressTouched(true)}
                   placeholder="http://127.0.0.1:8000"
                   spellCheck={false}
                   autoComplete="off"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  inputMode="url"
+                  status={addressError ? "error" : undefined}
+                  aria-invalid={addressError !== undefined}
+                  aria-describedby={addressError ? "settings-address-error" : undefined}
                 />
               </label>
               <label className="settings-field">
                 <span className="settings-field-label">访问令牌</span>
                 <Input.Password
                   value={token}
-                  onChange={(event) => setToken(event.target.value)}
+                  onChange={(event) => editToken(event.target.value)}
+                  onPressEnter={saveConfig}
                   placeholder="后端没设置令牌就不填"
                   autoComplete="new-password"
+                  autoCapitalize="none"
+                  autoCorrect="off"
                 />
               </label>
             </div>
+            {addressError && (
+              <p id="settings-address-error" className="settings-error" role="alert">
+                {addressError}
+              </p>
+            )}
             {hint && <p className="settings-footnote">{hint}</p>}
             <div className="settings-actions">
-              <Button type="primary" onClick={saveConfig} disabled={!baseUrl.trim()}>
+              <Button
+                type="primary"
+                onClick={saveConfig}
+                // 首次启动（有提示）即使地址没改也要能按保存，App 靠这次保存退出引导。
+                disabled={testing || !baseUrl.trim() || (!unsaved && !hint)}
+              >
                 保存
               </Button>
               <Button loading={testing} onClick={() => void testConnection()}>
                 测试连接
               </Button>
-              {dirty && <span className="settings-footnote">改完记得保存。</span>}
+              {saved && (
+                <span className="settings-saved" role="status">
+                  已保存
+                </span>
+              )}
+              {unsaved && <span className="settings-footnote">改完记得保存。</span>}
             </div>
             {result && (
               <Alert
@@ -683,7 +777,12 @@ export function SettingsView({
       hideTitle={!wide && !page}
     >
       <div className="settings-columns" data-view={page ? "detail" : "list"} data-nav={nav}>
-        <div className="settings-list" inert={!wide && page ? true : undefined}>
+        <div
+          ref={listRef}
+          className="settings-list"
+          tabIndex={-1}
+          inert={!wide && page ? true : undefined}
+        >
           {/* 窄窗口的列表页用 iOS 的大标题：导航栏里那一行小字只是滚动之后的收口，
               列表顶部还要有一个「设置」压住整页。 */}
           {!wide && <h1 className="settings-large-title">设置</h1>}
@@ -705,7 +804,7 @@ export function SettingsView({
           ))}
         </div>
         {page && (
-          <div key={page} className="settings-detail">
+          <div key={page} ref={detailRef} className="settings-detail" tabIndex={-1}>
             <h3 className="settings-detail-title">{PAGE_TITLES[page]}</h3>
             {pageBody()}
           </div>

@@ -161,6 +161,33 @@ describe("BankCard", () => {
     expect(host.textContent).toContain("已跳过");
   });
 
+  it("同一帧里连点两下只提交一次", async () => {
+    serve();
+    const { onAnswer } = await render(call("input-available"));
+    act(() => {
+      options()[0].click();
+      options()[2].click();
+    });
+    await act(async () => {});
+
+    expect(posts).toHaveLength(1);
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+  });
+
+  it("选项超过 8 个时继续用字母标号，不会出现 undefined", async () => {
+    serve({
+      question: {
+        ...question,
+        options: Array.from({ length: 12 }, (_, index) => `选项 ${index + 1}`),
+      },
+    });
+    await render(call("input-available"));
+    const labels = [...host.querySelectorAll(".bank-letter")].map((item) => item.textContent);
+    expect(labels).toHaveLength(12);
+    expect(labels[8]).toBe("I");
+    expect(labels[11]).toBe("L");
+  });
+
   it("取不到题时给一句人话，仍然可以跳过", async () => {
     serve({ detail: "fail" });
     const { onAnswer } = await render(call("input-available"));

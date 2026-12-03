@@ -25,6 +25,8 @@ export function BoardAskBar({ disabledReason, sending, onSend, onClose }: BoardA
     <section className="board-ask" aria-label="问 AI">
       <Input.TextArea
         autoFocus
+        aria-label="问 AI 的内容"
+        enterKeyHint="send"
         value={text}
         onChange={(event) => setText(event.target.value)}
         placeholder="问点什么，比如：看看我写的对不对"

@@ -12,7 +12,12 @@
 }
 
 @media (pointer: coarse) {
-  .review-button.ant-btn,
+  /* 只剩图标后按钮会缩窄，触屏上仍需 44pt 的命中区。 */
+  .review-button.ant-btn {
+    min-width: var(--row-min);
+    min-height: var(--row-min);
+  }
+
   .review-form .ant-btn,
   .review-form .ant-input {
     min-height: var(--row-min);

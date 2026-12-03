@@ -457,4 +457,20 @@ describe("LearningPanel", () => {
     await mount();
     expect(textOfBody()).toContain("无法读取学习数据");
   });
+
+  it("读不到数据时可以就地重试", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 501 })));
+    await mount();
+    expect(textOfBody()).toContain("无法读取学习数据");
+
+    stubBackend();
+    const retry = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent?.replace(/\s/g, "") === "重试",
+    );
+    act(() => retry?.click());
+    await flush();
+
+    expect(textOfBody()).toContain("距考试还有 25 天");
+    expect(document.querySelector(".learning-stats")).not.toBeNull();
+  });
 });

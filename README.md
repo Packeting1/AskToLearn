@@ -231,18 +231,21 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 ### AI 建议与受控动作
 
 - `propose_action`（`services/actions.py`）是外部工具，后端只建议、不执行；学生点“好”后由前端调用已有界面入口。
-- 白名单：`open_learning`、`open_plan`、`open_bank`、`open_notebook`、`open_profile`、`open_settings`、`start_review`、`start_quiz`、`new_conversation`。
+- 白名单：`open_learning`、`open_plan`、`open_bank`、`open_notebook`、`open_profile`、`open_settings`、`start_review`、`start_quiz`、`new_conversation`、`add_review_concept`、`bookmark_answer`。
+- 可选参数把学生送到更准的位置：`year` / `subject` / `topic` / `kind` / `question_id`（真题）、`date`（计划）、`tab`（学习 / 资料 / 设置）、`concept` / `concepts`（复习 / 出题 / 笔记本）、`text`（收藏）。`services/actions.py` 的 `ACTION_PARAMS` 会清掉和动作无关的参数，前端 `parseAction` 再做一次边界截断。
 - `title` 1–40 字、`detail` 1–160 字；每对话最多 2 张建议卡，同一动作只提一次；忽略也算次数。
-- 前端 `parseAction` 校验后渲染建议卡；`planAction` 映射到界面，功能不可用时给中文提示。
+- 前端 `parseAction` 校验后渲染建议卡；`planAction` 映射到界面，功能不可用时给中文提示。`add_review_concept` / `bookmark_answer` 仍然只是建议，学生点「好」后由前端调用已有的加入复习 / 收藏接口，可在「我的学习」和笔记本里撤销。
 
 ### 伴学老师（观测与提示）
 
 - `/chat` 的 `client_context` 除画板 / 文件 / 本地时间 / 讲解细度外，还带当前界面（面板、页签、真题题号、考试 id）和学习摘要（到期、薄弱考点、今日计划、考试倒计时）；校验和提示词在 `agents/context.py`，前端构造在 `lib/chat.ts` + `lib/view.ts`。
 - `describe_context()` 每次最多 6 行，只写事实，不写「请根据以上信息」。
 - `POST /assist`（`api/assist.py`）：做题提示、连错、犹豫、逾期、临考、回归、选区、保存失败的一句话提示；`run_once` + 8 秒超时、1.5 秒限流，失败/没把握都返回 `{hint: null}`。
-- 前端 `HintPanel` 在出题卡、对话真题卡、刷题页提供 1→3 级提示；卡住只显示入口，不自动请求；考试页不接。
-- 欢迎页 `TodayBrief` 用到期数、计划逾期、考试倒计时和上次会话给一句最紧迫的提醒；`lib/coach.ts` 只在本地记「上次离开 / 上次会话 / 已关闭的提示」。
-- 选中文字「没懂」直接引用提问，只讲这一段。主动介入的阈值和每场 3 次的预算在 `lib/teacherSignals.ts`（纯函数，尚未接线）。
+- 前端 `HintPanel` 在出题卡、对话真题卡、刷题页提供 1→3 级提示；学生不点不给，考试页不接。
+- `TeacherProvider` + `TeacherNotice`（`hooks/useTeacher.tsx`、`components/TeacherNotice.tsx`）：卡题 2 分钟、同考点连错 2 次、改选项 3 次、打开时计划逾期 / 临考 / 隔天回归，会走 `lib/teacherSignals.ts` 的阈值、10 分钟间隔和每场 3 次预算，再请求 `/assist`；考试模式零打扰，失败静默；「知道了」写入 24 小时关闭记录，「问问 AI」把提示送进输入框。
+- 欢迎页 `TodayBrief` 用到期数、计划逾期、考试倒计时、上次会话、上次停在哪和没做完的事给一句最紧迫的提醒；晚上或计划完成时 `DailyWrap` 用本地数据收三行。`lib/coach.ts` 只在本地记「上次离开 / 上次界面 / 上次会话 / open loop / 下一步 / 已关闭的提示」，不存正文。
+- 做题卡答错后给「为什么错」「来一道变式」，答对后给「我讲讲」（teach-back）；都只把整理好的话送进提问通道，不自动发。题目头显示考点、分值和保守的建议用时。
+- 选中文字「没懂」直接引用提问，只讲这一段。
 
 ## 历年真题题库
 

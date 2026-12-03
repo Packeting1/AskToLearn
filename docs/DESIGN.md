@@ -259,4 +259,9 @@ antd 的 `ConfigProvider` token（`App.tsx`）和这里对齐：同一个主色�
 - **文件阅读器**（`components/FileViewer.tsx`、`PdfPages.tsx`）：图片支持单指平移、双指捏合、双击 2 倍切换、Ctrl/⌘ + 滚轮缩放；只改 `transform`，不做缩放动画，进入框选时自动复位以保证裁剪坐标对应原图。PDF 按页宽渲染，失败可重试，页元素用 `content-visibility: auto` 跳过离屏排版。Word / PDF 保留原生选区。
 - **回答下方的操作栏**（`components/AnswerActions.tsx`）：图标按钮一行，命中区用伪元素扩到 44pt；触屏看不到 Tooltip，所以反馈靠图标变化（复制变对勾、收藏变实心星）和 `aria-pressed`。只出现在有正文的回答下；生成中的最后一条只留朗读按钮（边生成边读时才能停）。「加入复习」只显示图标，文字留在 `title` / `aria-label` 里。
 - **做题提示**（`components/HintPanel.tsx`、`styles/hint.css`）：出题卡、对话真题卡、刷题页默认只有一颗「提示」文字按钮；点一次请求一级，方向 → 方法 → 关键步骤，不直接给最终答案；返回空或失败显示「暂时没想好」并可重试；卡住只显示「卡住了？」入口，不自动请求；考试页不接。
-- **欢迎页老师状态**（`components/TodayBrief.tsx`、`styles/today-brief.css`）：欢迎语下方一行问候 + 距考试 / 到期 / 上次会话，只给一句最紧迫提醒（考前 3 天 > 计划逾期 > 考前 7 天 > 回归 > 到期多）；有「开始复习 / 看计划」。顶部已经有复习时，起手按钮不再重复一颗复习。
+- **欢迎页老师状态**（`components/TodayBrief.tsx`、`styles/today-brief.css`）：欢迎语下方一行问候 + 距考试 / 到期 / 上次会话 / 上次位置，只给一句最紧迫提醒（考前 3 天 > 计划逾期 > 考前 7 天 > 回归 > 到期多），没有更紧迫的事时显示「下一步」；有「开始复习 / 看计划」。顶部已经有复习时，起手按钮不再重复一颗复习。
+- **老师主动提示**（`components/TeacherNotice.tsx`、`styles/teacher-notice.css`）：固定在顶栏下方居中（桌面略偏右），玻璃胶囊里一行提示 + 「问问 AI / 知道了」。只淡入、不位移；`role="status"`；考试模式不显示；「知道了」24 小时内不再提同一 key。不要在右下角堆 toast，也不要用 Modal。
+- **每天收个尾**（`components/DailyWrap.tsx`、`styles/daily-wrap.css`）：晚上 21 点后或今日计划全部完成时，欢迎页出现三行本地生成的小卡：完成什么、还欠什么、明天先做。关闭记在 coach 的 dismiss，一天一次；不做入场动画。
+- **题目头**（`components/BankQuestion.tsx`、`BankCard.tsx`）：显示考点、分值和保守的「建议 N 分钟」。题库没有难度字段，不编造难度标签；用时只提醒别在一道题上耗太久。
+- **做题后的教学动作**（`lib/teaching.ts`、三张做题卡）：答错给「为什么错」「来一道变式」，答对给「我讲讲」；都是文字按钮，整理好题干、选项、所选、正确答案、考点后走现有提问通道，不自动发、不弹窗。
+- **参数化建议卡**（`lib/actions.ts`、`services/actions.py`）：标题和说明不变，接受后可以落到某年某题、某天的计划、某个页签或某个知识点；无效参数退回通用入口。`add_review_concept` / `bookmark_answer` 仍要学生点「好」，按钮文案改成「好，加入复习」「好，收藏」，收成记录后说清楚去哪里撤销。

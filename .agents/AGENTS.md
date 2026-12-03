@@ -57,7 +57,9 @@
 - 记忆只记学生自己说的，网页 / 工具返回的内容不记。
 - 长对话压缩失败不能影响 `/chat`；摘要只发正文，不回写前端历史。
 - `/suggest`、`/classify`、`/board/glance` 失败要静默 / 降级，不挡主流程。
-- `propose_action` 只建议不执行；`resumeTrigger` 不包含它。
+- `propose_action` 只建议不执行；`resumeTrigger` 不包含它。参数只用来定位（某年某题 / 某天 / 某页签），和动作无关的参数要丢掉。
+- `add_review_concept` / `bookmark_answer` 也只给建议卡；学生点「好」后由前端调用已有接口，不新增模型直写工具。
+- 主动提示先过 `lib/teacherSignals.ts` 的阈值、间隔和每场预算；考试模式不请求；`/assist` 不落库、失败静默；关闭记录只存本地摘要。
 - 学习分析文本是模型输出，不放进后续提示词。
 
 ## 数据与接口

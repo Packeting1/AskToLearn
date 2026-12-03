@@ -49,6 +49,56 @@ describe("parseAction", () => {
   });
 });
 
+describe("parseAction 的参数", () => {
+  it("合法的年份、科目、题号、日期和考点原样保留", () => {
+    const parsed = parseAction({
+      ...SUGGESTION,
+      action: "open_bank",
+      year: 2019,
+      subject: "math2",
+      topic: "极限",
+      kind: "choice",
+      question_id: "math2-2019-3",
+      date: "2026-12-20",
+      tab: "practice",
+      concept: "导数",
+      concepts: ["极限", "导数"],
+      text: "一段回答",
+    });
+    expect(parsed).toMatchObject({
+      year: 2019,
+      subject: "math2",
+      topic: "极限",
+      kind: "choice",
+      questionId: "math2-2019-3",
+      date: "2026-12-20",
+      tab: "practice",
+      concept: "导数",
+      concepts: ["极限", "导数"],
+      text: "一段回答",
+    });
+  });
+
+  it("越界、类型不对、空串都丢掉，不影响整张卡", () => {
+    const parsed = parseAction({
+      ...SUGGESTION,
+      year: 1800,
+      subject: "history",
+      topic: "   ",
+      date: "2026/12/20",
+      concepts: ["A", "", "B"],
+      text: 42,
+    });
+    expect(parsed).toBeDefined();
+    expect(parsed?.year).toBeUndefined();
+    expect(parsed?.subject).toBeUndefined();
+    expect(parsed?.topic).toBeUndefined();
+    expect(parsed?.date).toBeUndefined();
+    expect(parsed?.concepts).toEqual(["A", "B"]);
+    expect(parsed?.text).toBeUndefined();
+  });
+});
+
 describe("parseActionOutput", () => {
   it("接受和忽略都读得出来，形状不对返回 undefined", () => {
     expect(parseActionOutput({ accepted: true })).toEqual({ accepted: true });
@@ -121,5 +171,97 @@ describe("planAction", () => {
       prompt: "考我一道题。",
     });
     expect(planAction("new_conversation", context())).toEqual({ kind: "conversation" });
+  });
+
+  it("参数把学生送到更准的位置：某年某题、某天的计划、笔记本搜索", () => {
+    expect(
+      planAction("open_bank", context({ bank: true }), {
+        year: 2019,
+        subject: "math2",
+        topic: "极限",
+      }),
+    ).toEqual({
+      kind: "drawer",
+      name: "bank",
+      tab: "practice",
+      filters: { year: 2019, subject: "math2", topic: "极限" },
+    });
+    expect(
+      planAction("open_bank", context({ bank: true }), { questionId: "math2-2019-3" }),
+    ).toEqual({
+      kind: "drawer",
+      name: "bank",
+      tab: "practice",
+      questionId: "math2-2019-3",
+    });
+    expect(planAction("open_plan", context({ learning: true }), { date: "2026-12-20" })).toEqual({
+      kind: "drawer",
+      name: "learning",
+      tab: "plan",
+      date: "2026-12-20",
+    });
+    expect(planAction("open_notebook", context({ learning: true }), { concept: "极限" })).toEqual({
+      kind: "drawer",
+      name: "notebook",
+      query: "极限",
+    });
+  });
+
+  it("页签不合法就落回默认页，不把学生送到空页", () => {
+    expect(planAction("open_learning", context({ learning: true }), { tab: "hacked" })).toEqual({
+      kind: "drawer",
+      name: "learning",
+      tab: "learning",
+    });
+    expect(planAction("open_profile", context(), { tab: "analysis" })).toEqual({
+      kind: "sheet",
+      view: "profile",
+      focus: "analysis",
+    });
+    expect(planAction("open_profile", context(), { tab: "answers" })).toEqual({
+      kind: "sheet",
+      view: "answers",
+    });
+    expect(planAction("open_settings", context(), { tab: "speech" })).toEqual({
+      kind: "sheet",
+      view: "settings",
+      focus: "speech",
+    });
+  });
+
+  it("指定考点复习、按考点出题", () => {
+    expect(
+      planAction("start_review", context({ learning: true }, ["极限"]), {
+        concepts: ["导数", "积分"],
+      }),
+    ).toEqual({ kind: "conversation", prompt: reviewPrompt(["导数", "积分"]) });
+    expect(planAction("start_quiz", context({ quiz: true }), { concept: "极限" })).toEqual({
+      kind: "conversation",
+      prompt: "考我一道关于「极限」的题。",
+    });
+    expect(planAction("start_quiz", context({ quiz: true }), { subject: "math2" })).toEqual({
+      kind: "conversation",
+      prompt: "从历年真题里挑一道数学二的题考我。",
+    });
+  });
+
+  it("加入复习、收藏回答也只给入口，缺参数或没开学习时说清楚", () => {
+    expect(planAction("add_review_concept", context({ learning: true }), { concept: "极限" })).toEqual({
+      kind: "review",
+      concept: "极限",
+    });
+    expect(planAction("add_review_concept", context({ learning: true }))).toMatchObject({
+      kind: "unavailable",
+    });
+    expect(planAction("add_review_concept", context(), { concept: "极限" })).toMatchObject({
+      kind: "unavailable",
+    });
+    expect(planAction("bookmark_answer", context({ learning: true }), { text: "一段话" })).toEqual({
+      kind: "bookmark",
+      text: "一段话",
+    });
+    expect(planAction("bookmark_answer", context({ learning: true }))).toMatchObject({
+      kind: "unavailable",
+    });
   });
 });

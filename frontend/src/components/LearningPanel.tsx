@@ -36,6 +36,9 @@ interface LearningPanelProps {
   onRegrade?: (questionId: string, text: string) => void;
   /** 面板里改了东西（删了知识点、计划），外面的摘要要跟着刷新。 */
   onChanged: () => void;
+  /** AI 建议打开计划里的某一天：滚到那一项。 */
+  focusDate?: string;
+  onFocusUsed?: () => void;
 }
 
 /** 每组先露出这么多个知识点，长列表不一页堆到底。 */
@@ -153,6 +156,8 @@ export function LearningPanel({
   onOpenProfile,
   onRegrade,
   onChanged,
+  focusDate,
+  onFocusUsed,
 }: LearningPanelProps) {
   const { message } = AntApp.useApp();
   const [data, setData] = useState<{
@@ -309,7 +314,15 @@ export function LearningPanel({
               {
                 key: "plan",
                 label: `计划${openToday > 0 ? ` (${openToday})` : ""}`,
-                children: <PlanView plan={data.plan} change={change} onAsk={onAsk} />,
+                children: (
+                  <PlanView
+                    plan={data.plan}
+                    change={change}
+                    onAsk={onAsk}
+                    focusDate={focusDate}
+                    onFocusUsed={onFocusUsed}
+                  />
+                ),
               },
             ]}
           />

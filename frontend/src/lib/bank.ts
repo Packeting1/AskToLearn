@@ -114,6 +114,37 @@ export function kindLabel(subject: Subject, kind: string): string {
   return KINDS[subject].find((item) => item.id === kind)?.label ?? kind;
 }
 
+/**
+ * 建议用时：题库没有难度字段，按题型和分值给一个保守估计，只用来提醒别在一道题上耗太久。
+ * 不把它说成“标准用时”，学生可以自己判断。
+ */
+export function suggestedMinutes(question: Pick<BankQuestion, "kind" | "score">): number {
+  const score = question.score ?? 0;
+  switch (question.kind) {
+    case "writing_a":
+      return 20;
+    case "writing_b":
+      return 35;
+    case "translation":
+      return 20;
+    case "analysis":
+    case "solution":
+    case "comprehensive":
+      return Math.max(8, Math.round(score * 1.2));
+    case "cloze":
+      return 12;
+    case "reading":
+    case "part_b":
+      return 10;
+    case "multiple":
+      return 3;
+    case "fill":
+      return 4;
+    default:
+      return score >= 5 ? 4 : 2;
+  }
+}
+
 export function questionTitle(question: Pick<BankQuestion, "year" | "subject" | "number">): string {
   return `${question.year} ${subjectLabel(question.subject)} 第 ${question.number} 题`;
 }

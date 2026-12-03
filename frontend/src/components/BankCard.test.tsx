@@ -96,9 +96,9 @@ function call(state: string, extra: Partial<ToolCall> = {}): ToolCall {
   return { key: "q1", name: "ask_bank_question", state, input: { question_id: "cs408-2017-8" }, ...extra };
 }
 
-async function render(tool: ToolCall, onAnswer = vi.fn(), timed = true) {
+async function render(tool: ToolCall, onAnswer = vi.fn(), timed = true, onAsk?: (text: string) => void) {
   const view = (next: ToolCall) =>
-    act(() => root.render(<BankCard tool={next} timed={timed} onAnswer={onAnswer} />));
+    act(() => root.render(<BankCard tool={next} timed={timed} onAnswer={onAnswer} onAsk={onAsk} />));
   view(tool);
   await act(async () => {});
   return { onAnswer, view };
@@ -275,5 +275,87 @@ describe("BankCard", () => {
     act(() => options()[0].click());
     await act(async () => {});
     expect(host.querySelector(".hint-trigger")).toBeNull();
+  });
+
+  it("答错后显示错因和变式，点击才把题干、选项、所选、答案和考点交给提问通道", async () => {
+    const onAsk = vi.fn();
+    serve();
+    await render(call("input-available"), vi.fn(), true, onAsk);
+    expect(button("为什么错")).toBeUndefined();
+
+    act(() => options()[2].click());
+    await act(async () => {});
+    expect(onAsk).not.toHaveBeenCalled();
+    expect(button("我讲讲")).toBeUndefined();
+
+    const why = button("为什么错");
+    const variant = button("来一道变式");
+    expect(why).toBeTruthy();
+    expect(variant).toBeTruthy();
+    expect(host.querySelectorAll(".ant-btn-variant-text")).toHaveLength(2);
+
+    act(() => {
+      why?.click();
+      why?.click();
+    });
+    expect(onAsk).toHaveBeenCalledOnce();
+    const wrong = onAsk.mock.calls[0][0] as string;
+    expect(wrong).toContain(question.stem);
+    expect(wrong).toContain("C. C 选项");
+    expect(wrong).toContain("正确答案：B");
+    expect(wrong).toContain("考点：顺序查找与折半查找");
+    expect(wrong).toContain("错因");
+
+    act(() => variant?.click());
+    expect(onAsk).toHaveBeenCalledTimes(2);
+    expect(onAsk.mock.calls[1][0]).toContain("变式题");
+    expect(onAsk.mock.calls[1][0]).toContain(question.topic);
+    expect(onAsk.mock.calls[1][0]).toContain("一次只出一道");
+  });
+
+  it("答对后只显示我讲讲，点了才让学生自己讲思路", async () => {
+    const onAsk = vi.fn();
+    serve({ result: { ...wrong, correct: true, answer: { choices: [2] } } });
+    await render(call("input-available"), vi.fn(), true, onAsk);
+    act(() => options()[2].click());
+    await act(async () => {});
+
+    expect(button("我讲讲")).toBeTruthy();
+    expect(button("为什么错")).toBeUndefined();
+    expect(button("来一道变式")).toBeUndefined();
+    expect(onAsk).not.toHaveBeenCalled();
+
+    act(() => button("我讲讲")?.click());
+    expect(onAsk).toHaveBeenCalledOnce();
+    const text = onAsk.mock.calls[0][0] as string;
+    expect(text).toContain("用自己的话");
+    expect(text).toContain("关键一步");
+    expect(text).toContain("不要重讲整题");
+    expect(text).toContain(question.stem);
+    expect(text).toContain("正确答案：C");
+    expect(text).toContain(question.topic);
+  });
+
+  it("跳过的题不显示教学按钮", async () => {
+    const onAsk = vi.fn();
+    serve();
+    await render(call("input-available"), vi.fn(), true, onAsk);
+    await act(async () => button("跳过")?.click());
+
+    expect(host.textContent).toContain("已跳过");
+    expect(button("为什么错")).toBeUndefined();
+    expect(button("来一道变式")).toBeUndefined();
+    expect(button("我讲讲")).toBeUndefined();
+  });
+
+  it("没有 onAsk 时答完也不显示教学按钮", async () => {
+    serve();
+    await render(call("input-available"));
+    act(() => options()[0].click());
+    await act(async () => {});
+
+    expect(button("为什么错")).toBeUndefined();
+    expect(button("来一道变式")).toBeUndefined();
+    expect(button("我讲讲")).toBeUndefined();
   });
 });

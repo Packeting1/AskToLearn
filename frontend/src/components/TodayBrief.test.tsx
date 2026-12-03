@@ -64,6 +64,21 @@ describe("TodayBrief", () => {
     expect(host.textContent).toContain("上次是 3 天前");
   });
 
+  it("记得上次停在哪个界面，比会话标题更具体时用它", () => {
+    const { host } = render({ returningDays: 3, lastPlace: "真题第 3 题" });
+    expect(host.textContent).toContain("上次停在真题第 3 题");
+  });
+
+  it("回归时先接上次没做完的事", () => {
+    const { host } = render({ returningDays: 3, openLoop: "数学二 2019 年第 3 题还没看完" });
+    expect(host.textContent).toContain("先接上次的：数学二 2019 年第 3 题还没看完");
+  });
+
+  it("没有更紧迫的提醒时给下一步", () => {
+    const { host } = render({ nextStep: "补完「刷 20 道极限」" });
+    expect(host.textContent).toContain("下一步：补完「刷 20 道极限」");
+  });
+
   it("只给一句最紧迫的提醒：考前三天 > 逾期", () => {
     const exam = render({ examDaysLeft: 3, overdue: 2 });
     expect(exam.host.textContent).toContain("最后几天");

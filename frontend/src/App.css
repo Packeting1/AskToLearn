@@ -2248,6 +2248,19 @@ h4.learning-subhead {
   border-bottom: 0.5px solid var(--border);
 }
 
+.plan-item.plan-flash {
+  animation: plan-flash 1.4s ease-out;
+}
+
+@keyframes plan-flash {
+  from {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+  to {
+    background: transparent;
+  }
+}
+
 .plan-item .learner-row {
   border-bottom: 0;
 }

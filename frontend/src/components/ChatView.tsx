@@ -9,9 +9,10 @@ import { useSelectionQuote } from "../hooks/useSelectionQuote";
 import { useSuggestions } from "../hooks/useSuggestions";
 import { useSpeaker } from "../hooks/useSpeaker";
 import type { Capabilities } from "../lib/api";
-import type { UiAction } from "../lib/actions";
+import type { Suggestion, UiAction } from "../lib/actions";
 import type { Starter } from "../lib/learning";
 import type { TodayPlan } from "../lib/plan";
+import type { DailyWrapText } from "../lib/wrap";
 import { type ClientContext, createTransport, thinkingOptions } from "../lib/chat";
 import { MAX_IMAGES, prepareImage } from "../lib/images";
 import { type BoardSnapshot, viewBoardOutput } from "../lib/clientTools";
@@ -119,10 +120,12 @@ interface ChatViewProps {
   todayPlan?: TodayPlan | null;
   /** 欢迎页最上面的一行老师状态。 */
   brief?: TeacherBrief;
+  /** 晚上或计划做完时的三行收尾卡。 */
+  dailyWrap?: { text: DailyWrapText; onDismiss: () => void };
   /** 模型调 view_board 时导出画板；没有画板（或画板是空的）就不传 / 返回 undefined。 */
   onViewBoard?: () => Promise<BoardSnapshot | undefined>;
   /** 学生接受了 AI 的建议：打开对应的地方（只调界面已有的入口）。 */
-  onAction?: (action: UiAction) => boolean;
+  onAction?: (action: UiAction | Suggestion) => boolean;
   /** 每次请求带给后端的环境：画板、正在读的文件、本地时间。 */
   getClientContext?: () => ClientContext | undefined;
   onPersist: (id: string, messages: UIMessage[]) => void;
@@ -162,6 +165,7 @@ export function ChatView({
   starters,
   todayPlan,
   brief,
+  dailyWrap,
   onViewBoard,
   onAction,
   getClientContext,
@@ -671,6 +675,7 @@ export function ChatView({
             starters={starters}
             todayPlan={todayPlan}
             brief={brief}
+            dailyWrap={dailyWrap}
             onStart={(text) => send(text)}
             onRegenerate={regenerateLast}
             onBookmarkAnswer={onBookmark && bookmarkAnswer}

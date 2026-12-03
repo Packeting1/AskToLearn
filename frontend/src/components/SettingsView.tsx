@@ -48,7 +48,7 @@ import { Sheet } from "./settings/Sheet";
 /** 宽到这里左右分栏；iPad 竖屏、iPhone、台前调度的小窗口都是推入式导航。 */
 const WIDE_MIN_WIDTH = 900;
 
-interface SettingsViewProps {
+export interface SettingsViewProps {
   config: BackendConfig;
   preferences: Preferences;
   capabilities: Capabilities;
@@ -69,9 +69,12 @@ interface SettingsViewProps {
   onOpenLearning?: () => void;
   onOpenNotebook?: () => void;
   onClearHistory: () => void;
+  /** AI 建议落到设置里的某一页。 */
+  focus?: SettingsPage;
+  onFocusUsed?: () => void;
 }
 
-type Page =
+export type SettingsPage =
   | "connection"
   | "theme"
   | "font"
@@ -81,6 +84,8 @@ type Page =
   | "speech"
   | "glanceQuiet"
   | "glanceGap";
+
+type Page = SettingsPage;
 
 const PAGE_TITLES: Record<Page, string> = {
   connection: "连接",
@@ -164,10 +169,12 @@ export function SettingsView({
   onOpenLearning,
   onOpenNotebook,
   onClearHistory,
+  focus,
+  onFocusUsed,
 }: SettingsViewProps) {
   const { modal } = AntApp.useApp();
   const wide = useWindowWidth() >= WIDE_MIN_WIDTH;
-  const [selected, setSelected] = useState<Page | null>(null);
+  const [selected, setSelected] = useState<Page | null>(focus ?? null);
   // 窄窗口的推入 / 返回方向：返回时列表从左边回来，而不是和推入一样的动画。
   const [nav, setNav] = useState<"push" | "pop">("push");
   const openPage = (next: Page) => {
@@ -180,6 +187,19 @@ export function SettingsView({
   };
   // 宽窗口没有"列表页"：没选过就停在连接页，右边不留空。
   const page = selected ?? (wide ? "connection" : null);
+
+  // 渲染期对齐一次：同一个请求不能每次重渲染都把学生返回的页面又推回去。
+  const [focusRequest, setFocusRequest] = useState<SettingsPage>();
+  if (focus && focus !== focusRequest) {
+    setFocusRequest(focus);
+    setSelected(focus);
+  } else if (!focus && focusRequest) {
+    setFocusRequest(undefined);
+  }
+
+  useEffect(() => {
+    if (focus) onFocusUsed?.();
+  }, [focus, onFocusUsed]);
   const [baseUrl, setBaseUrl] = useState(config.baseUrl);
   const [token, setToken] = useState(config.token);
   const [testing, setTesting] = useState(false);

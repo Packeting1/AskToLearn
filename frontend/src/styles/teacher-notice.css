@@ -1,0 +1,122 @@
+/* 老师主动提示：顶部定位，窄屏也不会压住输入框。
+   颜色 / 圆角 / 间距 / 时长全部取自 App.css 的 tokens。 */
+.teacher-notice {
+  position: fixed;
+  top: calc(var(--vv-top-safe) + var(--topbar-h) + var(--space-2));
+  left: 50%;
+  z-index: 25;
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  width: max-content;
+  max-width: min(
+    620px,
+    calc(100vw - var(--space-8) - var(--safe-left) - var(--safe-right))
+  );
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  color: var(--label);
+  background: var(--glass);
+  border: 0.5px solid var(--glass-edge);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--glass-shadow);
+  transform: translateX(-50%);
+  -webkit-backdrop-filter: blur(var(--material-blur)) saturate(180%);
+  backdrop-filter: blur(var(--material-blur)) saturate(180%);
+}
+
+.teacher-notice-icon {
+  flex: none;
+  font-size: var(--text-subheadline);
+  color: var(--accent);
+}
+
+.teacher-notice-hint {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-subheadline);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.teacher-notice-actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+  align-items: center;
+  margin-inline-start: var(--space-1);
+}
+
+.teacher-notice .ant-btn {
+  min-height: 32px;
+  padding-inline: var(--space-2);
+  font-size: var(--text-footnote);
+  color: var(--muted);
+  border-radius: var(--radius-pill);
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    background-color var(--dur-press) var(--ease-out);
+}
+
+.teacher-notice-ask.ant-btn {
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.teacher-notice .ant-btn:not(:disabled):active {
+  background: var(--fill) !important;
+  transform: scale(0.97);
+}
+
+.teacher-notice .ant-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 桌面稍微偏右上，不挡正中的对话阅读线。 */
+@media (min-width: 768px) {
+  .teacher-notice {
+    left: calc(50% + var(--space-8));
+  }
+}
+
+/* 提示是异步出现的；只淡入，不位移、不循环。 */
+@media (prefers-reduced-motion: no-preference) {
+  .teacher-notice {
+    animation: teacher-notice-in var(--dur-fast) var(--ease-out);
+  }
+}
+
+@keyframes teacher-notice-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .teacher-notice .ant-btn:not(:disabled):hover {
+    background: var(--fill) !important;
+  }
+}
+
+@media (pointer: coarse) {
+  .teacher-notice .ant-btn {
+    min-height: var(--row-min);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .teacher-notice {
+    animation: none;
+  }
+
+  .teacher-notice .ant-btn:not(:disabled):active {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .teacher-notice {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

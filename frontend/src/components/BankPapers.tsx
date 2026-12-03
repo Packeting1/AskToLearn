@@ -150,7 +150,8 @@ export function BankPapers({
             const kinds = item.questions.map((question) => marks?.[question.id]);
             const number = item.questions[0].number;
             return {
-              key: item.section.id,
+              // 非成组题一题一页，同一 section 会重复；用题号一起做 key。
+              key: `${item.section.id}:${item.questions[0]?.id}`,
               label: number,
               aria: `跳到第 ${number} 题${kinds.includes("unsure") ? "（不确定）" : kinds.includes("star") ? "（已收藏）" : ""}`,
               current: index === paper.at,

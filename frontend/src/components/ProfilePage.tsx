@@ -31,8 +31,8 @@ interface ProfilePageProps {
   capabilities: Capabilities;
   /** 侧栏摘要，画像还没读回来时先拿它顶。 */
   summary: LearningSummary;
-  /** 从设置里点「AI 的记忆」进来：打开就滚到记忆那一段。 */
-  focus?: "memory";
+  /** 从设置或 AI 建议进来：打开就滚到画像 / 分析 / 记忆那一段。 */
+  focus?: "memory" | "analysis";
   /** 问卷的状态和入口；后端没有问卷接口时不给。 */
   survey?: { status: SurveyStatus | undefined; updatedAt: string | null; onOpen: () => void };
   onClose: () => void;
@@ -72,6 +72,7 @@ export function ProfilePage({
   const [failed, setFailed] = useState(false);
   const controller = useRef<AbortController>(undefined);
   const memory = useRef<HTMLDivElement>(null);
+  const analysis = useRef<HTMLDivElement>(null);
 
   const reload = useCallback(() => {
     controller.current?.abort();
@@ -96,8 +97,8 @@ export function ProfilePage({
   }, [capabilities.learning, reload]);
 
   useEffect(() => {
-    if (focus !== "memory" || !data) return;
-    memory.current?.scrollIntoView?.({ block: "start" });
+    if (!focus || !data) return;
+    (focus === "memory" ? memory : analysis).current?.scrollIntoView?.({ block: "start" });
   }, [focus, data]);
 
   const change = useCallback(
@@ -202,7 +203,11 @@ export function ProfilePage({
             <LoadingBlock className="profile-loading" />
           ))}
 
-        {capabilities.learning && <LearningAnalysis surveyUpdatedAt={survey?.updatedAt ?? null} />}
+        {capabilities.learning && (
+          <div ref={analysis}>
+            <LearningAnalysis surveyUpdatedAt={survey?.updatedAt ?? null} />
+          </div>
+        )}
 
         {capabilities.learning && survey && (
           <SettingsGroup

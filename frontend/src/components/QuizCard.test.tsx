@@ -48,16 +48,18 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function render(tool: ToolCall, onAnswer = vi.fn(), timed = true) {
+function render(tool: ToolCall, onAnswer = vi.fn(), timed = true, onAsk?: (text: string) => void) {
   const view = (next: ToolCall) =>
-    act(() => root.render(<QuizCard tool={next} timed={timed} onAnswer={onAnswer} />));
+    act(() =>
+      root.render(<QuizCard tool={next} timed={timed} onAnswer={onAnswer} onAsk={onAsk} />),
+    );
   view(tool);
   return { onAnswer, view };
 }
 
 const options = () => [...host.querySelectorAll<HTMLButtonElement>(".quiz-option")];
 const button = (label: string) =>
-  [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
+  [...host.querySelectorAll("button")].find((b) => b.textContent?.replace(/\s+/g, "") === label);
 
 describe("QuizCard", () => {
   it("题目还在生成时只显示出题中", () => {
@@ -208,12 +210,12 @@ describe("QuizCard", () => {
     expect(host.querySelector(".hint-panel")?.textContent).toContain("第 1 级提示");
   });
 
-  it("卡住 90 秒才在提示按钮旁提醒，且不自动请求", () => {
+  it("卡住 120 秒才在提示按钮旁提醒，且不自动请求", () => {
     vi.useFakeTimers();
     render(call("input-available"));
 
     expect(host.textContent).not.toContain("卡住了");
-    act(() => vi.advanceTimersByTime(89_999));
+    act(() => vi.advanceTimersByTime(119_999));
     expect(host.textContent).not.toContain("卡住了");
 
     act(() => vi.advanceTimersByTime(1));
@@ -231,5 +233,82 @@ describe("QuizCard", () => {
     expect(host.querySelector(".hint-trigger")).toBeNull();
     expect(host.querySelector(".hint-panel")).toBeNull();
     expect(host.textContent).not.toContain("卡住了");
+  });
+
+  it("答错后显示错因和变式，点击才把题干、选项、所选、答案和考点交给提问通道", () => {
+    const onAsk = vi.fn();
+    render(call("input-available"), vi.fn(), true, onAsk);
+    expect(button("为什么错")).toBeUndefined();
+
+    act(() => options()[2].click());
+    expect(onAsk).not.toHaveBeenCalled();
+    expect(button("我讲讲")).toBeUndefined();
+
+    const why = button("为什么错");
+    const variant = button("来一道变式");
+    expect(why).toBeTruthy();
+    expect(variant).toBeTruthy();
+    expect(why?.classList.contains("ant-btn-variant-text")).toBe(true);
+    expect(why?.classList.contains("ant-btn-sm")).toBe(true);
+    expect(host.querySelectorAll(".ant-btn-variant-text")).toHaveLength(2);
+
+    act(() => {
+      why?.click();
+      why?.click();
+    });
+    expect(onAsk).toHaveBeenCalledOnce();
+    const wrong = onAsk.mock.calls[0][0] as string;
+    expect(wrong).toContain(input.question);
+    expect(wrong).toContain("C. 不存在");
+    expect(wrong).toContain("正确答案：B");
+    expect(wrong).toContain("考点：重要极限");
+    expect(wrong).toContain("错因");
+
+    act(() => variant?.click());
+    expect(onAsk).toHaveBeenCalledTimes(2);
+    expect(onAsk.mock.calls[1][0]).toContain("变式题");
+    expect(onAsk.mock.calls[1][0]).toContain("重要极限");
+    expect(onAsk.mock.calls[1][0]).toContain("一次只出一道");
+  });
+
+  it("答对后只显示我讲讲，点了才让学生自己讲思路", () => {
+    const onAsk = vi.fn();
+    render(call("input-available"), vi.fn(), true, onAsk);
+    act(() => options()[1].click());
+
+    expect(button("我讲讲")).toBeTruthy();
+    expect(button("为什么错")).toBeUndefined();
+    expect(button("来一道变式")).toBeUndefined();
+    expect(onAsk).not.toHaveBeenCalled();
+
+    act(() => button("我讲讲")?.click());
+    expect(onAsk).toHaveBeenCalledOnce();
+    const text = onAsk.mock.calls[0][0] as string;
+    expect(text).toContain("用自己的话");
+    expect(text).toContain("关键一步");
+    expect(text).toContain("不要重讲整题");
+    expect(text).toContain(input.question);
+    expect(text).toContain("正确答案：B");
+    expect(text).toContain("重要极限");
+  });
+
+  it("跳过的题不显示教学按钮", () => {
+    const onAsk = vi.fn();
+    render(call("input-available"), vi.fn(), true, onAsk);
+    act(() => button("跳过")?.click());
+
+    expect(host.textContent).toContain("已跳过");
+    expect(button("为什么错")).toBeUndefined();
+    expect(button("来一道变式")).toBeUndefined();
+    expect(button("我讲讲")).toBeUndefined();
+  });
+
+  it("没有 onAsk 时答完也不显示教学按钮", () => {
+    render(call("input-available"));
+    act(() => options()[0].click());
+
+    expect(button("为什么错")).toBeUndefined();
+    expect(button("来一道变式")).toBeUndefined();
+    expect(button("我讲讲")).toBeUndefined();
   });
 });

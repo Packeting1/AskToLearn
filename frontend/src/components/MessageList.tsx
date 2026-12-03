@@ -11,10 +11,11 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import type { Capabilities } from "../lib/api";
-import type { ActionName, ActionOutput, UiAction } from "../lib/actions";
+import type { ActionOutput, Suggestion, UiAction } from "../lib/actions";
 import { parseAction } from "../lib/actions";
 import type { Starter } from "../lib/learning";
 import type { TodayPlan } from "../lib/plan";
+import type { DailyWrapText } from "../lib/wrap";
 import { askNote, isEmptyBoard, parseMindmap, parseVisual } from "../lib/clientTools";
 import type { ConversationSummary } from "../lib/history";
 import { type AnswerBlock, type ToolCall, answerBlocks, imagesOf, textOf } from "../lib/messages";
@@ -28,6 +29,7 @@ import { Markdown } from "./Markdown";
 import { MindMap } from "./MindMap";
 import { ActionSuggestionCard } from "./ActionSuggestionCard";
 import { BankCard } from "./BankCard";
+import { DailyWrap } from "./DailyWrap";
 import { QuizCard } from "./QuizCard";
 import { Thinking } from "./Thinking";
 import { TodayBrief, type TeacherBrief } from "./TodayBrief";
@@ -49,7 +51,7 @@ interface MessageListProps {
   /** 学生在卡片上作答，把结果交给对应的工具调用。 */
   onToolOutput?: (tool: ToolCall, output: unknown) => void;
   /** 学生接受了 AI 的建议、或点了欢迎页的入口：由外面打开对应的地方；返回是否真的过去了。 */
-  onAction?: (action: UiAction) => boolean;
+  onAction?: (action: UiAction | Suggestion) => boolean;
   /** 打开会话时就已经在的工具调用：这些题的作答耗时不可信。 */
   restoredToolIds?: ReadonlySet<string>;
   /** 空会话时显示欢迎语；子会话里换成一句提示。 */
@@ -62,6 +64,8 @@ interface MessageListProps {
   todayPlan?: TodayPlan | null;
   /** 欢迎页最上面的一行老师状态：到期、倒计时、上次来过。 */
   brief?: TeacherBrief;
+  /** 晚上或计划做完时的三行收尾卡。 */
+  dailyWrap?: { text: DailyWrapText; onDismiss: () => void };
   onStart?: (text: string) => void;
   /** 重新生成最后一条回答；不传就没有这个按钮。 */
   onRegenerate?: () => void;
@@ -331,10 +335,19 @@ interface AnswerPartProps {
   streaming: boolean;
   restoredToolIds: ReadonlySet<string>;
   onToolOutput?: (tool: ToolCall, output: unknown) => void;
-  onAction?: (action: ActionName) => boolean;
+  onAction?: (action: UiAction | Suggestion) => boolean;
+  /** 做题卡上的「为什么错 / 变式 / 我讲讲」交给同一个发送通道。 */
+  onStart?: (text: string) => void;
 }
 
-function AnswerPart({ block, streaming, restoredToolIds, onToolOutput, onAction }: AnswerPartProps) {
+function AnswerPart({
+  block,
+  streaming,
+  restoredToolIds,
+  onToolOutput,
+  onAction,
+  onStart,
+}: AnswerPartProps) {
   switch (block.kind) {
     case "text":
       // 回答被打断（停止、出错）时片段仍标着 streaming，别让它一直停在「还在输入」。
@@ -364,6 +377,7 @@ function AnswerPart({ block, streaming, restoredToolIds, onToolOutput, onAction 
             tool={block.tool}
             timed={!restoredToolIds.has(block.tool.key)}
             onAnswer={(output) => onToolOutput?.(block.tool, output)}
+            onAsk={onStart}
           />
         );
       }
@@ -373,6 +387,7 @@ function AnswerPart({ block, streaming, restoredToolIds, onToolOutput, onAction 
             tool={block.tool}
             timed={!restoredToolIds.has(block.tool.key)}
             onAnswer={(output) => onToolOutput?.(block.tool, output)}
+            onAsk={onStart}
           />
         );
       }
@@ -399,7 +414,7 @@ function AnswerPart({ block, streaming, restoredToolIds, onToolOutput, onAction 
               onToolOutput?.(block.tool, output);
               // 拒绝只回填，不用让模型接着说；接受才请外面打开那个地方。
               if (!output.accepted || !suggestion) return true;
-              return onAction?.(suggestion.action) ?? false;
+              return onAction?.(suggestion) ?? false;
             }}
           />
         );
@@ -421,11 +436,12 @@ interface EmptyStateProps {
   starters: Starter[];
   todayPlan: TodayPlan | null;
   brief?: TeacherBrief;
+  dailyWrap?: { text: DailyWrapText; onDismiss: () => void };
   onStart: (text: string) => void;
   onAction?: (action: UiAction) => boolean;
 }
 
-function EmptyState({ starters, todayPlan, brief, onStart, onAction }: EmptyStateProps) {
+function EmptyState({ starters, todayPlan, brief, dailyWrap, onStart, onAction }: EmptyStateProps) {
   return (
     <div className="welcome">
       {/* borderless：默认的 filled 会给欢迎语套一张浅灰卡片，像落地页上的横幅；
@@ -444,6 +460,7 @@ function EmptyState({ starters, todayPlan, brief, onStart, onAction }: EmptyStat
         />
       )}
       {todayPlan && <TodayPlanCard plan={todayPlan} onOpen={() => onAction?.("open_plan")} />}
+      {dailyWrap && <DailyWrap wrap={dailyWrap.text} onDismiss={dailyWrap.onDismiss} />}
       {starters.length > 0 && (
         <div className="starters" role="group" aria-label="起手问题">
           {starters.map((starter) => (
@@ -479,6 +496,7 @@ export function MessageList({
   starters = [],
   todayPlan = null,
   brief,
+  dailyWrap,
   onStart = () => {},
   onRegenerate,
   onBookmarkAnswer,
@@ -522,6 +540,7 @@ export function MessageList({
         starters={starters}
         todayPlan={todayPlan}
         brief={brief}
+        dailyWrap={dailyWrap}
         onStart={onStart}
         onAction={onAction}
       />
@@ -572,6 +591,7 @@ export function MessageList({
                     restoredToolIds={restoredToolIds}
                     onToolOutput={onToolOutput}
                     onAction={onAction}
+                    onStart={onStart}
                   />
                 ))}
                 {mine.length > 0 && <ChildChips sessions={mine} onOpen={onOpenChild} />}

@@ -8,6 +8,7 @@ import "../styles/bank-exam.css";
 import { useBankSearch } from "../hooks/useBankSearch";
 import { useQuestionMarks } from "../hooks/useQuestionMarks";
 import { useWindowWidth } from "../hooks/useWindowWidth";
+import type { BankFilters as ActionBankFilters } from "../lib/actions";
 import {
   type Attempt,
   type BankPaper,
@@ -47,9 +48,14 @@ interface BankPanelProps {
   /** 错题本里「再批一次」要直接打开某道题的批改。 */
   target?: { questionId: string; text: string };
   onTargetUsed?: () => void;
-  /** 打开时要直接落到的页签（欢迎页「做一套模拟考」）；落过之后调 `onTabUsed`。 */
-  requestedTab?: "exam";
+  /** 打开时要直接落到的页签（欢迎页「做一套模拟考」、AI 建议）；落过之后调 `onTabUsed`。 */
+  requestedTab?: Tab;
   onTabUsed?: () => void;
+  /** AI 建议里带的筛选：打开时预置年份 / 科目 / 考点 / 题型。 */
+  requestedFilters?: ActionBankFilters;
+  /** AI 建议里带的具体题号：打开时直接翻到这道题。 */
+  requestedQuestion?: string;
+  onRequestUsed?: () => void;
   /** 当前模型能不能看图（决定批改能不能收答案图片）。 */
   vision?: boolean;
   /** 后端配了嵌入服务：搜索走混合检索，否则只按关键词。 */
@@ -76,6 +82,9 @@ export function BankPanel({
   onTargetUsed,
   requestedTab,
   onTabUsed,
+  requestedFilters,
+  requestedQuestion,
+  onRequestUsed,
   vision = true,
   embedding = false,
   bankMode,
@@ -84,7 +93,8 @@ export function BankPanel({
 }: BankPanelProps) {
   const [tab, setTab] = useState<Tab>("practice");
   /** 已经执行过的那次页签请求，渲染期用它去重。 */
-  const [tabRequest, setTabRequest] = useState<"exam">();
+  const [tabRequest, setTabRequest] = useState<Tab>();
+  const [filterRequest, setFilterRequest] = useState<ActionBankFilters>();
   const [subject, setSubject] = useState<Subject>("politics");
   const [year, setYear] = useState<number>();
   const [kind, setKind] = useState<string>();
@@ -178,6 +188,49 @@ export function BankPanel({
   useEffect(() => {
     if (open && requestedTab) onTabUsed?.();
   }, [open, requestedTab, onTabUsed]);
+
+  // 筛选也只对齐一次：同一份请求不能每次重渲染都把学生手动改过的筛选盖回去。
+  if (open && requestedFilters && requestedFilters !== filterRequest) {
+    setFilterRequest(requestedFilters);
+    setTab("practice");
+    if (requestedFilters.subject) setSubject(requestedFilters.subject);
+    setYear(requestedFilters.year);
+    setKind(requestedFilters.kind);
+    setTopic(requestedFilters.topic);
+    setWeak(false);
+    setWalk({ pages: [], at: -1 });
+  } else if ((!open || !requestedFilters) && filterRequest) {
+    setFilterRequest(undefined);
+  }
+
+  // 筛选请求只消费一次：后面学生自己改筛选，不该被旧建议盖回去。
+  useEffect(() => {
+    if (open && requestedFilters && !requestedQuestion) onRequestUsed?.();
+  }, [open, requestedFilters, requestedQuestion, onRequestUsed]);
+
+  useEffect(() => {
+    if (!open || !requestedQuestion) return;
+    const controller = new AbortController();
+    let live = true;
+    fetchQuestion(requestedQuestion, controller.signal).then(
+      async ({ question }) => {
+        const loaded = await loadPage(question, controller.signal);
+        if (!live) return;
+        setTab("practice");
+        setWalk({ pages: [loaded], at: 0 });
+        onRequestUsed?.();
+      },
+      () => {
+        if (!live) return;
+        setNotice("找不到这道题，可能题库换过了。");
+        onRequestUsed?.();
+      },
+    );
+    return () => {
+      live = false;
+      controller.abort();
+    };
+  }, [open, requestedQuestion, onRequestUsed]);
 
   useEffect(() => {
     if (!open || !target) return;

@@ -21,10 +21,11 @@ import { NotebookPanel } from "./components/NotebookPanel";
 import { ProfilePage } from "./components/ProfilePage";
 import { QuickChat } from "./components/QuickChat";
 import { ReviewButton } from "./components/ReviewButton";
+import { TeacherNotice } from "./components/TeacherNotice";
 import { AnswerHistory } from "./components/profile/AnswerHistory";
 import { ExamHistory } from "./components/profile/ExamHistory";
 import { ExamSession } from "./components/exam/ExamSession";
-import { SettingsView } from "./components/SettingsView";
+import { type SettingsPage, SettingsView } from "./components/SettingsView";
 import { SurveyFlow } from "./components/survey/SurveyFlow";
 import type { TeacherBrief } from "./components/TodayBrief";
 import { useCapabilities } from "./hooks/useCapabilities";
@@ -36,6 +37,7 @@ import { useLearningSummary } from "./hooks/useLearningSummary";
 import { useMediaQuery } from "./hooks/useMediaQuery";
 import { type ActiveChild, sheetBack, useOverlays } from "./hooks/useOverlays";
 import { useStableCallback } from "./hooks/useStableCallback";
+import { TeacherProvider } from "./hooks/useTeacher";
 import { useSurveyStatus } from "./hooks/useSurveyStatus";
 import { useViewportFit } from "./hooks/useViewportFit";
 import { useWindowControls } from "./hooks/useWindowControls";
@@ -46,7 +48,13 @@ import {
   hasSavedConfig,
   updateConfig,
 } from "./lib/backend";
-import { type BankTab, type UiAction, planAction } from "./lib/actions";
+import {
+  type BankFilters,
+  type BankTab,
+  type Suggestion,
+  type UiAction,
+  planAction,
+} from "./lib/actions";
 import { type Stroke, boardAnchorId, boardImage, boardSignature } from "./lib/board";
 import { boardReference } from "./lib/boardReference";
 import { type BoardSaver, createBoardSaver } from "./lib/boardSave";
@@ -54,10 +62,15 @@ import { type BoardStore, openBoardStore } from "./lib/boardStore";
 import { clientContext, type LearningState } from "./lib/chat";
 import { currentView } from "./lib/view";
 import {
+  type CoachPlace,
   type CoachState,
+  dismiss as dismissCoach,
+  isDismissed,
   loadCoach,
   markSeen,
   rememberConversation,
+  rememberLoop,
+  rememberPlace,
   returningDays,
   saveCoach,
 } from "./lib/coach";
@@ -68,7 +81,13 @@ import { type ChildAnchor, type ConversationSummary, newConversationId } from ".
 import { toBase64 } from "./lib/images";
 import { generateAnalysis } from "./lib/insights";
 import { openLinksExternally } from "./lib/links";
-import { type LearningTab, profileCard, reviewPrompt, starters } from "./lib/learning";
+import {
+  type LearningTab,
+  addConcept,
+  profileCard,
+  reviewPrompt,
+  starters,
+} from "./lib/learning";
 import { textOf } from "./lib/messages";
 import { type BookmarkSource, addBookmark, fileSource, quizPrompt } from "./lib/notebook";
 import {
@@ -80,7 +99,9 @@ import {
 } from "./lib/prefs";
 import { isIOSDevice, isTouchDevice } from "./lib/platform";
 import { limitQuote } from "./lib/quote";
+import { localDate } from "./lib/plan";
 import { SURVEY_PROMPT, shouldAutoOpen } from "./lib/survey";
+import { dailyWrap, shouldWrap } from "./lib/wrap";
 
 const HEALTH_INTERVAL_MS = 15_000;
 /** 窗口至少这么宽才常驻侧栏；iPad 竖屏、台前调度的小窗口走抽屉。 */
@@ -90,6 +111,29 @@ const BOARD_DOCK_QUERY = "(min-width: 1100px)";
 
 const FONT_FAMILY =
   '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif';
+
+const PLACE_SCREENS: Record<string, string> = {
+  bank: "真题",
+  learning: "我的学习",
+  notebook: "笔记本",
+  reader: "阅读器",
+  exam: "考试",
+  profile: "个人资料",
+  settings: "设置",
+  chat: "对话",
+};
+
+/** 上次停在哪，给欢迎页一句人话；只报界面和题号，不报内容。 */
+function lastPlaceLabel(place: CoachPlace): string {
+  const screen = PLACE_SCREENS[place.screen] ?? place.screen;
+  if (place.screen === "bank" && place.questionId) {
+    const number = place.questionId.split("-").pop();
+    return `真题第 ${number || place.questionId} 题`;
+  }
+  if (place.screen === "learning" && place.tab === "plan") return "学习计划";
+  if (place.screen === "learning" && place.tab === "mistakes") return "错题本";
+  return screen;
+}
 
 interface Session {
   id: string;
@@ -135,14 +179,26 @@ function Workspace({
   const [firstRun, setFirstRun] = useState(() => isIOSDevice() && !hasSavedConfig(localStorage));
   const [config, setConfig] = useState(getConfig);
   // 老师的本地记忆：上次离开的时间、上次打开的会话、关掉的提示。只在启动时读一次。
-  const [coach] = useState<CoachState>(() => loadCoach(localStorage));
+  const [coach, setCoach] = useState<CoachState>(() => loadCoach(localStorage));
   const coachRef = useRef(coach);
+  /** 改老师记忆统一走这里：state、离开时写的 ref、localStorage 三处一起更新。 */
+  const changeCoach = useCallback((next: CoachState) => {
+    coachRef.current = next;
+    setCoach(next);
+    saveCoach(localStorage, next);
+  }, []);
+  /** 离开时没有闭包可用：当前界面和没做完的事先放在 ref 里。 */
+  const placeRef = useRef<CoachPlace | undefined>(undefined);
+  const loopRef = useRef<{ openLoop?: string; nextStep?: string }>({});
   const returning = returningDays(coach);
   // 离开时记一笔：下次打开能说「欢迎回来」；卸载/隐藏都要写，Tauri 关窗不一定走卸载。
   useEffect(() => {
     const mark = () => {
-      coachRef.current = markSeen(coachRef.current);
-      saveCoach(localStorage, coachRef.current);
+      let next = markSeen(coachRef.current);
+      if (placeRef.current) next = rememberPlace(next, placeRef.current);
+      next = rememberLoop(next, loopRef.current.openLoop, loopRef.current.nextStep);
+      coachRef.current = next;
+      saveCoach(localStorage, next);
     };
     const onVisibility = () => {
       if (document.visibilityState === "hidden") mark();
@@ -159,12 +215,19 @@ function Workspace({
     id: newConversationId(),
     messages: [],
   }));
+
   /** 「我的学习」当前页签；个人资料里的错题本入口直接落到错题本。 */
   const [learningTab, setLearningTab] = useState<LearningTab>("learning");
   const [bankContext, setBankContext] = useState<{ tab: string; questionId?: string }>();
   /** 错题本「再批一次」：打开题库并预填这道题的作答。 */
   const [bankTarget, setBankTarget] = useState<{ questionId: string; text: string }>();
   const [bankTab, setBankTab] = useState<BankTab>();
+  /** 建议里带的筛选 / 题号：打开真题抽屉时直接落过去。 */
+  const [bankFilters, setBankFilters] = useState<BankFilters>();
+  const [bankQuestion, setBankQuestion] = useState<string>();
+  const [planDate, setPlanDate] = useState<string>();
+  const [notebookQuery, setNotebookQuery] = useState<string>();
+  const [settingsFocus, setSettingsFocus] = useState<SettingsPage>();
   /** 快捷提问：试卷 / 真题里「问 AI」用，浮在当前界面右下角，关闭即毁、不进会话列表。 */
   const [quickAsk, setQuickAsk] = useState<{ id: string; prompt: string; examId?: string }>();
   /** 从成绩页去了主对话之后留着的一颗「回试卷成绩」。 */
@@ -499,6 +562,25 @@ function Workspace({
         }
       : undefined;
 
+  // 离开应用时没有闭包可用：每次渲染把当前界面和没做完的事放进 ref。
+  const openPlanItem = summary.todayPlan?.items.find((item) => !item.done);
+  const openLoop = openPlanItem?.text;
+  const nextStep = openPlanItem
+    ? `补完「${openPlanItem.text}」`
+    : summary.dueNames[0]
+      ? `复习「${summary.dueNames[0]}」`
+      : undefined;
+  useEffect(() => {
+    const view = currentViewState();
+    placeRef.current = {
+      screen: view.screen,
+      ...(view.tab ? { tab: view.tab } : {}),
+      ...(view.question_id ? { questionId: view.question_id } : {}),
+      ...(title !== "新对话" ? { title } : {}),
+    };
+    loopRef.current = { openLoop, nextStep };
+  });
+
   /** 随请求带给后端的环境；画板只属于主会话，文件是正在打开的阅读器。 */
   const contextFor = (withBoard: boolean) => () =>
     clientContext({
@@ -528,8 +610,10 @@ function Workspace({
   }
 
   /** 学生接受了 AI 的建议：只调界面上已有的入口，功能不可用时说一句、不报错。 */
-  function runAction(action: UiAction): boolean {
-    const plan = planAction(action, { capabilities, dueNames: summary.dueNames });
+  function runAction(action: UiAction | Suggestion): boolean {
+    const suggestion = typeof action === "string" ? undefined : action;
+    const name: UiAction = typeof action === "string" ? action : action.action;
+    const plan = planAction(name, { capabilities, dueNames: summary.dueNames }, suggestion);
     if (plan.kind === "unavailable") {
       void message.info(plan.message);
       return false;
@@ -538,14 +622,49 @@ function Workspace({
       startNew(plan.prompt);
       return true;
     }
+    if (plan.kind === "review") {
+      void addConcept(plan.concept).then(
+        () => {
+          refreshLearning();
+          void message.success(`已把「${plan.concept}」加入复习；可在我的学习里移除`);
+        },
+        (error: unknown) => {
+          void message.error(error instanceof Error ? error.message : "加入复习失败");
+        },
+      );
+      return true;
+    }
+    if (plan.kind === "bookmark") {
+      // 收藏成功的提示由 `bookmark` 统一给，这里不再弹第二条。
+      void bookmark(plan.text);
+      return true;
+    }
     resetViews();
     if (plan.kind === "drawer") {
-      if (plan.name === "learning" && plan.tab) setLearningTab(plan.tab);
-      if (plan.name === "bank") setBankTab(plan.tab);
+      if (plan.name === "learning") {
+        if (plan.tab) setLearningTab(plan.tab);
+        setPlanDate(plan.date);
+      }
+      if (plan.name === "bank") {
+        setBankTab(plan.tab);
+        setBankFilters(plan.filters);
+        setBankQuestion(plan.questionId);
+      }
+      if (plan.name === "notebook") setNotebookQuery(plan.query);
       dispatch({ type: "drawer:open", name: plan.name });
       return true;
     }
-    dispatch({ type: "sheet:open", sheet: { view: plan.view } });
+    if (plan.view === "settings") {
+      setSettingsFocus(plan.focus);
+      dispatch({ type: "sheet:open", sheet: { view: "settings" } });
+    } else if (plan.view === "profile") {
+      dispatch({
+        type: "sheet:open",
+        sheet: { view: "profile", ...(plan.focus ? { focus: plan.focus } : {}) },
+      });
+    } else {
+      dispatch({ type: "sheet:open", sheet: { view: plan.view } });
+    }
     return true;
   }
 
@@ -583,6 +702,13 @@ function Workspace({
   // 做成稳定引用：题库面板的取数 effect 依赖它，内联箭头会让每次渲染都中止重取。
   const clearBankTarget = useCallback(() => setBankTarget(undefined), []);
   const clearBankTab = useCallback(() => setBankTab(undefined), []);
+  const clearBankRequest = useCallback(() => {
+    setBankFilters(undefined);
+    setBankQuestion(undefined);
+  }, []);
+  const clearPlanDate = useCallback(() => setPlanDate(undefined), []);
+  const clearNotebookQuery = useCallback(() => setNotebookQuery(undefined), []);
+  const clearSettingsFocus = useCallback(() => setSettingsFocus(undefined), []);
 
   /** 离开问卷：记下「以后再说」，之后只能从设置或个人资料里进。 */
   function closeSurvey() {
@@ -640,8 +766,7 @@ function Workspace({
     if (stored) {
       setSession({ id: stored.id, messages: stored.messages });
       const item = history.items.find((entry) => entry.id === id);
-      coachRef.current = rememberConversation(coachRef.current, stored.id, item?.title);
-      saveCoach(localStorage, coachRef.current);
+      changeCoach(rememberConversation(coachRef.current, stored.id, item?.title));
     }
   }
 
@@ -672,10 +797,27 @@ function Workspace({
         returningDays: returning,
         overdue: summary.todayPlan?.overdue ?? 0,
         lastConversationTitle: coach.lastConversationTitle,
+        lastPlace: coach.lastView ? lastPlaceLabel(coach.lastView) : undefined,
+        openLoop: coach.openLoop,
+        nextStep: coach.nextStep ?? nextStep,
         canReview: true,
         canPlan: true,
       }
     : undefined;
+  const wrapKey = `wrap:${localDate()}`;
+  const wrap =
+    capabilities.learning &&
+    summary.todayPlan &&
+    shouldWrap(new Date(), summary.todayPlan) &&
+    !isDismissed(coach, wrapKey)
+      ? dailyWrap({
+          now: new Date(),
+          todayPlan: summary.todayPlan,
+          dueCount: summary.dueCount,
+          weakTopic: summary.weakTopics[0],
+          openLoop: openLoop ?? coach.openLoop,
+        })
+      : undefined;
   const panel = (
     <ConversationPanel
       items={history.items}
@@ -791,8 +933,19 @@ function Workspace({
   ) : null;
 
   return (
-    <div className={boardFull ? "shell board-fullscreen" : "shell"}>
-      {wide ? (
+    <TeacherProvider
+      enabled={capabilities.assist}
+      examMode={Boolean(reopenExam) || (drawers.bank && bankContext?.tab === "exam")}
+      view={currentViewState()}
+      learning={currentLearning()}
+      returningDays={returning}
+      onAsk={(text) => setPrefill({ id: Date.now(), text, files: [], send: true })}
+      dismissed={coach.dismissed}
+      onDismiss={(key) => changeCoach(dismissCoach(coachRef.current, key))}
+    >
+      <div className={boardFull ? "shell board-fullscreen" : "shell"}>
+        <TeacherNotice />
+        {wide ? (
         <aside className="sidebar" inert={boardFull || overlays.modalOpen}>
           {panel}
         </aside>
@@ -895,6 +1048,14 @@ function Workspace({
           )}
           todayPlan={summary.todayPlan}
           brief={brief}
+          dailyWrap={
+            wrap
+              ? {
+                  text: wrap,
+                  onDismiss: () => changeCoach(dismissCoach(coachRef.current, wrapKey)),
+                }
+              : undefined
+          }
           childSessions={childSessions}
           onOpenChild={(id) => void openChild(id)}
           onQuoteChild={(quote, messageId) => draftChild(messageId, { quote })}
@@ -1018,6 +1179,8 @@ function Workspace({
           }}
           onOpenSource={(source) => void openSource(source)}
           hasConversation={hasConversation}
+          requestedQuery={notebookQuery}
+          onQueryUsed={clearNotebookQuery}
         />
       )}
 
@@ -1034,6 +1197,9 @@ function Workspace({
           onTargetUsed={clearBankTarget}
           requestedTab={bankTab}
           onTabUsed={clearBankTab}
+          requestedFilters={bankFilters}
+          requestedQuestion={bankQuestion}
+          onRequestUsed={clearBankRequest}
           vision={capabilities.vision}
           embedding={capabilities.embedding}
           bankMode={preferences.bankMode}
@@ -1062,6 +1228,8 @@ function Workspace({
             dispatch({ type: "drawer:open", name: "bank" });
           }}
           onChanged={refreshLearning}
+          focusDate={planDate}
+          onFocusUsed={clearPlanDate}
         />
       )}
 
@@ -1113,6 +1281,8 @@ function Workspace({
               : undefined
           }
           onClearHistory={() => void clearHistory()}
+          focus={settingsFocus}
+          onFocusUsed={clearSettingsFocus}
         />
       )}
 
@@ -1232,7 +1402,8 @@ function Workspace({
       )}
 
       {surveyVisible && <SurveyFlow onClose={closeSurvey} onAskAI={askAfterSurvey} />}
-    </div>
+      </div>
+    </TeacherProvider>
   );
 }
 

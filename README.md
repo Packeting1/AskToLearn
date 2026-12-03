@@ -1,0 +1,405 @@
+# AskToLearn
+
+面向考研学生的 AI 学习软件：文字 / 语音 / 图片提问，流式回答，语音朗读；配套真题题库、模拟考试、学习计划、长期记忆与学情分析。
+
+> 开发约束与代码规范见 [`AGENTS.md`](AGENTS.md)，界面规范见 [`docs/DESIGN.md`](docs/DESIGN.md)。
+
+## 当前状态
+
+- 路线：先做 Windows 桌面端（Tauri 2），稳定后再做 iPad；iPad 端只填后端地址，不含任何厂商 / 模型配置。
+- 已完成：前后端脚手架；文字 / 图片提问 → 流式回答（markstream 渲染 Markdown、代码、LaTeX）；访问令牌；可配置后端地址；STT 语音输入、TTS 边生成边朗读（变速不变调、公式转中文）；联网搜索与网页抓取；按条思考强度；`/capabilities` 能力探测；配置页 `/admin`（保存即热更新）；长期记忆；长对话压缩；教学工具（出题卡、询问卡、看画板、沙箱可视化、思维导图、讲解细度）；作答记录、FSRS 掌握度、错题本、学生画像；题库（导入 / 校对 / 统计 / 判分 / 检索 / 语义检索）、主观题批改、模拟考试；笔记本、学习计划（日 / 月、进度、AI 评价）、问卷与学习分析、AI 建议卡、会话学科分组；界面已统一到 iOS 设计语言（antd 6 + `@ant-design/x` 2）。
+- 未完成：Harness 的 Guardrails 与 Planning、sidecar 打包（桌面端需手动先启动后端）、令牌安全存储（现在存前端 localStorage）。
+- 已决定：LLM 用 OpenCode Go 上的 `deepseek-v4.1-flash`（思考不关闭）；STT / TTS 用远程 OpenAI 兼容服务（mlx-audio：Qwen3-ASR / fish-audio-drama-3 克隆音色）；模型、厂商、密钥只在后端配置；默认离线模型 `test`（固定文本，用于调试界面）。
+- 文档与代码不一致时以代码为准，并同步更新 `README.md` 与 `AGENTS.md`。
+
+## 技术栈
+
+| 层 | 选型 | 说明 |
+|---|---|---|
+| AI 层 | `pydantic-ai`（V2）+ 选择性 `pydantic-ai-harness` | 见“AI 层” |
+| 后端 | Python ≥3.11、FastAPI、`uv`、`httpx` | HTTP / SSE 服务 |
+| 前端 | Tauri 2 + Vite + TypeScript + React，`pnpm` | AI SDK 的 `useChat` 对接后端 |
+| 组件库 | `antd` 6 + `@ant-design/x` 2 | 布局用 antd，消息 / 输入 / 会话 / 欢迎页用 x |
+| Markdown | `markstream-react` + `katex` + `stream-diffs`；代码用 x 的 `CodeHighlighter`，图表用 `Mermaid` | 见“前端 → 渲染” |
+| 存储 | SQLite（记忆 / 学习 / 摘要 / 题库） | 对话历史在前端 IndexedDB |
+| 打包 | Tauri sidecar（PyInstaller） | iPad 不可用 |
+
+## 架构
+
+```
+前端 (Tauri WebView / iPad)
+   │  文字 + 图片(data URI) / 录音(16 kHz WAV)   ▲  流式数据 (Vercel AI Data Stream) / TTS 音频
+   ▼                                              │
+FastAPI 后端
+   ├─ /chat          → pydantic-ai Agent 流式输出（图片、thinking、client_context）
+   ├─ /stt /tts      → 转发 OpenAI 兼容语音服务（TTS 流式透传 WAV）
+   ├─ /capabilities  → {vision, stt, tts, thinking, learning, quiz, visual, board_view, ask_student, board_glance, bank, embedding, suggest}
+   ├─ /board/glance  → 画板旁观（单轮、无工具、最低思考档）
+   ├─ /classify      → 会话学科分类（政治 / 数学二 / 英语二 / 408 / 其他）
+   ├─ /suggest       → 追问建议（最多 3 条短问句）
+   ├─ /bank          → 题库：试卷 / 题目 / 统计 / 作答 / 批改 / 模拟考 / 检索
+   ├─ /learning /memory /notebook /plan /survey /learning/analysis → 学习类数据
+   ├─ /admin         → 配置页 + /admin/api
+   └─ SQLite：memory.db（记忆 + 学习 + 计划 + 问卷 + 分析）、compaction.db、bank.db
+```
+
+- 语音链路：`/stt` 得到文字填入输入框，用户确认后走同一条 `/chat`；TTS 在回答之后可选，按句流式合成播放。
+- 客户端只认识后端：LLM / STT / TTS 的厂商、模型、密钥全部只在后端。
+
+### 后端接口一览
+
+- `/chat`：流式回答，请求体可带 `thinking`、`client_context`（画板、正在读的文件、本地时间、讲解细度）。
+- `/stt`、`/tts`：语音转写 / 合成（TTS 请求带 `stream: true`，前端增量解码多个完整 WAV 分块）。
+- `/memory`：长期记忆增删改查（关闭时 501）。
+- `/learning`：掌握度、错题本、画像、作答记录、学习分析。
+- `/notebook`、`/plan`、`/survey`：笔记本、学习计划、问卷。
+- `/bank`：`papers`、`questions`、`topics`、`stats`、`review`、`attempts`、`grade`、`rubrics`、`marks`、`recommend`、`search`、`embeddings/*`、`assets/*`、`report`。
+- `/bank/exams`：组卷、考场、保存作答、行为上报、交卷、批改、成绩、观察、导出 Word。
+- `/classify`、`/suggest`、`/board/glance`、`/capabilities`、`/health`。
+- `/admin/api`：读 / 保存 / 测试配置（保存前先校验候选设置，失败 422 且不改运行中配置）。
+
+## 目录结构
+
+```
+AskToLearn/
+├─ README.md
+├─ AGENTS.md
+├─ docs/                  # DESIGN.md 等设计文档
+├─ start-backend.bat / start-frontend.bat
+├─ backend/
+│  ├─ pyproject.toml / Dockerfile / .dockerignore / .env.example
+│  ├─ src/asktolearn/
+│  │  ├─ app.py config.py runtime.py __main__.py
+│  │  ├─ static/          # /admin 的 admin.html/css/js（原生 JS，无构建）
+│  │  ├─ api/             # chat speech memory learning notebook plan bank bank_exams
+│  │  │                   # capabilities health admin classify suggest auth deps
+│  │  ├─ agents/          # tutor prompts tools context web
+│  │  ├─ services/        # speech memory learning concepts mistakes answers profile_store
+│  │  │                   # fsrs notebook plan exercises actions compaction summaries
+│  │  │                   # conversation_topics suggest survey survey_catalog
+│  │  │                   # survey_generation analysis database llm mindmap
+│  │  └─ bank/            # schema models store embeddings grading exams exam_store
+│  │                      # observations export cli importers recommend topics report jsliteral
+│  ├─ data/               # 运行时生成（已 gitignore）：config.json、*.db、bank-assets
+│  └─ tests/
+└─ frontend/
+   ├─ src/
+   │  ├─ App.tsx
+   │  ├─ components/      # 界面组件（实现说明见“前端”各节）
+   │  ├─ hooks/           # useChat 周边、画板、浮层、历史、偏好、能力等
+   │  ├─ styles/          # settings / bank / bank-exam / exam-result 等
+   │  └─ lib/             # backend http chat 历史 画板 朗读 题库 考试 分类 等纯逻辑
+   └─ src-tauri/          # Rust 壳；iOS 配置在 Info.ios.plist 与 src/lib.rs
+```
+
+## 开发环境
+
+- 本机：Python 3.14、uv、Node 26、pnpm、Rust（MSVC）、WebView2。
+- 新终端才有 Rust PATH；找不到 `cargo` 时重启终端，或：
+  `$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')`
+- Shell 是 Windows PowerShell 5.1：不支持 `&&` / `||`，用 `;` 并检查 `$LASTEXITCODE`。
+- iPad 构建需要 macOS + Xcode。
+
+## 命令
+
+```powershell
+# 后端（backend/）
+uv sync
+uv run asktolearn                  # http://127.0.0.1:8000 ，配置页 /admin
+uv run pytest
+uv run ruff check .
+uv run ruff format .
+uv run pyright
+
+# 题库（源目录在仓库外，只读）
+uv run --no-sync python -m asktolearn.bank.cli import --root <qbank> --since 2016
+uv run --no-sync python -m asktolearn.bank.cli embed      # 建语义索引，--force 全部重嵌
+
+# 前端（frontend/）
+pnpm install
+pnpm tauri dev        # 桌面窗口，需后端已运行
+pnpm dev              # 浏览器版 http://localhost:1420
+pnpm typecheck / lint / test / build
+```
+
+- 桌面端要开两个终端：先 `start-backend.bat`，再 `start-frontend.bat`。
+
+## Docker 部署
+
+```bash
+docker build -t asktolearn-backend backend
+docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
+  -v asktolearn-data:/data \
+  -e ASKTOLEARN_ACCESS_TOKEN="$TOKEN" \
+  -e ASKTOLEARN_BANK_PATH=/data/bank.db \
+  -e ASKTOLEARN_BANK_ASSETS=/data/bank-assets \
+  -e ASKTOLEARN_BANK_REPORT=/data/bank-report.json \
+  asktolearn-backend
+```
+
+- 多阶段构建：构建阶段 `uv sync --locked --no-dev --no-editable` 装进 `.venv`，运行阶段只复制 `.venv`。基础镜像 `python:<3.14>-slim` + `ghcr.io/astral-sh/uv`。
+- 容器里 `HOST=0.0.0.0`，必须设 `ASKTOLEARN_ACCESS_TOKEN`，否则拒绝启动。
+- 配置在 `/data/config.json`（含密钥），要持久化就挂卷；容器以 uid 10001 运行，挂宿主机目录要 `chown 10001`。记忆库、摘要库也放进同一个卷。
+- `.dockerignore` 排除 `.env`、`data/`、`tests/`、`.venv`。
+- `HEALTHCHECK` 用 Python 请求 `/health`（镜像无 curl）。
+- Dockerfile 不用 BuildKit 专有语法（无 `RUN --mount`、`# syntax=`、heredoc），经典构建器可用。
+- 题库导入：解压 qbank 到宿主机 → 停容器 → `docker run --rm -v <vol>:/data asktolearn-backend chown -R 10001:10001 /data` → 后台 `python -m asktolearn.bank.cli import --root /qbank --since 2016 ...` → 建索引 `POST /bank/embeddings/index`。完整脚本见 git 历史。
+- iPad 的麦克风需要 HTTPS：容器只提供 HTTP，前面放反向代理并保留 `Host` 头。
+- `/chat` 响应带 `X-Accel-Buffering: no` 和 `Cache-Control: no-cache`，否则 nginx 会缓冲流式回答。已在 Plesk 反代下实测有效。
+- **未实测**：开发机没有 Docker 引擎，Linux 专有部分（镜像、用户、卷、HEALTHCHECK）未在本机验证。
+
+## AI 层
+
+- 用 `pydantic-ai` V2，后端装 `pydantic-ai-slim` + 所需 extras；`pydantic-ai-harness` 固定到具体小版本（如 `~=0.77.0`）。
+- Harness 只用 `Memory`、Compaction、Guardrails、Planning；不使用 `Coder`、`Shell`、`FileSystem`、`LocalWorkspace` 等能读写文件或执行命令的能力。
+- 模型标识、base URL、API Key 全部来自配置；优先 OpenAI 兼容接口。
+- 一次性模型调用统一走 `services/llm.py` 的 `run_once(model, instructions, prompt, model_settings, output_type, max_wait)`：压缩摘要、学习分析、问卷生成、主观题批改、画板旁观、分类、观察都用它；`quick_model_settings` / `session_id_for` 也在这里。
+- 当前模型 `deepseek-v4.1-flash`（`https://opencode.ai/inference/go/openai/v1`，支持图片，思考强度只有 low / high / max）：
+  - 要设 `ASKTOLEARN_LLM_PROVIDER=deepseek` 才有正确的 `reasoning_content` 和 `reasoning_effort`；`openai` 方言会静默忽略 `thinking`。
+  - `deepseek` 方言没有 API Key 时构造 provider 就失败，配置页要“方言 + 密钥”一起保存。
+  - OpenCode Go 要求客户端自己的 User-Agent 和每个对话稳定的 `x-opencode-session`：配置 `ASKTOLEARN_LLM_USER_AGENT`、`ASKTOLEARN_LLM_SESSION_HEADER`，会话值由 `/chat` 的对话 id 经 UUIDv5 派生。免费 `*-free` 模型只能在本家客户端用。
+  - 请求头在 `build_model_settings()` 一次算全；运行时 `model_settings` 是浅合并，分开传会丢 User-Agent。
+- 思考内容以 `reasoning` 片段流到前端，用 `Think` 显示；多轮按 `reasoning_content` 带回模型。历史不存思考过程。
+- 联网工具（`agents/web.py`）：`web_search`（关闭 / duckduckgo / tavily）与 `web_fetch`。本地工具把结果包成 `ToolReturn(metadata=[SourceUrlChunk])`，适配器转成 `source-url` 片段；元数据不发给模型。网页抓取在后端做，带 SSRF 防护。
+- Agent 定义按职责拆在 `agents/`；依赖通过 `deps` 注入。
+- 流式协议用 `VercelAIAdapter`；`api/chat.py` 的 `AI_SDK_VERSION` 和前端 `ai` 包主版本一致（现在都是 7）。
+- 离线 `test` 模型用 `TestModel(call_tools=[])`，不调用任何工具。
+
+### 提示词与工具
+
+- 提示词按主题拆在 `agents/prompts.py`（CORE、EXPLAIN、QUIZ、VISUAL、BOARD、STUDENT、PROFILE、MEMORY、MEMORY_PROFILE、PLAN、SUGGEST、SEMANTIC_SEARCH、WEB 等），`build_instructions(web, vision, memory, learning)` 按能力拼装。
+- `instructions` 顺序：静态拼装 → 记忆 → 学习情况 → 学生自评 → 学习计划 → 环境信息；后五项每次请求重读，读失败只丢这一项。
+- 外部工具（前端执行）：`ask_question`（单选）、`ask_student`（问学生）、`view_board`（看画板，要 vision）、`propose_action`（建议动作）。服务端立即返回的：`show_visual`（HTML/SVG ≤20KB）、`show_mindmap`（缩进大纲，校验在 `services/mindmap.py`）。
+- 外部工具协议：Agent 的 `output_type=[str, DeferredToolRequests]`；模型调外部工具时以 `CallDeferred` 结束这一轮，前端把输出写进 `tool-<名>` part（`state: output-available`）再提交续跑。
+  - `ask_question` 输出 `{choice, elapsed_ms}` 或 `{skipped: true}`；`ask_student` 输出 `{choice?, text?}` 或 `{skipped: true}`；`view_board` 输出图片或 `{empty: true}` / `{omitted: true}`；`propose_action` 输出 `{accepted: bool}`。
+  - `present_history` 在发给模型前把工具输出转成文字（所选项、对错、概念等）；`view_board` 只保留最新一轮图片。
+- 作答记录：`/chat` 派发前扫描历史；`ask_question` 对错由服务端按题目 `answer` 判；`record_quiz(..., snapshot=...)` 靠 `tool_call_id` 幂等，对错都存快照，答错同事务进错题本；跳过的、下标非法的不记。存储失败只记日志。
+- `ask_student` 带 `profile_key` 且学生作答时自动 `set_profile`，只认历史里最后一条消息。询问卡同一对话最多两次（画像写入不受限）。
+- 提示词要求：分步骤、指出知识点、数学用 LaTeX、不确定时说明、默认中文；`PROFILE` 段要求 `set_profile` 可随时覆盖。压缩时只保留出题 / 询问各一行的结论。
+
+### 长对话压缩
+
+- 开关 `ASKTOLEARN_COMPACTION_ENABLED`（默认关）、比例 0.6、窗口 128000、超时 20 秒、摘要库 `compaction.db`；前三项和超时可在配置页改。
+- `/chat` 前估算 token（中文 1 字 1、其他 4 字符 1、图片 1000、工具输出按文字长度算），超过窗口 60% 就把较早轮次摘要成一条 `[前情提要]` 的 user 消息，保留最近 6 条且不拆一轮。
+- 摘要滚动：按对话 id 存“覆盖到第几条 + 指纹 + 文本”，指纹对得上就只合并新进入区间的消息，否则从头总结；上限 400 字。只发正文（图片占位、思考 / 工具不进摘要，出题 / 询问各留一行）。
+- 摘要发生在响应头之前，只等 `compaction_timeout`，deepseek 方言固定 `low`；任何失败都原样发送。
+- 摘要不回写前端历史。
+
+### 追问建议 / 学科分类 / 画板旁观
+
+- `/suggest`：最近 6 条文字消息 + 画像 / 薄弱点 → 结构化 `{questions}`，最多 3 条、每条 ≤18 字、点到具体对象；`run_once` + 最低思考档 + 10 秒超时；失败 503，前端静默。前端按“最后一条回答的 id”存结果，同一条只请求一次。
+- `/classify`：`{text ≤2000, title?}` → `{subject, topic, confidence, source}`。模型优先，失败 / 超时（8 秒）/ 校验失败退回关键词启发式；不写库、不记记忆。前端任何失败都当 `null`。
+- `/board/glance`：要 vision；收 data URI 图片 + 可选题干 / 上下文，单轮无工具无记忆、最低思考档、20 秒超时；只指第一处明显错误，没可核对内容回 `OK` → `{note: null}`。同一进程两次至少隔 10 秒（429）。
+
+## 记忆与学习
+
+### 长期记忆
+
+- SQLite `notes(id, text, created_at, kind)`，文本归一化去重，超过 `max_notes` 淘汰最旧；开关 `memory_enabled`（默认关）、条数上限可在配置页改，路径只能环境变量。
+- 开启后模型多 `remember` / `forget` 工具，每轮注入最近 20 条 / 1k 字。
+
+### 学习存储
+
+- `services/learning.py` 是门面，表按职责拆在 concepts / mistakes / answers / profile_store，时间工具在 `learning_time.py`；和记忆共开关、共文件，关闭时接口 501。
+- 表：
+  - `concepts`：知识点、作答次数、正确率、FSRS 稳定度 / 难度 / 到期时间。
+  - `quiz_results`：按 `tool_call_id` 幂等，保留最近 2000 条，带题目快照。
+  - `mistakes`：错题本，保留最近 500 条；主观题错题 `options=[]`、`answer` / `choice` 是 `{"text": ...}`。
+  - `profile`：固定画像键（goal、exam_date、stage、subjects、study_hours、level、style），值 ≤200 字。
+- FSRS-5（`services/fsrs.py`）：答错 Again、答对且 >90 秒 Hard、其余 Good；间隔 1~365 天，目标保持率 0.9。
+- `build_learning_instructions()` 注入画像、薄弱点、到期项，有长度上限，读失败只丢这一项。
+
+### 学习计划
+
+- 同开关同文件。`plan_items` 上限 300；`scope` 为 `day` / `month`；`done` 与 `progress` 是同一件事（100 ↔ true），每次改动写 `updated_at`。
+- AI 工具 `set_plan` / `get_plan` / `update_plan_item`；日计划和月计划分开替换，带 `id` 的项原地更新。
+
+### 笔记本
+
+- 同开关同文件。`bookmarks` 上限 500，`text ≤4000`、`note ≤500`；按 `q` 分页（`items / total / has_more`），同一会话同一 text 重复收藏返回原条目。
+
+### 问卷
+
+- `survey_sections` / `survey_answers`：基本情况静态 7 题对应画像键；分科生成 8–15 道 scale + ≤3 道补充题，模型失败回退静态大纲；答案整批校验后写入。
+- `build_survey_instructions` 注入自评（≤600 字），与做题记录冲突时以做题记录为准。
+
+### 学习分析
+
+- `analysis` 表保留最近 10 份；输入全部由服务端拼，无工具、最低思考档、45 秒超时；没有数据 409，两次调用至少隔 30 秒。
+- 分析文本是模型输出，不回灌后续提示词。
+
+### AI 建议与受控动作
+
+- `propose_action`（`services/actions.py`）是外部工具，后端只建议、不执行；学生点“好”后由前端调用已有界面入口。
+- 白名单：`open_learning`、`open_plan`、`open_bank`、`open_notebook`、`open_profile`、`open_settings`、`start_review`、`start_quiz`、`new_conversation`。
+- `title` 1–40 字、`detail` 1–160 字；每对话最多 2 张建议卡，同一动作只提一次；忽略也算次数。
+- 前端 `parseAction` 校验后渲染建议卡；`planAction` 映射到界面，功能不可用时给中文提示。
+
+## 历年真题题库
+
+### 存储与考点
+
+- 独立 SQLite：`ASKTOLEARN_BANK_PATH` / `BANK_ASSETS` / `BANK_REPORT`（只能环境变量）。没导入时读接口 404、`/capabilities.bank=false`。
+- 表：`papers`、`sections`（材料）、`questions`（`options` / `answer` / `images` / `tags` JSON；`topic` 是考点，`chapter` 只有 408 有；`retired=1` 保留但不进列表统计）、`topics`（受控词表）、`question_marks`、`attempts`、`rubrics`、`question_embeddings`、`question_revisions`，以及考试三表。
+- 考点归并（`bank/topics.py`）：NFKC + casefold、去掉“以及 / 及其 / 的”、统一“和 / 、 / &”为“与”、抹掉标点空白（保留 `+` `#`），只归并写法不归并词义；SQL 函数 `topic_key()` / `topic_display()` 在连接时注册，规则改了不用重导入。
+
+### 导入
+
+- 一份卷一个事务，单题失败只跳过；重复导入 upsert，源里没有的题标 `retired`，`verify='manual'` 的整行保留。
+- 四个来源适配器在 `bank/importers/`（政治、数学二、英语二、408）；数学卷的 JS 用纯 Python 解析（`jsliteral.py`，不 eval）。素材复制到 `<assets>/<subject>/<year>/`，DB 只存相对路径。
+
+### 接口与作答
+
+- 列表 / 试卷详情 / 搜索不带答案；只有作答、批改、review、PATCH 返回。
+- 作答 `POST /bank/attempts`：选择题服务端判（多选严格一致），文本题 `correct=null`；`attempt_id` 幂等；有学习存储时按题目 `topic` 记掌握度，答错的单选进错题本。
+- 按掌握度挑题（`bank/recommend.py`）：先薄弱 / 到期考点下做错过的题，再没做过的，最近答对的不再推；没有记录时随机并标 `fallback`。Agent 工具 `pick_weak_questions`（≤5）只在题库就绪且有学习存储时注册。
+
+### 主观题批改
+
+- 评分表 = 2–12 条采分点（知识点 / 论断、判定标准、分值），按题目总分缩放后缓存；模型两次不合格就按参考答案要点均分兜底（`source=fallback`）。`GET|PUT /bank/rubrics/{id}` 可人工校对 / 重新生成。
+- 模型只逐点判 `hit` / `partial` / `miss` 并引用原话，分数由服务端 `point_score` 换算（hit 满分、partial 一半向上取到 0.5、miss 0）；编号漏 / 重 / 多、坐标越界、错误类型都算不合格，重试一次后 503。
+- 判定口径：同义改写 / 口语化 / 顺序不同 / 正确自编例子都算 hit；只写原理不结合材料、只抄材料、写相邻原理是 partial；只有答非所问和真错才 miss。
+- 掌握度按得分率 ≥0.8 Good、0.5–0.8 Hard、<0.5 Again；`viewed_answer=true` 只存档不记掌握度；<0.5 写进错题本。
+- 图片只收 `data:image/png|jpeg`、≤8 MB，存 `bank-assets/answers/`；`llm_vision` 关闭时带图 409。同一题两次批改至少隔 10 秒（429），预算 45 秒。
+
+### 搜索与语义索引
+
+- `GET /bank/search`：关键词（题干 / 选项 / 考点 LIKE，最多 50）+ 语义（余弦前 50），用 RRF 合并；结果带 `matched: keyword|semantic|both`，不带答案。嵌入失败只退回关键词。
+- 语义索引：云端 OpenAI 兼容 `/embeddings`，地址和模型都配了才启用；文本嵌入（删 Markdown 图片），指纹含模型 + 维度 + 文本；向量存 float32 BLOB，不引 numpy。`index_questions` 按 id 分批，`limit` 只数真正嵌入的题。配置页可看覆盖率并分批建索引。
+
+## 模拟考试与作答观察
+
+- 表：`exams`、`exam_questions`、`exam_answers`（多 `correct` / `score` / `grade` 三列，交卷前不返回）。
+- 组卷（`bank/exams.py`，纯函数）：四科 180 分钟。`real` 取整卷；`simulated` 按最近一年题型题数做槽位，从全库非作废且有答案的题抽，带材料的整块取，考点权重按近十年、年份分散、同题不重复、随机种子固定。题库不够时宁可少题，不编题。
+- 接口：创建、列表、详情（带 `remaining_seconds`）、保存作答（整题覆盖）、行为上报、草稿截图、交卷、逐题批改、成绩、观察、删除。
+- 交卷：选择题服务端判、没作答算 0、缺答案的记 `unscored`；主观题空着 0 分，写了进 `pending`。没有待批项直接 `graded`。
+- 逐题批改复用 4c 的评分表与 `grading.grade`，结果同时写 `attempts`（`exam:<exam_id>:<question_id>`，幂等）和 `exam_answers`。
+- 考试也更新掌握度 / 错题本，`tool_call_id` 同上，学习存储关闭或写失败只记日志。
+- 成绩页：`score / total_score`、选择 / 主观分、按题型 / 考点、与近十年对照、用时、失分题（含答案）、待批、观察、行为。
+- 作答观察（`bank/observations.py`）：每题 `view_ms`、`first_input_ms`、`input_ms`、`edits`、改答轨迹、切走次数、草稿用量；列表裁剪到最近 100 / 200 条。交卷后可让模型写一段观察，存进 `exams.observation`，并在记忆开启时追加 `kind=habit` 记忆。
+- Word 导出（`bank/export.py`）：试卷 + 答题卡 +（`?answers=1`）答案页；公式按 LaTeX 原文；图片坏图跳过。PDF 由前端打印生成。
+
+## 配置页与运行时配置
+
+- 两层配置：环境变量 / `.env` 是基线；配置页保存时把可编辑项整份写入 `ASKTOLEARN_CONFIG_FILE`（默认 `data/config.json`），启动时叠加。删掉文件即回到 `.env`。
+- 可编辑项见 `runtime.py` 的 `VALUE_FIELDS` / `SECRET_FIELDS`：LLM、STT、TTS、联网、嵌入、压缩、记忆开关与上限。
+- 只能用环境变量：监听地址 / 端口、访问令牌、CORS、体积上限、`memory_path`、`compaction_path`。
+- 保存流程：先在候选设置上完整校验并构建 `Services`（失败 422，运行中不变），再原子写文件（尽量 0600），最后替换 `app.state.services`；请求一律经 `api/deps.py` 的 `get_services` 取，不缓存。
+- 密钥只写不读：`GET /admin/api/config` 只返回是否已设置；保存时省略 = 保持，空串 = 清除。
+- “测试”按钮用页面上未保存的值，且只采用被测服务那一组设置。
+- `/admin` 页面本身是静态文件，严格 CSP，用 `textContent` 展示返回内容。`/admin/api` 要令牌，挡跨站和 DNS 重绑定。
+- 配置页按组导航（概览 / 模型与回答 / 语音 / 题库 / 语义检索 / 记忆与学习 / 服务与环境），字段始终在 DOM 里，保存整份提交。
+
+## 前端
+
+### 界面与设计
+
+- 颜色 / 文字层级 / 圆角 / 间距 / 阴影 / 动效 tokens 在 `App.css`，新样式从这里取变量。详细规则见 `docs/DESIGN.md`。
+- 深色模式跟随系统 / 浅色 / 深色，`hooks/useDarkMode` 算最终明暗，antd 用 `darkAlgorithm`，`<html data-theme>` 同步。
+- 设置页是 iOS 分组列表（`SettingsView` + `styles/settings.css`），宽窗口两栏、窄窗口列表 → 详情；改动即时写偏好，只有后端地址和令牌要“保存”。
+- 个人资料页（`ProfilePage` + `components/profile/`）：画像、学习分析、问卷入口、AI 记忆、错题 / 笔记本 / 答题记录 / 试卷历史。
+- 学习面板（`LearningPanel`）三个页签：学情 / 错题本 / 计划，数据全部来自后端。
+- 浮层状态集中在 `hooks/useOverlays.ts`（互斥、Esc 次序、关闭后焦点）；面板 / 问卷 / 子会话各自处理 Esc。
+- 触屏上隐藏 Tooltip、控件 44pt；`pointer: coarse` 时消息区禁用原生选区，改用自绘选区手柄（`useSelectionQuote` + `touchQuote`）。
+
+### 渲染
+
+- `components/Markdown.tsx` 用 `markstream-react`；`final` 在流式中为 false、结束后为 true；`htmlPolicy="escape"`。
+- 显式引入 `markstream-react/index.css` 和 `katex/dist/katex.min.css`。
+- 代码块 / Mermaid 用 `setCustomComponents` 换成 x 的 `CodeHighlighter`（`prismLightMode={false}`）和懒加载的 `Mermaid`；围栏没写语言当纯文本。
+- markstream 根节点的 `content-visibility: auto` 已在 `App.css` 覆盖。
+- 沙箱可视化（`VisualFrame` / `visualDoc.ts`）：`iframe sandbox="allow-scripts"`、只允许内联脚本 / 样式 / data 图片、`base-uri 'none'`、断网；3 秒无 ready 或脚本报错就卸掉并给“重试”。主题切换只 postMessage，不重建。缩放只改外层 transform，不动 iframe 尺寸。
+
+### 外壳与会话
+
+- 每个会话一个 `ChatView`，`useChat` 的 `id` 就是会话 id；换会话必须换 id，继续旧会话沿用同一个 id（后端据此派生会话头）。
+- 历史存本机 IndexedDB（`lib/history.ts`）：`conversations` 存元数据、`contents` 存消息；子会话只存分叉之后的消息，`load` 时接上父会话前缀；思考过程不存；不做自动清理。
+- 侧栏按学科 → 考点折叠分组（`lib/conversationGroups.ts`），分类由 `/classify` 在第一次保存后后台做；补分类一次一个、窗口不可见不发；没有分类就退回平铺。
+- 搜索（标题 + 正文，快照高亮）、置顶、分页（每页 20）、输入框草稿（`lib/drafts.ts`，500ms 防抖）、图片编辑（旋转 / 裁剪）。
+- 子会话（BTW）：只继承主会话到开草稿那一刻的消息（`contextCount`），第一次提问保存才建记录；不显示欢迎语，不进侧栏分组。
+- 回答操作栏：复制 / 重新生成 / 朗读 / 收藏；最后一条带“加入复习”。一键追问、追问建议（输入框上方一行）、就地编辑最后一条提问。
+- 错误条：保留已生成正文，给“重试 / 关闭”；断网优先提示，恢复自动消失。
+- 贴底滚动用 `stickRef`：用户上翻不强制滚到底；离开底部显示“回到最新”，有新内容带条数 / 小圆点。
+
+### 题库与考试界面
+
+- 入口：侧栏“真题”，`Drawer` 四个页签（练习 / 试卷 / 模拟考 / 规律），宽窗口可全屏。通用零件：`Loading`、`BottomSheet`、`ChipGroup`、`NumberStrip`。
+- 只读缓存 `lib/bankCache.ts`：5 分钟 TTL，同 key 并发共享；只缓存只读接口，作答 / 批改 / 考试 / 搜索不缓存；失败不缓存。
+- 练习：科目 + 搜索 + 年份 / 题型 / 考点筛选；有嵌入时走 `/bank/search`，否则 `/bank/questions?q=`；408 考点按章分组。
+- 试卷：按年取整卷拆成一页一题；完形 / Part B 成组作答，材料里的 `{{n}}` 标成空位。
+- 题图必须带令牌用 `fetch` 取 blob（`AssetCache`）。
+- 草稿纸（`DraftBoard`）：按卷 / 练习分别保存笔迹，翻页不丢；考场草稿是另一份 `ExamBoard`，自己管截图和时长。
+- 英语阅读宽屏两栏（容器查询 760px）、窄屏“去答题 / 看文章”切换。
+- 考场：全屏浮层、倒计时、800ms 防抖保存、切题 flush、软键盘时作答框排到顶部（`pointer: coarse`）。
+- 成绩页分页（总览 / 分析 / 失分题 / 观察），一次只渲染当前页；更多菜单：打印、导出 Word、再考、删除。
+- 快捷提问（`QuickChat`）：一次性小对话，不写历史；全屏时才进主界面。成绩页的“问 AI”带考试 id，可返回成绩。
+- 导出 Word：浏览器 `<a download>`，Tauri 走保存对话框 + 写文件并核对大小；iOS 写入无效时退回应用文档目录。
+- 打印：`ExamPrint` 用 portal 生成隐藏视图，800ms 后 `requestPrint`；弹不出系统打印就提示并改为导出 Word。
+
+### 画板、阅读器、选区
+
+- 画板：笔迹坐标以画板宽度为单位，存独立 IndexedDB（一个会话一块），带版本迁移；支持竖向滚动、全屏、橡皮、框选、撤销 / 重做（栈不存盘）、压力（仅触控笔）。
+- 指针手势规则在 `lib/boardGesture.ts` 的纯 reducer；iPad 上笔尖快速离屏换笔画丢事件是 WebKit 217430，靠 `useStylusGuard` 在画布上给笔的 `touchstart` / `touchmove` 做非 passive `preventDefault`；reducer 的晚到 / 缺 up 规则保留作防御。
+- 画板按钮用 `usePress`“按下就生效”（iPad 上第一次点击常被吞）；`pointerup` 执行、后续 `click` 丢掉。
+- 画板自动附带（指纹变化才附）、画板旁观（静止 15 秒、间隔 60 秒，可调）、框选开子会话、全屏“问 AI”。
+- 文件阅读器：PDF 用 `pdfjs-dist` 懒渲染 + 懒加载 CMap（`pdfjsData.ts` 把 `cmaps/`、`standard_fonts/` 放到 `/pdfjs/`），Word 用 mammoth，图片用 object URL；框选用原图 / 重新渲染 PDF 页。阅读器 `key` 是打开次数，不是文件名。
+- 选中文字 → 复制 / 朗读 / 引用 / 子引用；触屏用手柄，桌面用原生选区；公式转回 TeX。
+
+### 录音、朗读、图片
+
+- 录音在浏览器解码重采样成 16 kHz 单声道 WAV，POST 到 `/stt`（`audio/*`），结果填入输入框不自动发送；录音前先停朗读。
+- 朗读：分句（`SpeechStream`）→ 清洗 → 公式转中文（`texToSpeech`）→ 逐句请求 `/tts`，WebAudio 排队播放，WSOLA 变速不变调；每句 ≤100 字。
+- `AudioContext` 每个会话复用一个，在用户手势里 `prime()`。
+- 图片：长边 1600、JPEG，一次最多 4 张，只收 data URI；`llm_vision=false` 时拒绝带图请求；`/chat` 上限 32 MiB。
+
+### iOS / iPad 适配
+
+- `viewport-fit=cover`、禁止缩放、`body` 固定不滚；`useViewportFit` 区分三种情况：
+  - 视口同高：铺满。
+  - 软键盘（>120px）：`--vv-top=0`，`--vv-height = 可见高度 + 平移量`，`data-keyboard=open` 让 `--safe-bottom` 归零；不要跟着 `offsetTop` 往下挪（iOS 26 会推两次）。
+  - 系统输入辅助条（只占底部几十像素）：不缩外壳，把这截写进 `--safe-bottom`，只让底部控件让开。
+- 整屏浮层用 `--vv-top-safe` / `--vv-height-safe`，不直接读 `--vv-top` / `--vv-height`（iPadOS 26 窗口按钮浮在左上角、不计安全区）。
+- 布局：≥768 常驻侧栏，更窄用抽屉；输入框网格排成“文字一整行、工具和发送下一行”；毛玻璃只给控件层。
+- 触控：`pointer: coarse` 时 antd 控件 44 / 36，图标按钮 ≥40；画板整块不可选中。
+- 辅助功能：动态字体（`--type-scale`）、`prefers-reduced-motion` / `contrast` / `transparency` 回退；不在运行时切换 antd `motion` token。
+- iPad 打包：`.github/workflows/ios-ipa.yml` 在 macOS runner（固定 `macos-26`）上生成未签名 IPA，装机自己签名。`Info.ios.plist` 写麦克风 / 相机 / 相册用途并允许 HTTP。窗口控制样式在 `src-tauri/src/lib.rs` 用 `objc2` 改成 `unified`。
+- 以上 iOS 部分大多只在 Windows 上验证了编译和前端测试，真机行为要在 iPad 上看。
+
+### 性能
+
+- 回答气泡 `content-visibility: auto`，看不见的不排版；它和 markstream 根节点的覆盖是两回事。
+- 滚动监听用 rAF 合并；画板全量重画按笔画包围盒剔除视口外，边写边画走增量。
+- 生产包较大（单 chunk >1 MB），Mermaid 与高亮按需懒加载；桌面端影响不大。
+
+## 安全与隐私
+
+- API Key 只在后端（环境变量、`config.json`、系统凭据）；`.env` 与 `backend/data/` 已 gitignore。
+- 日志默认不记提问 / 回答全文。用户内容只发给配置内的服务。
+- 题库素材接口要令牌，先拒绝绝对路径和 `..`，再限制在素材目录内。
+- 可视化沙箱不加 `allow-same-origin` / 弹窗 / 表单 / 顶层跳转。
+- 桌面端拦掉 WebView 右键菜单，但输入框保留；外链交给系统浏览器（`lib/links.ts`）。
+- iPad 上不能跑 Python / sidecar，只能连远程后端；桌面端 sidecar 只监听 `127.0.0.1`、随机端口、启动生成令牌传给前端。
+- 后端一旦允许非本机访问，必须有鉴权和 HTTPS。
+
+## 测试覆盖
+
+- 后端 `pytest`（异步用 `pytest-asyncio` / `anyio`），默认不调真实模型；STT / TTS 用假实现，OpenAI 客户端用 `httpx.MockTransport` 单测。
+- `tests/conftest.py` 清掉 `ASKTOLEARN_*` 并把工作目录切到临时目录；`/admin/api` 用 `TestClient(app, "http://localhost")`。
+- 主要测试文件：`test_bank_js` / `test_bank_importers` / `test_bank_api` / `test_bank_topics` / `test_bank_grade` / `test_bank_exams` / `test_embeddings` / `test_fsrs` / `test_prompts` / `test_quiz_chat` / `test_action_suggestions`；前端 `boardGesture` / `useOverlays` / `ChatView` / `MessageList` / `visualZoom` 等。
+- 验证流式 / 图片 / 语音用仓库外的假 OpenAI 兼容服务（SSE、transcriptions、speech），用环境变量把后端指过去。
+- 验证配置页用无头 Edge 截图 + `page.evaluate` 驱动。
+- 验证 Tauri 窗口：启动 exe 前设 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`，用 CDP 驱动。
+
+## 待定事项
+
+做相关工作前先和用户确认：
+
+- 思考强度默认值（深度 vs 首字延迟，要用真实题目试）。
+- 是否需要备用模型（V4.1 Flash 不可用时回退）。
+- 是否引入决策模型 Clef-flash（SystemOne，需另起服务；倾向第一版不加）。
+- TTS 音色、克隆音频授权、语速 / 情绪标签、STT 是否固定语言。
+- iPad 后端部署方式（局域网 / 云端）、是否上 HTTPS。
+- 数据库迁移工具、sidecar 体积与启动速度。
+- 记忆开关是否放进设置页、压缩是否对用户可见。
+- 访问令牌的安全存储（现在 localStorage，iPad 需要钥匙串）。
+- Tauri CSP（现在是 `null`，接 sidecar 时收紧）。

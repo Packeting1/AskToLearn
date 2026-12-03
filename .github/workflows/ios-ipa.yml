@@ -3,6 +3,7 @@ name: iOS 未签名 IPA
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     tags: ["v*"]
 
 permissions:

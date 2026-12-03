@@ -1,6 +1,8 @@
 import { Button } from "antd";
 import { useEffect, useRef, useState } from "react";
 
+import { useStuck } from "../hooks/useStuck";
+import { fetchAssist } from "../lib/api";
 import {
   type Attempt,
   type BankQuestion,
@@ -14,6 +16,7 @@ import {
 import { type BankAnswer, parseBankAnswer, parseBankAsk } from "../lib/clientTools";
 import type { ToolCall } from "../lib/messages";
 import { AnswerReview, BankMarkdown, ChoiceOptions, MaterialBlock, QuestionImages, VerifyTag } from "./BankParts";
+import { HintPanel } from "./HintPanel";
 import { LoadingInline } from "./Loading";
 
 interface BankCardProps {
@@ -40,6 +43,8 @@ export function BankCard({ tool, timed, onAnswer }: BankCardProps) {
   const skipLock = useRef(false);
   const open = tool.state === "input-available";
   const saved = parseBankAnswer(tool.output);
+  const askable = open && loaded !== undefined && !result && !skipped && saved === undefined;
+  const stuck = useStuck(askable, 120_000);
 
   useEffect(() => {
     if (!questionId) return;
@@ -142,7 +147,7 @@ export function BankCard({ tool, timed, onAnswer }: BankCardProps) {
   const { question, section } = loaded;
   const multiple = isMultiple(question.kind);
   const placeholderStem = question.stem.includes("见材料");
-  const askable = open && !result && !skipped && saved === undefined;
+  const hintQuestion = question.stem.trim() || section.material || undefined;
   return (
     <section className="bank-card" aria-label="真题" aria-busy={busy || undefined}>
       <header className="bank-question-head">
@@ -170,6 +175,20 @@ export function BankCard({ tool, timed, onAnswer }: BankCardProps) {
       />
       {isChoice(question.kind) && question.options.length === 0 && (
         <p className="bank-note">这道题的选项在原图里，暂时不能直接点选。</p>
+      )}
+      {askable && (
+        <HintPanel
+          stuck={stuck}
+          request={(level) =>
+            fetchAssist({
+              trigger: "hint_request",
+              level,
+              question: hintQuestion,
+              options: question.options,
+              concept: question.topic,
+            })
+          }
+        />
       )}
       {multiple && askable && (
         <Button

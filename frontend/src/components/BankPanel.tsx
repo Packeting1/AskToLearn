@@ -57,6 +57,8 @@ interface BankPanelProps {
   /** 偏好里的窗口摆法；外面不传就自己读写偏好。 */
   bankMode?: BankMode;
   onBankMode?: (mode: BankMode) => void;
+  /** 当前页签和题号：让模型知道学生正在看哪道题（不传就什么也不报）。 */
+  onContext?: (state: { tab: Tab; questionId?: string }) => void;
 }
 
 /** 和侧栏、画板的宽窗口分界一致：窄于它抽屉本来就铺满，不再给全屏按钮。 */
@@ -78,6 +80,7 @@ export function BankPanel({
   embedding = false,
   bankMode,
   onBankMode,
+  onContext,
 }: BankPanelProps) {
   const [tab, setTab] = useState<Tab>("practice");
   /** 已经执行过的那次页签请求，渲染期用它去重。 */
@@ -97,6 +100,11 @@ export function BankPanel({
   const [results, setResults] = useState<Record<string, Attempt>>({});
   /** 练习页签：抽过的题按顺序留着，左右方向键能往回翻。 */
   const [walk, setWalk] = useState<{ pages: Page[]; at: number }>({ pages: [], at: -1 });
+
+  // 只报「在哪个页签、看哪道题」，不报答案和作答；上下文用不到时外面不传这个回调。
+  useEffect(() => {
+    onContext?.({ tab, questionId: walk.pages[walk.at]?.questions[0]?.id });
+  }, [onContext, tab, walk]);
   /** 从错题本跳进来时要预填的作答。 */
   const [seed, setSeed] = useState<{ questionId: string; text: string }>();
   const [drawing, setDrawing] = useState(false);

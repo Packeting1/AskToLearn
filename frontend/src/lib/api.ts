@@ -1,4 +1,5 @@
 import { type FetchLike, backendFetch, getConfig } from "./backend";
+import type { LearningState, ViewState } from "./chat";
 import { detailOf } from "./errors";
 
 export interface Capabilities {
@@ -25,6 +26,8 @@ export interface Capabilities {
   embedding: boolean;
   /** 后端能在回答结束后猜几个追问（输入框上方的建议）。 */
   suggest: boolean;
+  /** 后端能在做题/卡住时给一句提示（POST /assist）。 */
+  assist: boolean;
 }
 
 export const NO_CAPABILITIES: Capabilities = {
@@ -41,6 +44,7 @@ export const NO_CAPABILITIES: Capabilities = {
   bank: false,
   embedding: false,
   suggest: false,
+  assist: false,
 };
 
 const backendRequest = backendFetch(getConfig);
@@ -83,6 +87,7 @@ export async function fetchCapabilities(
       bank: body.bank === true,
       embedding: body.embedding === true,
       suggest: body.suggest === true,
+      assist: body.assist === true,
     };
   } catch {
     return NO_CAPABILITIES;
@@ -127,6 +132,51 @@ export async function boardGlance(
   );
   const body = (await response.json()) as { note?: unknown };
   return typeof body.note === "string" && body.note.trim() ? body.note.trim() : null;
+}
+
+export type AssistTrigger =
+  | "hint_request"
+  | "stuck_question"
+  | "repeated_wrong"
+  | "hesitation"
+  | "overdue_plan"
+  | "exam_soon"
+  | "returning"
+  | "selection_confusion"
+  | "save_failed";
+
+export interface AssistInput {
+  trigger: AssistTrigger;
+  /** 提示阶梯：1 方向、2 方法、3 关键步骤。 */
+  level?: 1 | 2 | 3;
+  question?: string;
+  options?: string[];
+  concept?: string;
+  elapsed_ms?: number;
+  excerpt?: string;
+  view?: ViewState;
+  learning?: LearningState;
+}
+
+/**
+ * 让老师给一句提示。后端限流、超时或模型没把握时返回 null；
+ * 网络/HTTP 错误照常抛出，由调用方决定是否忽略。
+ */
+export async function fetchAssist(
+  input: AssistInput,
+  request: FetchLike = backendRequest,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  const response = await ensureOk(
+    await request("/assist", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+      signal,
+    }),
+  );
+  const body = (await response.json()) as { hint?: unknown };
+  return typeof body.hint === "string" && body.hint.trim() ? body.hint.trim() : null;
 }
 
 /** 合成一句话。返回的字节流边合成边到达，格式见 `WavStreamDecoder`。 */

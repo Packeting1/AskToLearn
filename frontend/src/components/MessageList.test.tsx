@@ -13,6 +13,7 @@ import type { Starter } from "../lib/learning";
 import type { TodayPlan } from "../lib/plan";
 import type { ToolCall } from "../lib/messages";
 import { MessageList } from "./MessageList";
+import type { TeacherBrief } from "./TodayBrief";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -57,6 +58,7 @@ function render(
     starters?: Starter[];
     onStart?: (text: string) => void;
     todayPlan?: TodayPlan | null;
+    brief?: TeacherBrief;
     onToolOutput?: (tool: ToolCall, output: unknown) => void;
     onAction?: (action: UiAction) => boolean;
     status?: "ready" | "submitted" | "streaming";
@@ -96,6 +98,7 @@ function render(
         starters={options.starters}
         onStart={options.onStart}
         todayPlan={options.todayPlan}
+        brief={options.brief}
         endRef={{ current: null }}
       />,
     );
@@ -282,6 +285,29 @@ describe("MessageList", () => {
     expect(onAction).toHaveBeenCalledExactlyOnceWith("open_plan");
 
     expect(render([]).querySelector(".today-plan")).toBeNull();
+  });
+
+  it("欢迎页最上面显示老师状态，点开始复习交给界面", () => {
+    const onAction = vi.fn(() => true);
+    const container = render([], {
+      onAction,
+      brief: {
+        now: new Date(2026, 0, 1, 9),
+        dueCount: 12,
+        examDaysLeft: 9,
+        returningDays: 2,
+        canReview: true,
+        canPlan: true,
+      },
+    });
+
+    expect(container.querySelector(".today-brief")?.textContent).toContain("12 个知识点到期");
+    expect(container.querySelector(".today-brief")?.textContent).toContain("距考试 9 天");
+    const review = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("开始复习"),
+    );
+    act(() => review?.click());
+    expect(onAction).toHaveBeenCalledWith("start_review");
   });
 
   it("没有起手按钮、子会话、已有消息时都不显示起手区", () => {

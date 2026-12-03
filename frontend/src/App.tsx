@@ -26,6 +26,7 @@ import { ExamHistory } from "./components/profile/ExamHistory";
 import { ExamSession } from "./components/exam/ExamSession";
 import { SettingsView } from "./components/SettingsView";
 import { SurveyFlow } from "./components/survey/SurveyFlow";
+import type { TeacherBrief } from "./components/TodayBrief";
 import { useCapabilities } from "./hooks/useCapabilities";
 import { DarkModeContext, useDarkMode } from "./hooks/useDarkMode";
 import { useChildSessions } from "./hooks/useChildSessions";
@@ -50,7 +51,16 @@ import { type Stroke, boardAnchorId, boardImage, boardSignature } from "./lib/bo
 import { boardReference } from "./lib/boardReference";
 import { type BoardSaver, createBoardSaver } from "./lib/boardSave";
 import { type BoardStore, openBoardStore } from "./lib/boardStore";
-import { clientContext } from "./lib/chat";
+import { clientContext, type LearningState } from "./lib/chat";
+import { currentView } from "./lib/view";
+import {
+  type CoachState,
+  loadCoach,
+  markSeen,
+  rememberConversation,
+  returningDays,
+  saveCoach,
+} from "./lib/coach";
 import { classifyConversation } from "./lib/classify";
 import type { BoardSnapshot } from "./lib/clientTools";
 import { fileId } from "./lib/fileId";
@@ -124,12 +134,34 @@ function Workspace({
   // iPad 上不能运行后端，首次启动必须先填写服务器地址。
   const [firstRun, setFirstRun] = useState(() => isIOSDevice() && !hasSavedConfig(localStorage));
   const [config, setConfig] = useState(getConfig);
+  // 老师的本地记忆：上次离开的时间、上次打开的会话、关掉的提示。只在启动时读一次。
+  const [coach] = useState<CoachState>(() => loadCoach(localStorage));
+  const coachRef = useRef(coach);
+  const returning = returningDays(coach);
+  // 离开时记一笔：下次打开能说「欢迎回来」；卸载/隐藏都要写，Tauri 关窗不一定走卸载。
+  useEffect(() => {
+    const mark = () => {
+      coachRef.current = markSeen(coachRef.current);
+      saveCoach(localStorage, coachRef.current);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") mark();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", mark);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", mark);
+      mark();
+    };
+  }, []);
   const [session, setSession] = useState<Session>(() => ({
     id: newConversationId(),
     messages: [],
   }));
   /** 「我的学习」当前页签；个人资料里的错题本入口直接落到错题本。 */
   const [learningTab, setLearningTab] = useState<LearningTab>("learning");
+  const [bankContext, setBankContext] = useState<{ tab: string; questionId?: string }>();
   /** 错题本「再批一次」：打开题库并预填这道题的作答。 */
   const [bankTarget, setBankTarget] = useState<{ questionId: string; text: string }>();
   const [bankTab, setBankTab] = useState<BankTab>();
@@ -440,6 +472,33 @@ function Workspace({
       .join("\n\n");
   };
 
+  /** 当前最上层的界面；模型据此知道学生在哪个面板，而不是只看到一句提问。 */
+  const currentViewState = () =>
+    currentView({
+      examId: reopenExam,
+      reader: Boolean(readerFile),
+      sheet: sheet?.view,
+      bankOpen: drawers.bank,
+      bankTab: bankContext?.tab,
+      bankQuestionId: bankContext?.questionId,
+      learningOpen: drawers.learning,
+      learningTab,
+      notebookOpen: drawers.notebook,
+    });
+
+  /** 学习摘要里能安全给模型看的聚合数字；不传掌握度明细。 */
+  const currentLearning = (): LearningState | undefined =>
+    capabilities.learning
+      ? {
+          due_count: summary.dueCount,
+          weak_topics: summary.weakTopics,
+          today_done: summary.todayPlan?.done,
+          today_total: summary.todayPlan?.total,
+          overdue: summary.todayPlan?.overdue,
+          exam_days_left: summary.examDaysLeft ?? undefined,
+        }
+      : undefined;
+
   /** 随请求带给后端的环境；画板只属于主会话，文件是正在打开的阅读器。 */
   const contextFor = (withBoard: boolean) => () =>
     clientContext({
@@ -450,6 +509,8 @@ function Workspace({
         ? { name: readerFile.name, page: readerPage && readerPage.key === readerKey ? readerPage.page : undefined }
         : undefined,
       detail: preferences.detail,
+      view: currentViewState(),
+      learning: currentLearning(),
     });
 
   /** 画板开出来的子会话没有对应消息，气泡不会出现在回答里，改在画板底部列出来。 */
@@ -576,7 +637,12 @@ function Workspace({
     resetViews();
     if (id === session.id) return;
     const stored = await history.load(id);
-    if (stored) setSession({ id: stored.id, messages: stored.messages });
+    if (stored) {
+      setSession({ id: stored.id, messages: stored.messages });
+      const item = history.items.find((entry) => entry.id === id);
+      coachRef.current = rememberConversation(coachRef.current, stored.id, item?.title);
+      saveCoach(localStorage, coachRef.current);
+    }
   }
 
   async function deleteConversation(id: string) {
@@ -597,6 +663,19 @@ function Workspace({
   }
 
   const card = profileCard(summary.goal, summary.examDaysLeft);
+  /** 欢迎页最上面的一行老师状态；没有学习数据时整个不给。 */
+  const brief: TeacherBrief | undefined = capabilities.learning
+    ? {
+        now: new Date(),
+        dueCount: summary.dueCount,
+        examDaysLeft: summary.examDaysLeft,
+        returningDays: returning,
+        overdue: summary.todayPlan?.overdue ?? 0,
+        lastConversationTitle: coach.lastConversationTitle,
+        canReview: true,
+        canPlan: true,
+      }
+    : undefined;
   const panel = (
     <ConversationPanel
       items={history.items}
@@ -812,8 +891,10 @@ function Workspace({
             summary.hasConfusion,
             summary.dueCount,
             summary.needsPlan,
+            Boolean(brief),
           )}
           todayPlan={summary.todayPlan}
+          brief={brief}
           childSessions={childSessions}
           onOpenChild={(id) => void openChild(id)}
           onQuoteChild={(quote, messageId) => draftChild(messageId, { quote })}
@@ -957,6 +1038,7 @@ function Workspace({
           embedding={capabilities.embedding}
           bankMode={preferences.bankMode}
           onBankMode={(next) => onPreferences(updatePreferences({ ...getPreferences(), bankMode: next }))}
+          onContext={setBankContext}
         />
       )}
 

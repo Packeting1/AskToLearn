@@ -70,6 +70,33 @@ describe("SelectionToolbar", () => {
     expect(labels()).toEqual(["复制", "停止"]);
   });
 
+  it("传 onAsk 时在复制后面多一颗「没懂」，不传就没有", () => {
+    render();
+    expect(labels()).toEqual(["复制"]);
+
+    render({ onAsk: vi.fn() });
+    expect(labels()).toEqual(["复制", "没懂"]);
+
+    render({ onRead: vi.fn(), onAsk: vi.fn(), onQuote: vi.fn(), onBranch: vi.fn() });
+    expect(labels()).toEqual(["复制", "没懂", "朗读", "引用", "子引用"]);
+  });
+
+  it("「没懂」先收起操作条，再把选中的文字交出去", () => {
+    const calls: string[] = [];
+    const dismiss = vi.fn(() => calls.push("dismiss"));
+    const onAsk = vi.fn((text: string) => calls.push(`ask:${text}`));
+    render({ dismiss, onAsk });
+
+    const button = [...host.querySelectorAll("button")].find(
+      (b) => b.textContent?.replace(/\s/g, "") === "没懂",
+    );
+    expect(button?.getAttribute("aria-label")).toBe("没懂，换个说法讲");
+
+    press("没懂");
+
+    expect(calls).toEqual(["dismiss", "ask:中值定理"]);
+  });
+
   it("是带名称的工具条，朗读按钮用 aria-pressed 反映开关", () => {
     render({ onRead: vi.fn(), reading: true });
     const bar = host.querySelector(".selection-toolbar") as HTMLElement;

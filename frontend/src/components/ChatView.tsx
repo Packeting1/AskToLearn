@@ -46,12 +46,23 @@ import { type OrganizeAction, OrganizeMenu } from "./OrganizeMenu";
 import { SelectionHandles } from "./SelectionHandles";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { SuggestedQuestions } from "./SuggestedQuestions";
+import type { TeacherBrief } from "./TodayBrief";
 
 import "../styles/chat-extras.css";
 
 const SAVE_DELAY_MS = 500;
 /** 朗读选中文字时用的假消息 id，和真的消息 id 不会撞。 */
 const SELECTION_ID = "selection";
+/** 「没懂」一次最多带这么多字，和 /chat 的选区上限一致。 */
+const ASK_SELECTION_MAX = 200;
+
+/** 把选中的文字折成一次「换个说法」的提问；只有空白时返回 undefined。 */
+function askPrompt(selection: string): string | undefined {
+  const excerpt = selection.replace(/\s+/g, " ").trim();
+  if (!excerpt) return undefined;
+  const text = Array.from(excerpt).slice(0, ASK_SELECTION_MAX).join("");
+  return `这段没懂：「${text}」\n换个说法讲，只讲这一段，别重讲整段。`;
+}
 
 interface ChatViewProps {
   sessionId: string;
@@ -106,6 +117,8 @@ interface ChatViewProps {
   starters?: Starter[];
   /** 欢迎页顶上的「今天计划」卡。 */
   todayPlan?: TodayPlan | null;
+  /** 欢迎页最上面的一行老师状态。 */
+  brief?: TeacherBrief;
   /** 模型调 view_board 时导出画板；没有画板（或画板是空的）就不传 / 返回 undefined。 */
   onViewBoard?: () => Promise<BoardSnapshot | undefined>;
   /** 学生接受了 AI 的建议：打开对应的地方（只调界面已有的入口）。 */
@@ -148,6 +161,7 @@ export function ChatView({
   autoSend,
   starters,
   todayPlan,
+  brief,
   onViewBoard,
   onAction,
   getClientContext,
@@ -586,6 +600,12 @@ export function ChatView({
     else speak(SELECTION_ID, text);
   }
 
+  /** 「没懂」直接发问，不经过输入框的引用，避免同一段话被发两遍。 */
+  function askSelection(text: string) {
+    const prompt = askPrompt(text);
+    if (prompt) send(prompt);
+  }
+
   const branchTarget = pending?.messageId;
   // 子会话里前 contextCount 条是继承来的上下文，不在抽屉里显示。
   // 主会话（contextCount = 0）直接复用 messages 的引用：useSuggestions 的效果依赖它，
@@ -650,6 +670,7 @@ export function ChatView({
             scrollToMessageId={scrollToMessageId}
             starters={starters}
             todayPlan={todayPlan}
+            brief={brief}
             onStart={(text) => send(text)}
             onRegenerate={regenerateLast}
             onBookmarkAnswer={onBookmark && bookmarkAnswer}
@@ -713,6 +734,7 @@ export function ChatView({
             dismiss={dismiss}
             reading={speaking?.id === SELECTION_ID}
             onRead={speakSelection}
+            onAsk={askSelection}
             onQuote={setQuote}
             onBookmark={onBookmark && ((text) => onBookmark(text, branchTarget))}
             onBranch={

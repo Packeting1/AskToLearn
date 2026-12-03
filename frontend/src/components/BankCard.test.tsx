@@ -4,10 +4,18 @@ import { type Root, createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ToolCall } from "../lib/messages";
+import { fetchAssist } from "../lib/api";
 import { bankCache } from "../lib/bankCache";
 import { BankCard } from "./BankCard";
 
+vi.mock("../lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/api")>();
+  return { ...actual, fetchAssist: vi.fn() };
+});
+
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+const assist = vi.mocked(fetchAssist);
 
 const question = {
   id: "cs408-2017-8",
@@ -47,7 +55,7 @@ function json(body: unknown) {
 }
 
 /** 取题和作答都打桩；真题卡的 id 由 AI 的入参决定，这里总会返回同一道题。 */
-function serve(options: { detail?: "fail"; question?: object; result?: object } = {}) {
+function serve(options: { detail?: "fail"; question?: object; result?: object; section?: object } = {}) {
   posts = [];
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -58,7 +66,7 @@ function serve(options: { detail?: "fail"; question?: object; result?: object } 
     if (options.detail === "fail") {
       return Promise.resolve(new Response(JSON.stringify({ detail: "没有这道题" }), { status: 404 }));
     }
-    return Promise.resolve(json({ question: options.question ?? question, section }));
+    return Promise.resolve(json({ question: options.question ?? question, section: options.section ?? section }));
   });
 }
 
@@ -68,6 +76,7 @@ let now = 0;
 
 beforeEach(() => {
   now = 1000;
+  assist.mockReset();
   bankCache.clear();
   vi.spyOn(performance, "now").mockImplementation(() => now);
   host = document.createElement("div");
@@ -78,6 +87,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -210,5 +220,60 @@ describe("BankCard", () => {
     expect(host.textContent).toContain("答错了");
     expect(host.textContent).toContain("正确答案 B");
     expect(onAnswer).not.toHaveBeenCalled();
+  });
+
+  it("可作答时才显示提示入口，请求带题干、选项和考点，不自动请求", async () => {
+    assist.mockImplementation(async () => "先看判定树的中序序列。");
+    serve();
+    await render(call("input-available"));
+
+    expect(host.querySelector(".hint-trigger")).not.toBeNull();
+    expect(host.querySelector(".hint-panel")).toBeNull();
+    expect(assist).not.toHaveBeenCalled();
+
+    await act(async () => host.querySelector<HTMLButtonElement>(".hint-trigger")?.click());
+    expect(assist).toHaveBeenCalledExactlyOnceWith({
+      trigger: "hint_request",
+      level: 1,
+      question: question.stem,
+      options: question.options,
+      concept: question.topic,
+    });
+    expect(host.querySelector(".hint-panel")?.textContent).toContain("先看判定树的中序序列");
+  });
+
+  it("没有题干时把 section material 交给提示接口", async () => {
+    const material = "这是一段材料，题目只在材料里。";
+    assist.mockImplementation(async () => "先读材料第一段。");
+    serve({ question: { ...question, stem: "" }, section: { ...section, material } });
+    await render(call("input-available"));
+
+    await act(async () => host.querySelector<HTMLButtonElement>(".hint-trigger")?.click());
+    expect(assist).toHaveBeenCalledWith(expect.objectContaining({ question: material }));
+  });
+
+  it("卡住 120 秒才提醒，不自动请求", async () => {
+    vi.useFakeTimers();
+    serve();
+    await render(call("input-available"));
+
+    expect(host.textContent).not.toContain("卡住了");
+    act(() => vi.advanceTimersByTime(119_999));
+    expect(host.textContent).not.toContain("卡住了");
+
+    act(() => vi.advanceTimersByTime(1));
+    expect(host.textContent).toContain("卡住了？可以要一个提示");
+    expect(assist).not.toHaveBeenCalled();
+  });
+
+  it("作答后提示入口消失", async () => {
+    assist.mockImplementation(async () => "先看条件。");
+    serve();
+    await render(call("input-available"));
+    expect(host.querySelector(".hint-trigger")).not.toBeNull();
+
+    act(() => options()[0].click());
+    await act(async () => {});
+    expect(host.querySelector(".hint-trigger")).toBeNull();
   });
 });

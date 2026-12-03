@@ -4,9 +4,17 @@ import { type Root, createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ToolCall } from "../lib/messages";
+import { fetchAssist } from "../lib/api";
 import { QuizCard } from "./QuizCard";
 
+vi.mock("../lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/api")>();
+  return { ...actual, fetchAssist: vi.fn() };
+});
+
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+const assist = vi.mocked(fetchAssist);
 
 const input = {
   question: "极限 $\\lim_{x\\to0}\\frac{\\sin x}{x}$ 等于？",
@@ -26,6 +34,7 @@ let now = 0;
 
 beforeEach(() => {
   now = 1000;
+  assist.mockReset();
   vi.spyOn(performance, "now").mockImplementation(() => now);
   host = document.createElement("div");
   document.body.append(host);
@@ -35,6 +44,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -163,5 +173,63 @@ describe("QuizCard", () => {
     render(call("input-available"));
     expect(host.querySelector('[role="group"]')?.getAttribute("aria-label")).toBe("选项");
     expect(options().every((option) => option.tagName === "BUTTON" && option.type === "button")).toBe(true);
+  });
+
+  it("可作答时才显示提示入口，不自动请求；提示逐级展开，收起后回到第一级", async () => {
+    assist.mockImplementation(async (request) => `第 ${request.level} 级提示`);
+    render(call("input-available"));
+
+    expect(host.querySelector(".hint-trigger")).not.toBeNull();
+    expect(host.querySelector(".hint-panel")).toBeNull();
+    expect(assist).not.toHaveBeenCalled();
+
+    await act(async () => host.querySelector<HTMLButtonElement>(".hint-trigger")?.click());
+    expect(assist).toHaveBeenLastCalledWith({
+      trigger: "hint_request",
+      level: 1,
+      question: input.question,
+      options: input.options,
+      concept: input.concept,
+    });
+    expect(host.querySelector(".hint-panel")?.textContent).toContain("第 1 级提示");
+
+    await act(async () => host.querySelector<HTMLButtonElement>(".hint-more")?.click());
+    expect(host.querySelector(".hint-panel")?.textContent).toContain("第 2 级提示");
+
+    await act(async () => host.querySelector<HTMLButtonElement>(".hint-more")?.click());
+    expect(host.querySelector(".hint-panel")?.textContent).toContain("第 3 级提示");
+    expect(host.querySelector(".hint-more")).toBeNull();
+
+    await act(async () => host.querySelector<HTMLButtonElement>(".hint-close")?.click());
+    expect(host.querySelector(".hint-panel")).toBeNull();
+
+    await act(async () => host.querySelector<HTMLButtonElement>(".hint-trigger")?.click());
+    expect(assist).toHaveBeenLastCalledWith(expect.objectContaining({ level: 1 }));
+    expect(host.querySelector(".hint-panel")?.textContent).toContain("第 1 级提示");
+  });
+
+  it("卡住 90 秒才在提示按钮旁提醒，且不自动请求", () => {
+    vi.useFakeTimers();
+    render(call("input-available"));
+
+    expect(host.textContent).not.toContain("卡住了");
+    act(() => vi.advanceTimersByTime(89_999));
+    expect(host.textContent).not.toContain("卡住了");
+
+    act(() => vi.advanceTimersByTime(1));
+    expect(host.textContent).toContain("卡住了？可以要一个提示");
+    expect(assist).not.toHaveBeenCalled();
+  });
+
+  it("作答后提示入口和卡住提醒都消失", async () => {
+    assist.mockImplementation(async () => "先看条件");
+    const { view } = render(call("input-available"));
+    await act(async () => host.querySelector<HTMLButtonElement>(".hint-trigger")?.click());
+    expect(host.querySelector(".hint-panel")).not.toBeNull();
+
+    view(call("output-available", { output: { choice: 1 } }));
+    expect(host.querySelector(".hint-trigger")).toBeNull();
+    expect(host.querySelector(".hint-panel")).toBeNull();
+    expect(host.textContent).not.toContain("卡住了");
   });
 });

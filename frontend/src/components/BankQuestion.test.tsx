@@ -1,14 +1,23 @@
 // @vitest-environment happy-dom
 import { act } from "react";
-import { createRoot } from "react-dom/client";
+import { type Root, createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { BankQuestion, Page } from "../lib/bank";
+import type { Attempt, BankQuestion, Page } from "../lib/bank";
+import { fetchAssist } from "../lib/api";
 import { QuestionPage, type SubmitInput } from "./BankQuestion";
+
+vi.mock("../lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/api")>();
+  return { ...actual, fetchAssist: vi.fn() };
+});
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+const assist = vi.mocked(fetchAssist);
+
 const hosts: HTMLElement[] = [];
+const roots: Root[] = [];
 
 function question(number: number): BankQuestion {
   return {
@@ -47,21 +56,31 @@ const page: Page = {
 function render(
   target: Page,
   onSubmit: (question: BankQuestion, input: SubmitInput) => Promise<void> = async () => {},
+  results: Record<string, Attempt> = {},
+  active = false,
 ) {
   const host = document.createElement("div");
   document.body.append(host);
   hosts.push(host);
+  const root = createRoot(host);
+  roots.push(root);
   act(() => {
-    createRoot(host).render(
-      <QuestionPage page={target} results={{}} onSubmit={onSubmit} active={false} />,
+    root.render(
+      <QuestionPage page={target} results={results} onSubmit={onSubmit} active={active} />,
     );
   });
   return host;
 }
 
 afterEach(() => {
+  act(() => {
+    roots.splice(0).forEach((root) => root.unmount());
+  });
   hosts.splice(0).forEach((host) => host.remove());
   document.body.innerHTML = "";
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  assist.mockReset();
 });
 
 describe("阅读题的版式", () => {
@@ -142,5 +161,88 @@ describe("阅读题的版式", () => {
     release();
     await act(async () => {});
     expect(calls).toEqual(["eng-21", "eng-22"]);
+  });
+});
+
+function attempt(): Attempt {
+  return {
+    correct: true,
+    answer: { choices: [0] },
+    explanation: null,
+    solution: null,
+    concept: "阅读理解",
+  };
+}
+
+describe("页头提示", () => {
+  it("默认取第一道未作答题，并把 section 材料和题干一起交给提示接口", async () => {
+    assist.mockImplementation(async () => "先看文章第二段。");
+    const host = render(page);
+    expect(host.querySelector(".hint-trigger")).not.toBeNull();
+    expect(assist).not.toHaveBeenCalled();
+
+    await act(async () => host.querySelector<HTMLButtonElement>(".hint-trigger")?.click());
+    expect(assist).toHaveBeenCalledExactlyOnceWith({
+      trigger: "hint_request",
+      level: 1,
+      question: `${page.section.material}\n\n${question(21).stem}`,
+      options: question(21).options,
+      concept: question(21).topic,
+    });
+  });
+
+  it("第一道题答过以后，目标换成下一道没作答的题", async () => {
+    assist.mockImplementation(async () => "看这一段。");
+    const host = render(page, async () => {}, { "eng-21": attempt() });
+
+    await act(async () => host.querySelector<HTMLButtonElement>(".hint-trigger")?.click());
+    expect(assist).toHaveBeenCalledWith(
+      expect.objectContaining({
+        question: expect.stringContaining(question(22).stem),
+        options: question(22).options,
+        concept: question(22).topic,
+      }),
+    );
+    expect(assist).not.toHaveBeenCalledWith(
+      expect.objectContaining({ question: expect.stringContaining(question(21).stem) }),
+    );
+  });
+
+  it("材料只带前 1500 字，避免把整篇长文发出去", async () => {
+    const material = "材料".repeat(1000);
+    assist.mockImplementation(async () => "先看开头。");
+    const host = render({ ...page, section: { ...page.section, material } });
+
+    await act(async () => host.querySelector<HTMLButtonElement>(".hint-trigger")?.click());
+    expect(assist).toHaveBeenCalledWith(
+      expect.objectContaining({ question: `${material.slice(0, 1500)}\n\n${question(21).stem}` }),
+    );
+  });
+
+  it("全部作答后不再显示提示入口，也不出现卡住提醒", () => {
+    vi.useFakeTimers();
+    assist.mockImplementation(async () => "提示");
+    const host = render(page, async () => {}, { "eng-21": attempt(), "eng-22": attempt() }, true);
+
+    expect(host.querySelector(".hint-trigger")).toBeNull();
+    act(() => vi.advanceTimersByTime(120_000));
+    expect(host.textContent).not.toContain("卡住了");
+    expect(assist).not.toHaveBeenCalled();
+  });
+
+  it("卡住 120 秒才提醒；写下临时答案后取消提醒并重新计时", () => {
+    vi.useFakeTimers();
+    assist.mockImplementation(async () => "提示");
+    const host = render(page, async () => {}, {}, true);
+
+    expect(host.textContent).not.toContain("卡住了");
+    act(() => vi.advanceTimersByTime(120_000));
+    expect(host.textContent).toContain("卡住了？可以要一个提示");
+    expect(assist).not.toHaveBeenCalled();
+
+    act(() => host.querySelector<HTMLButtonElement>(".bank-option")?.click());
+    expect(host.textContent).not.toContain("卡住了");
+    act(() => vi.advanceTimersByTime(120_000));
+    expect(host.textContent).not.toContain("卡住了");
   });
 });

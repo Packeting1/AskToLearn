@@ -162,6 +162,10 @@ describe("starters", () => {
     expect(labels(on, [], true, 0, true)).toEqual(["制定学习计划", "讲讲我没搞懂的", "考我一道题"]);
   });
 
+  it("欢迎页顶部已经有开始复习时，起手按钮不再重复一颗复习", () => {
+    expect(labels(on, ["A"], false, 1, false, true)).toEqual(["考我一道题"]);
+  });
+
   it("按钮上的数字用到期总数，不是列表里的名字个数", () => {
     expect(labels(on, ["A", "B"], false, 57)).toEqual(["复习到期的 57 个知识点", "考我一道题"]);
   });

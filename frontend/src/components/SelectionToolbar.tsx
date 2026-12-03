@@ -3,6 +3,7 @@ import {
   CopyOutlined,
   MessageOutlined,
   PauseCircleOutlined,
+  QuestionCircleOutlined,
   SoundOutlined,
   StarOutlined,
 } from "@ant-design/icons";
@@ -18,6 +19,8 @@ interface SelectionToolbarProps {
   /** 正在朗读选中的文字：按钮变成"停止"。 */
   reading?: boolean;
   onRead?: (text: string) => void;
+  /** 「没懂」：把选中的这段直接发给模型，请它换个说法讲。 */
+  onAsk?: (text: string) => void;
   onQuote?: (text: string) => void;
   onBranch?: (text: string) => void;
   onBookmark?: (text: string) => void;
@@ -30,6 +33,7 @@ export function SelectionToolbar({
   dismiss,
   reading = false,
   onRead,
+  onAsk,
   onQuote,
   onBranch,
   onBookmark,
@@ -63,6 +67,17 @@ export function SelectionToolbar({
       <Button type="text" size="small" icon={<CopyOutlined />} onClick={copy}>
         复制
       </Button>
+      {onAsk && (
+        <Button
+          type="text"
+          size="small"
+          icon={<QuestionCircleOutlined />}
+          aria-label="没懂，换个说法讲"
+          onClick={act(onAsk)}
+        >
+          没懂
+        </Button>
+      )}
       {onRead && (
         <Button
           type="text"

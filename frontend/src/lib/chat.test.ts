@@ -54,6 +54,49 @@ describe("clientContext", () => {
     });
     expect(clientContext({}, now)).toMatchObject({ board: null, file: null });
   });
+
+  it("带上当前界面和学习摘要；没传的字段不出现", () => {
+    const context = clientContext(
+      {
+        view: { screen: "bank", tab: "exam", question_id: "q1" },
+        learning: { due_count: 12, today_done: 1, today_total: 3, overdue: 2, exam_days_left: 9 },
+      },
+      now,
+    );
+    expect(context.view).toEqual({ screen: "bank", tab: "exam", question_id: "q1" });
+    expect(context.learning).toEqual({
+      due_count: 12,
+      today_done: 1,
+      today_total: 3,
+      overdue: 2,
+      exam_days_left: 9,
+      weak_topics: undefined,
+    });
+    expect(context).not.toHaveProperty("quiz");
+    expect(context).not.toHaveProperty("selection");
+  });
+
+  it("超长选中文字截到 200 字，空白选中不发送", () => {
+    const long = "字".repeat(260);
+    expect(clientContext({ selection: { text: long, source: "chat" } }, now).selection?.text).toHaveLength(200);
+    expect(clientContext({ selection: { text: "   ", source: "chat" } }, now)).not.toHaveProperty("selection");
+  });
+
+  it("薄弱考点最多 5 个，负数学摘要夹回 0", () => {
+    const learning = clientContext(
+      {
+        learning: {
+          weak_topics: ["一", "二", "三", "四", "五", "六"],
+          due_count: -3,
+          overdue: -1,
+        },
+      },
+      now,
+    ).learning;
+    expect(learning?.weak_topics).toEqual(["一", "二", "三", "四", "五"]);
+    expect(learning?.due_count).toBe(0);
+    expect(learning?.overdue).toBe(0);
+  });
 });
 
 describe("createTransport", () => {

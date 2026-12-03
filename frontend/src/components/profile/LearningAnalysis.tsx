@@ -10,6 +10,7 @@ import {
   formatDuration,
   generateAnalysis,
 } from "../../lib/insights";
+import { weeklyReview } from "../../lib/wrap";
 import { Skeleton, SkeletonGroup } from "../Loading";
 import { Markdown } from "../Markdown";
 import { SettingsSection } from "../settings/Rows";
@@ -142,6 +143,7 @@ export function LearningAnalysis({ surveyUpdatedAt }: { surveyUpdatedAt?: string
   // 问卷改过而分析还是旧的：提醒重新分析一次，但不替用户自动跑。
   const stale =
     Number.isFinite(updated) && (!analysis || updated > Date.parse(analysis.created_at));
+  const week = insights ? weeklyReview(insights) : null;
 
   return (
     <SettingsSection title="学习分析">
@@ -173,6 +175,7 @@ export function LearningAnalysis({ surveyUpdatedAt }: { surveyUpdatedAt?: string
             <>
               <Bars insights={insights} />
               <Stats insights={insights} />
+              {week && <p className="settings-footnote">{week.summary}</p>}
               <div className="insight-lists">
                 <ConceptRank
                   title="最薄弱"

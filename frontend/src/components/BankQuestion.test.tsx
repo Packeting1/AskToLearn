@@ -53,11 +53,26 @@ const page: Page = {
   questions: [question(21), question(22)],
 };
 
+const singleItem = question(21);
+const singlePage: Page = {
+  section: {
+    ...page.section,
+    id: "eng-2020-single",
+    title: "一、选择题",
+    kind: "single",
+    material: null,
+    score: 2,
+    questions: [singleItem],
+  },
+  questions: [singleItem],
+};
+
 function render(
   target: Page,
   onSubmit: (question: BankQuestion, input: SubmitInput) => Promise<void> = async () => {},
   results: Record<string, Attempt> = {},
   active = false,
+  onAsk?: (text: string) => void,
 ) {
   const host = document.createElement("div");
   document.body.append(host);
@@ -66,10 +81,24 @@ function render(
   roots.push(root);
   act(() => {
     root.render(
-      <QuestionPage page={target} results={results} onSubmit={onSubmit} active={active} />,
+      <QuestionPage page={target} results={results} onSubmit={onSubmit} active={active} onAsk={onAsk} />,
     );
   });
   return host;
+}
+
+function button(host: HTMLElement, label: string) {
+  return [...host.querySelectorAll("button")].find((item) => item.textContent?.replace(/\s+/g, "") === label);
+}
+
+/** 提交后父组件会把结果回传成 results；这里模拟同一次挂载下的 props 更新。 */
+function showResult(target: Page, results: Record<string, Attempt>, onAsk?: (text: string) => void) {
+  const root = roots[roots.length - 1];
+  act(() => {
+    root.render(
+      <QuestionPage page={target} results={results} onSubmit={async () => {}} active={false} onAsk={onAsk} />,
+    );
+  });
 }
 
 afterEach(() => {
@@ -244,5 +273,79 @@ describe("页头提示", () => {
     expect(host.textContent).not.toContain("卡住了");
     act(() => vi.advanceTimersByTime(120_000));
     expect(host.textContent).not.toContain("卡住了");
+  });
+});
+
+describe("教学按钮", () => {
+  const wrong: Attempt = {
+    correct: false,
+    answer: { choices: [1] },
+    explanation: null,
+    solution: null,
+    concept: "阅读理解",
+  };
+
+  it("答错后显示错因和变式，点击才把题干、所选、答案和考点交给提问", () => {
+    const onAsk = vi.fn();
+    const host = render(singlePage, async () => {}, {}, false, onAsk);
+    expect(button(host, "为什么错")).toBeUndefined();
+
+    act(() => host.querySelectorAll<HTMLButtonElement>(".bank-option")[2].click());
+    expect(onAsk).not.toHaveBeenCalled();
+    showResult(singlePage, { "eng-21": wrong }, onAsk);
+
+    const why = button(host, "为什么错");
+    const variant = button(host, "来一道变式");
+    expect(why).toBeTruthy();
+    expect(variant).toBeTruthy();
+    expect(button(host, "我讲讲")).toBeUndefined();
+    expect(host.querySelectorAll(".ant-btn-variant-text")).toHaveLength(2);
+
+    act(() => {
+      why?.click();
+      why?.click();
+    });
+    expect(onAsk).toHaveBeenCalledOnce();
+    const text = onAsk.mock.calls[0][0] as string;
+    expect(text).toContain("第 21 题问的是什么？");
+    expect(text).toContain("C. 丙");
+    expect(text).toContain("正确答案：B. 乙");
+    expect(text).toContain("考点：阅读理解");
+    expect(text).toContain("错因");
+
+    act(() => variant?.click());
+    expect(onAsk).toHaveBeenCalledTimes(2);
+    expect(onAsk.mock.calls[1][0]).toContain("变式题");
+    expect(onAsk.mock.calls[1][0]).toContain("阅读理解");
+    expect(onAsk.mock.calls[1][0]).toContain("一次只出一道");
+  });
+
+  it("答对后只显示我讲讲，点了才让学生自己讲思路", () => {
+    const onAsk = vi.fn();
+    const host = render(singlePage, async () => {}, {}, false, onAsk);
+    act(() => host.querySelectorAll<HTMLButtonElement>(".bank-option")[0].click());
+    showResult(singlePage, { "eng-21": attempt() }, onAsk);
+
+    expect(button(host, "我讲讲")).toBeTruthy();
+    expect(button(host, "为什么错")).toBeUndefined();
+    expect(button(host, "来一道变式")).toBeUndefined();
+    expect(onAsk).not.toHaveBeenCalled();
+
+    act(() => button(host, "我讲讲")?.click());
+    expect(onAsk).toHaveBeenCalledOnce();
+    const text = onAsk.mock.calls[0][0] as string;
+    expect(text).toContain("用自己的话");
+    expect(text).toContain("关键一步");
+    expect(text).toContain("不要重讲整题");
+    expect(text).toContain("第 21 题问的是什么？");
+    expect(text).toContain("正确答案：A. 甲");
+    expect(text).toContain("考点：阅读理解");
+  });
+
+  it("没有 onAsk 时不显示教学按钮", () => {
+    const host = render(singlePage, async () => {}, { "eng-21": wrong });
+    expect(button(host, "为什么错")).toBeUndefined();
+    expect(button(host, "来一道变式")).toBeUndefined();
+    expect(button(host, "我讲讲")).toBeUndefined();
   });
 });

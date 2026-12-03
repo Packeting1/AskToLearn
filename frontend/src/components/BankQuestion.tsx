@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { useStuck } from "../hooks/useStuck";
 import { useSwipe } from "../hooks/useSwipe";
+import { useTeacherOptional } from "../hooks/useTeacher";
 
 import { fetchAssist } from "../lib/api";
 import {
@@ -25,7 +26,9 @@ import {
   isMultiple,
   questionNote,
   questionTitle,
+  suggestedMinutes,
 } from "../lib/bank";
+import { teachBackPrompt, variantPrompt, wrongAnalysisPrompt } from "../lib/teaching";
 import {
   AnswerReview,
   BankMarkdown,
@@ -114,6 +117,13 @@ export function QuestionPage({
   // 防双击：state 更新是异步的，同一帧里的第二次点击读到的 busy 还是 false。
   const inFlight = useRef(new Set<string>());
   const groupInFlight = useRef(false);
+  /** 每道题的每颗教学按钮只发一次，避免连点重复发问。 */
+  const asked = useRef(new Set<string>());
+  /** 刚提交、等结果回来记老师信号的题；只记这次新做的，回看历史不算。 */
+  const recordPending = useRef(new Set<string>());
+  /** 每题改选项次数，用来判断犹豫。 */
+  const changeCounts = useRef(new Map<string, number>());
+  const teacher = useTeacherOptional();
   // 页面挂载时开始计时，同一页的每一道题共用这个起点。
   const shownAt = useRef<number>(undefined);
 
@@ -145,10 +155,47 @@ export function QuestionPage({
   const stuck = useStuck(active && !turning && pending.length === 0 && !allAnswered, 120_000);
   const hintTarget = page.questions.find((question) => !results[question.id]);
 
+  useEffect(() => {
+    if (!stuck || !hintTarget || !teacher) return;
+    const material = page.section.material?.slice(0, 1500).trim();
+    teacher.consider({
+      elapsedMs: 120_000,
+      target: hintTarget.id,
+      question: material ? `${material}\n\n${hintTarget.stem}` : hintTarget.stem,
+      options: hintTarget.options,
+      concept: hintTarget.topic,
+    });
+  }, [stuck, hintTarget, page.section.material, teacher]);
+
   /** 成组题的材料在 section 里，小题题干常常只有「见材料」；拼起来才够模型判断。 */
   function hintQuestion(question: BankQuestion): string {
     const material = page.section.material?.slice(0, 1500).trim();
     return material ? `${material}\n\n${question.stem}` : question.stem;
+  }
+
+  /** 教学提问以小题题干为主，只有「见材料」时才把材料接在后面，别让长文把题干挤掉。 */
+  function teachingStem(question: BankQuestion): string {
+    const stem = question.stem.trim();
+    const material = page.section.material?.trim();
+    if (!material || !stem.includes("见材料")) return stem || material || "";
+    return `${stem}\n\n材料：${material}`;
+  }
+
+  function askTeaching(question: BankQuestion, result: Attempt, kind: "why" | "variant" | "teach") {
+    if (!onAsk) return;
+    const key = `${question.id}:${kind}`;
+    if (asked.current.has(key)) return;
+    asked.current.add(key);
+    const input = {
+      stem: teachingStem(question),
+      options: question.options,
+      selected: picked[question.id] ?? [],
+      correct: result.answer.choices ?? [],
+      concept: question.topic || result.concept,
+    };
+    const text =
+      kind === "why" ? wrongAnalysisPrompt(input) : kind === "variant" ? variantPrompt(input) : teachBackPrompt(input);
+    onAsk(text);
   }
 
   useEffect(() => {
@@ -158,18 +205,39 @@ export function QuestionPage({
   async function send(question: BankQuestion, input: SubmitInput) {
     if (inFlight.current.has(question.id)) return;
     inFlight.current.add(question.id);
+    recordPending.current.add(question.id);
     setBusy((current) => ({ ...current, [question.id]: true }));
     setError(undefined);
     try {
       const start = shownAt.current ?? clockNow();
       await onSubmit(question, { ...input, elapsed_ms: Math.round(clockNow() - start) });
     } catch (failure) {
+      recordPending.current.delete(question.id);
       setError(failure instanceof Error ? failure.message : "提交失败，请稍后再试");
     } finally {
       inFlight.current.delete(question.id);
       setBusy((current) => ({ ...current, [question.id]: false }));
     }
   }
+
+  // 只记这次新提交的题：回看旧页时不把历史作答当成刚答错。
+  useEffect(() => {
+    for (const id of [...recordPending.current]) {
+      const result = results[id];
+      if (!result) continue;
+      recordPending.current.delete(id);
+      if (result.correct === null) continue;
+      const question = page.questions.find((item) => item.id === id);
+      if (!question) continue;
+      teacher?.recordAnswer({
+        concept: question.topic || result.concept,
+        correct: result.correct,
+        question: question.stem,
+        options: question.options,
+        target: id,
+      });
+    }
+  }, [results, page.questions, teacher]);
 
   function pick(question: BankQuestion, index: number) {
     const current = picked[question.id] ?? [];
@@ -178,6 +246,17 @@ export function QuestionPage({
       setPicked((state) => ({ ...state, [question.id]: [index] }));
       void send(question, { choice: index });
       return;
+    }
+    const changes = (changeCounts.current.get(question.id) ?? 0) + 1;
+    changeCounts.current.set(question.id, changes);
+    if (changes >= 3) {
+      teacher?.consider({
+        changes,
+        target: question.id,
+        question: question.stem,
+        options: question.options,
+        concept: question.topic,
+      });
     }
     setPicked((state) => {
       if (!isMultiple(question.kind)) return { ...state, [question.id]: [index] };
@@ -272,6 +351,9 @@ export function QuestionPage({
           {single && <VerifyTag verify={single.verify} />}
           {single?.topic && <span className="bank-topic">{single.topic}</span>}
           {totalScore > 0 && <span className="bank-score">{totalScore} 分</span>}
+          {single && (
+            <span className="bank-estimate">建议 {suggestedMinutes(single)} 分钟</span>
+          )}
         </div>
       </header>
       {hintTarget && (
@@ -380,6 +462,24 @@ export function QuestionPage({
               </>
             )}
             {choice && result && <AnswerReview result={result} />}
+            {choice && result && result.correct !== null && onAsk && (
+              <div className="bank-tools">
+                {result.correct ? (
+                  <Button type="text" size="small" onClick={() => askTeaching(question, result, "teach")}>
+                    我讲讲
+                  </Button>
+                ) : (
+                  <>
+                    <Button type="text" size="small" onClick={() => askTeaching(question, result, "why")}>
+                      为什么错
+                    </Button>
+                    <Button type="text" size="small" onClick={() => askTeaching(question, result, "variant")}>
+                      来一道变式
+                    </Button>
+                  </>
+                )}
+              </div>
+            )}
           </article>
         );
       })}

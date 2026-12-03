@@ -16,6 +16,7 @@ import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import {
+  ACTION_CONFIRM_LABELS,
   ACTION_DONE_LABELS,
   type ActionName,
   type ActionOutput,
@@ -34,6 +35,8 @@ const ICONS: Record<ActionName, ReactNode> = {
   start_review: <ReloadOutlined />,
   start_quiz: <EditOutlined />,
   new_conversation: <PlusOutlined />,
+  add_review_concept: <ReloadOutlined />,
+  bookmark_answer: <BookOutlined />,
 };
 
 interface ActionSuggestionCardProps {
@@ -106,7 +109,7 @@ export function ActionSuggestionCard({ tool, onDecide }: ActionSuggestionCardPro
       </div>
       <div className="action-buttons">
         <Button type="primary" onClick={() => decide(true)}>
-          好，带我去
+          {ACTION_CONFIRM_LABELS[suggestion.action] ?? "好，带我去"}
         </Button>
         <Button type="text" onClick={() => decide(false)}>
           不用了

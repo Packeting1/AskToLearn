@@ -30,6 +30,7 @@ import {
   searchBank,
   setMark,
   submitAttempt,
+  suggestedMinutes,
   verifyLabel,
 } from "./bank";
 
@@ -69,6 +70,15 @@ describe("题型与文案", () => {
     expect(isGrouped("comprehensive")).toBe(false);
     expect(isMultiple("multiple")).toBe(true);
     expect(isMultiple("single")).toBe(false);
+  });
+
+  it("建议用时按题型和分值给保守估计，作文最久、选择题最短", () => {
+    expect(suggestedMinutes({ kind: "single", score: 1 })).toBe(2);
+    expect(suggestedMinutes({ kind: "multiple", score: 2 })).toBe(3);
+    expect(suggestedMinutes({ kind: "reading", score: 2 })).toBe(10);
+    expect(suggestedMinutes({ kind: "writing_b", score: 20 })).toBe(35);
+    expect(suggestedMinutes({ kind: "solution", score: 10 })).toBe(12);
+    expect(suggestedMinutes({ kind: "solution", score: null })).toBe(8);
   });
 
   it("科目名、题型名、题目来源和参考答案状态都有中文说法", () => {

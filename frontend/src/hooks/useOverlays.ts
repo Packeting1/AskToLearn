@@ -4,7 +4,8 @@ import { type RefObject, useEffect, useReducer, useRef } from "react";
 import type { ChildAnchor } from "../lib/history";
 
 /** 个人资料是从哪儿进来的；答题记录 / 试卷历史返回时要原样带回。 */
-export type ProfileBack = { focus?: "memory"; from?: "settings" };
+export type ProfileFocus = "memory" | "analysis";
+export type ProfileBack = { focus?: ProfileFocus; from?: "settings" };
 
 /** 设置、个人资料、答题记录、试卷历史共用一个整屏面板，同时只有一个。 */
 export type SheetView =

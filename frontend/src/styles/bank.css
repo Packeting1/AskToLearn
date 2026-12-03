@@ -138,9 +138,14 @@
 }
 
 .bank-topic,
-.bank-score {
+.bank-score,
+.bank-estimate {
   font-size: 12px;
   color: var(--muted);
+}
+
+.bank-estimate {
+  white-space: nowrap;
 }
 
 .bank-topic {

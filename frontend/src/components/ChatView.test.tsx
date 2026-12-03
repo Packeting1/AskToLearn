@@ -307,7 +307,7 @@ describe("ChatView 的建议卡", () => {
     click("好，带我去");
     await act(async () => new Promise((resolve) => setTimeout(resolve, 60)));
 
-    expect(onAction).toHaveBeenCalledExactlyOnceWith("open_plan");
+    expect(onAction).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ action: "open_plan" }));
     // 界面已经过去了，不需要模型再回一句，所以一个请求都不发。
     expect(fetchMock).not.toHaveBeenCalled();
     expect(host.textContent).toContain("已打开学习计划");

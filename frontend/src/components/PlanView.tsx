@@ -1,6 +1,6 @@
 import { DownOutlined, UpOutlined } from "@ant-design/icons";
 import { Button, Checkbox, Empty, Input, Segmented } from "antd";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   PLAN_TEXT_MAX,
@@ -26,6 +26,9 @@ interface PlanViewProps {
   plan: PlanData;
   change: (action: () => Promise<unknown>) => Promise<void>;
   onAsk: (text: string) => void;
+  /** AI 建议打开的某一天：滚到那一项并闪一下。 */
+  focusDate?: string;
+  onFocusUsed?: () => void;
 }
 
 interface GroupProps {
@@ -156,7 +159,7 @@ function PlanRow({ item, today, showDate, change }: RowProps) {
   }
 
   return (
-    <li className="plan-item">
+    <li className="plan-item" data-plan-day={item.day}>
       <div className="learner-row plan-row" data-done={item.done} data-scope={item.scope}>
         <Checkbox
           checked={item.done}
@@ -274,7 +277,7 @@ function AddItem({ today, change }: { today: string; change: PlanViewProps["chan
 }
 
 /** 学习计划：今天（含逾期）、本月目标、接下来，学生和 AI 都能改。 */
-export function PlanView({ plan, change, onAsk }: PlanViewProps) {
+export function PlanView({ plan, change, onAsk, focusDate, onFocusUsed }: PlanViewProps) {
   const { today, exam_days_left: examDays } = plan;
   const groups = groupPlan(plan.items, today);
   const todayItems = dueToday(plan.items, today);
@@ -283,6 +286,18 @@ export function PlanView({ plan, change, onAsk }: PlanViewProps) {
   const empty = plan.items.length === 0;
   const noDayItems = todayItems.length === 0 && groups.upcoming.length === 0;
   const behind = groups.overdue.some((item) => !item.done);
+
+  useEffect(() => {
+    if (!focusDate) return;
+    const target = document.querySelector<HTMLElement>(
+      `[data-plan-day="${CSS.escape(focusDate)}"]`,
+    );
+    target?.scrollIntoView({ block: "center" });
+    target?.classList.add("plan-flash");
+    onFocusUsed?.();
+    const timer = window.setTimeout(() => target?.classList.remove("plan-flash"), 1600);
+    return () => window.clearTimeout(timer);
+  }, [focusDate, onFocusUsed]);
 
   return (
     <>

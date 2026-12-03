@@ -94,6 +94,32 @@ describe("ActionSuggestionCard", () => {
     expect(host.querySelectorAll("button")).toHaveLength(0);
   });
 
+  it("写入类建议换成明确的按钮文案，接受后说清楚写到哪", () => {
+    render(
+      call("input-available", {
+        action: "add_review_concept",
+        title: "把「极限」加入今天复习",
+        detail: "这道题错在极限，今天先过一遍。",
+        concept: "极限",
+      }),
+    );
+    act(() => button("好，加入复习")?.click());
+    expect(host.textContent).toContain("已加入复习");
+  });
+
+  it("收藏建议用「好，收藏」", () => {
+    render(
+      call("input-available", {
+        action: "bookmark_answer",
+        title: "把这段推导收进笔记本",
+        detail: "下次复习直接看这一段。",
+        text: "一段推导",
+      }),
+    );
+    act(() => button("好，收藏")?.click());
+    expect(host.textContent).toContain("已收藏到笔记本");
+  });
+
   it("入参不合法时说明这条建议无效", () => {
     render(call("input-available", { action: "rm -rf", title: "删库", detail: "跑路" }));
     expect(host.textContent).toContain("这条建议无效");

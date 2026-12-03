@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { NO_CAPABILITIES } from "../lib/api";
-import type { UiAction } from "../lib/actions";
+import type { Suggestion, UiAction } from "../lib/actions";
 import type { SpeakerState } from "../hooks/useSpeaker";
 import type { ConversationSummary } from "../lib/history";
 import type { Starter } from "../lib/learning";
@@ -60,7 +60,7 @@ function render(
     todayPlan?: TodayPlan | null;
     brief?: TeacherBrief;
     onToolOutput?: (tool: ToolCall, output: unknown) => void;
-    onAction?: (action: UiAction) => boolean;
+    onAction?: (action: UiAction | Suggestion) => boolean;
     status?: "ready" | "submitted" | "streaming";
     speaking?: SpeakerState | null;
     tts?: boolean;
@@ -409,7 +409,9 @@ describe("MessageList", () => {
       input: suggestion,
     };
     const onToolOutput = vi.fn();
-    const onAction = vi.fn((action: UiAction) => action === "open_plan");
+    const onAction = vi.fn((action: UiAction | Suggestion) =>
+      typeof action === "string" ? action === "open_plan" : action.action === "open_plan",
+    );
     const container = render([user("u1", "问"), assistant("a1", [tool])], { onToolOutput, onAction });
 
     expect(container.querySelector(".action-card .action-title")?.textContent).toBe(suggestion.title);
@@ -418,7 +420,7 @@ describe("MessageList", () => {
         .find((item) => item.textContent?.replace(/\s/g, "") === "好，带我去")
         ?.click(),
     );
-    expect(onAction).toHaveBeenCalledExactlyOnceWith("open_plan");
+    expect(onAction).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ action: "open_plan" }));
     expect(onToolOutput).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ key: "p1", name: "propose_action" }),
       { accepted: true },

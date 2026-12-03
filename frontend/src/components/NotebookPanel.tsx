@@ -30,6 +30,9 @@ interface NotebookPanelProps {
   onOpenSource: (source: BookmarkSource) => void;
   /** 本机有没有这个会话；没有的来源只显示、不能跳。 */
   hasConversation: (id: string) => Promise<boolean>;
+  /** AI 建议按某个考点找摘录：打开时预填搜索词。 */
+  requestedQuery?: string;
+  onQueryUsed?: () => void;
 }
 
 function Source({
@@ -98,10 +101,13 @@ export function NotebookPanel({
   onQuiz,
   onOpenSource,
   hasConversation,
+  requestedQuery,
+  onQueryUsed,
 }: NotebookPanelProps) {
   const { message } = AntApp.useApp();
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
+  const [queryRequest, setQueryRequest] = useState<string>();
   const [items, setItems] = useState<Bookmark[]>();
   const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
@@ -116,6 +122,19 @@ export function NotebookPanel({
     const timer = window.setTimeout(() => setQuery(input.trim()), SEARCH_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [input]);
+
+  // 和页签请求一样在渲染期对齐一次，避免多一轮空搜索；用完通知外面清掉请求。
+  if (open && requestedQuery !== undefined && requestedQuery !== queryRequest) {
+    setQueryRequest(requestedQuery);
+    setInput(requestedQuery);
+    setQuery(requestedQuery);
+  } else if ((!open || requestedQuery === undefined) && queryRequest !== undefined) {
+    setQueryRequest(undefined);
+  }
+
+  useEffect(() => {
+    if (open && requestedQuery !== undefined) onQueryUsed?.();
+  }, [open, requestedQuery, onQueryUsed]);
 
   /** 从头取第一页：换搜索词、打开面板、改过数据之后都走这里，列表和 total 一起换。 */
   const reload = useCallback(() => {

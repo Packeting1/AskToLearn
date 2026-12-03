@@ -15,6 +15,12 @@ export interface TeacherBrief {
   overdue?: number;
   /** 上次打开过的会话标题；没记录就不提。 */
   lastConversationTitle?: string;
+  /** 上次停在哪个界面 / 哪道题；比会话标题更具体。 */
+  lastPlace?: string;
+  /** 上次没做完的一件事；回归时先接它。 */
+  openLoop?: string;
+  /** 下次打开先做什么；没有更紧迫的提醒时显示。 */
+  nextStep?: string;
   /** 当前后端能不能做复习 / 计划。 */
   canReview: boolean;
   canPlan: boolean;
@@ -40,6 +46,11 @@ export function teacherNudge(brief: TeacherBrief): string {
     return "考前一周，先保状态，再补漏洞。";
   }
   if (returningDays !== null && returningDays >= 2) {
+    const loop = brief.openLoop?.replace(/\s+/g, " ").trim();
+    if (loop) {
+      const chars = Array.from(loop);
+      return `先接上次的：${chars.length > 32 ? `${chars.slice(0, 32).join("")}…` : loop}`;
+    }
     return "先接上次的，不用从头开始。";
   }
   if (dueCount >= 10) {
@@ -61,8 +72,16 @@ export function TodayBrief({
   onReview: () => void;
   onPlan: () => void;
 }) {
-  const { now, dueCount, examDaysLeft, returningDays, lastConversationTitle, canReview, canPlan } =
-    brief;
+  const {
+    now,
+    dueCount,
+    examDaysLeft,
+    returningDays,
+    lastConversationTitle,
+    lastPlace,
+    canReview,
+    canPlan,
+  } = brief;
   const parts: string[] = [];
   if (examDaysLeft !== null) parts.push(`距考试 ${examDaysLeft} 天`);
   if (dueCount > 0) parts.push(`${dueCount} 个知识点到期`);
@@ -71,6 +90,8 @@ export function TodayBrief({
     if (title) {
       const chars = Array.from(title);
       parts.push(`上次停在《${chars.length > 16 ? `${chars.slice(0, 16).join("")}…` : title}》`);
+    } else if (lastPlace) {
+      parts.push(`上次停在${lastPlace}`);
     } else if (returningDays >= 2) {
       parts.push(`上次是 ${returningDays} 天前`);
     }
@@ -79,8 +100,9 @@ export function TodayBrief({
   const welcomeBack = returningDays !== null && returningDays >= 1;
   const showReview = canReview && dueCount > 0;
   const showPlan = canPlan;
-  const nudge = teacherNudge(brief);
-  if (parts.length === 0 && !showReview && !showPlan) return null;
+  const next = brief.nextStep?.replace(/\s+/g, " ").trim();
+  const nudge = teacherNudge(brief) || (next ? `下一步：${next}` : "");
+  if (parts.length === 0 && !showReview && !showPlan && !nudge) return null;
 
   return (
     <section className="today-brief" aria-label="今天">

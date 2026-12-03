@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from asktolearn.api import (
     admin,
     analysis,
+    assist,
     bank,
     bank_exams,
     board,
@@ -62,6 +63,7 @@ def create_app(
     app.state.http_client = client
     app.state.glance_limiter = board.MinInterval(board.GLANCE_MIN_INTERVAL)
     app.state.analysis_limiter = board.MinInterval(analysis.ANALYSIS_MIN_INTERVAL)
+    app.state.assist_limiter = board.MinInterval(assist.ASSIST_MIN_INTERVAL)
     # 按题目限流：连着批两道题是正常的，同一道题刚批完又批一遍多半是连点。
     app.state.grade_limiter = grading.QuestionLimiter(grading.GRADE_MIN_INTERVAL)
     # 配置页保存设置时整体替换，请求处理中的旧对象不受影响。
@@ -85,6 +87,7 @@ def create_app(
     app.include_router(plan.router)
     app.include_router(survey.router)
     app.include_router(suggest.router)
+    app.include_router(assist.router)
     app.include_router(board.router)
     app.include_router(bank.router)
     app.include_router(bank_exams.router)

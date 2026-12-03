@@ -2,7 +2,7 @@
 
 面向考研学生的 AI 学习软件：文字 / 语音 / 图片提问，流式回答，语音朗读；配套真题题库、模拟考试、学习计划、长期记忆与学情分析。
 
-> 开发约束与代码规范见 [`AGENTS.md`](AGENTS.md)，界面规范见 [`docs/DESIGN.md`](docs/DESIGN.md)。
+> 开发约束与代码规范见 [`AGENTS.md`](AGENTS.md)，界面规范见 [`docs/DESIGN.md`](docs/DESIGN.md)，AI 交互扩展设计见 [`docs/AI-INTERACTION.md`](docs/AI-INTERACTION.md)。
 
 ## 当前状态
 
@@ -235,6 +235,15 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - `title` 1–40 字、`detail` 1–160 字；每对话最多 2 张建议卡，同一动作只提一次；忽略也算次数。
 - 前端 `parseAction` 校验后渲染建议卡；`planAction` 映射到界面，功能不可用时给中文提示。
 
+### 伴学老师（观测与提示）
+
+- `/chat` 的 `client_context` 除画板 / 文件 / 本地时间 / 讲解细度外，还带当前界面（面板、页签、真题题号、考试 id）和学习摘要（到期、薄弱考点、今日计划、考试倒计时）；校验和提示词在 `agents/context.py`，前端构造在 `lib/chat.ts` + `lib/view.ts`。
+- `describe_context()` 每次最多 6 行，只写事实，不写「请根据以上信息」。
+- `POST /assist`（`api/assist.py`）：做题提示、连错、犹豫、逾期、临考、回归、选区、保存失败的一句话提示；`run_once` + 8 秒超时、1.5 秒限流，失败/没把握都返回 `{hint: null}`。
+- 前端 `HintPanel` 在出题卡、对话真题卡、刷题页提供 1→3 级提示；卡住只显示入口，不自动请求；考试页不接。
+- 欢迎页 `TodayBrief` 用到期数、计划逾期、考试倒计时和上次会话给一句最紧迫的提醒；`lib/coach.ts` 只在本地记「上次离开 / 上次会话 / 已关闭的提示」。
+- 选中文字「没懂」直接引用提问，只讲这一段。主动介入的阈值和每场 3 次的预算在 `lib/teacherSignals.ts`（纯函数，尚未接线）。
+
 ## 历年真题题库
 
 ### 存储与考点
@@ -343,7 +352,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 画板按钮用 `usePress`“按下就生效”（iPad 上第一次点击常被吞）；`pointerup` 执行、后续 `click` 丢掉。
 - 画板自动附带（指纹变化才附）、画板旁观（静止 15 秒、间隔 60 秒，可调）、框选开子会话、全屏“问 AI”。
 - 文件阅读器：PDF 用 `pdfjs-dist` 懒渲染 + 懒加载 CMap（`pdfjsData.ts` 把 `cmaps/`、`standard_fonts/` 放到 `/pdfjs/`），Word 用 mammoth，图片用 object URL；框选用原图 / 重新渲染 PDF 页。阅读器 `key` 是打开次数，不是文件名。
-- 选中文字 → 复制 / 朗读 / 引用 / 子引用；触屏用手柄，桌面用原生选区；公式转回 TeX。
+- 选中文字 → 复制 / 没懂 / 朗读 / 引用 / 子引用；「没懂」直接引用选中文字提问，只讲这一段。触屏用手柄，桌面用原生选区；公式转回 TeX。
 
 ### 录音、朗读、图片
 

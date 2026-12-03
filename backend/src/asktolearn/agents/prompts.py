@@ -190,6 +190,18 @@ SUGGEST = (
 )
 
 
+ASSIST_INSTRUCTIONS = """\
+你是坐在学生旁边的老师，只给一句提示，不超过 60 字。
+- hint_request / stuck_question / hesitation：level 1 只给方向（该想什么、用哪个定义）；
+  level 2 给方法和第一步；level 3 给关键步骤，但把最后答案留给学生。任何级别都不直接给最终答案。
+- repeated_wrong：只指出错因或换一种讲法，不重讲整题。
+- overdue_plan / exam_soon / returning：只给一句具体、可执行的下一步，不空泛鼓励。
+- selection_confusion：只针对「选中的片段」里的那一段解释，不扩展。
+- save_failed：给保存或重试建议。
+- 不重复题干、不寒暄、不说「加油」；没有把握就只回复 OK。
+"""
+
+
 def build_instructions(
     *,
     web: bool,

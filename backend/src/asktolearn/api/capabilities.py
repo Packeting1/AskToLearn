@@ -33,6 +33,8 @@ class Capabilities(BaseModel):
     embedding: bool
     # 回答结束后按上下文猜几个追问（POST /suggest）。
     suggest: bool
+    # 老师提示（POST /assist）：模型配置坏了应用就起不来，端点恒可用。
+    assist: bool
 
 
 @router.get("/capabilities")
@@ -51,4 +53,5 @@ async def capabilities(services: Annotated[Services, Depends(get_services)]) -> 
         bank=services.bank is not None and services.bank.ready(),
         embedding=services.embedder is not None,
         suggest=True,
+        assist=True,
     )

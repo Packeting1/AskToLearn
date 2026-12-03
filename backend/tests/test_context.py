@@ -50,6 +50,20 @@ def test_a_valid_context_is_parsed_and_unknown_fields_are_ignored() -> None:
         {"file": {"name": "a.pdf", "page": 0}},
         {"local_time": "yesterday"},
         {"local_time": "2026-12-01T15:30:00"},
+        {"view": {"screen": "home"}},
+        {"view": {"screen": "bank", "tab": "x" * 21}},
+        {"view": {"screen": "bank", "question_id": "x" * 81}},
+        {"view": {"screen": "bank", "exam_id": "x" * 81}},
+        {"quiz": {"attempts": 21}},
+        {"quiz": {"result": "half"}},
+        {"learning": {"weak_topics": ["极限"] * 6}},
+        {"learning": {"weak_topics": ["x" * 31]}},
+        {"learning": {"due_count": -1}},
+        {"learning": {"exam_days_left": 3651}},
+        {"learning": {"today_done": -1}},
+        {"selection": {"text": "", "source": "chat"}},
+        {"selection": {"text": "x" * 201, "source": "chat"}},
+        {"selection": {"text": "一段话", "source": "clipboard"}},
     ],
 )
 def test_a_bad_context_is_dropped_with_a_warning(
@@ -90,6 +104,74 @@ def test_missing_parts_are_left_out() -> None:
     assert describe_context(ClientContext.model_validate({"board": {"strokes": 0}})) is None
     only_file = ClientContext.model_validate({"file": {"name": "a.png"}})
     assert describe_context(only_file) == "学生正在读文件《a.png》。"
+
+
+def test_view_learning_and_selection_are_described() -> None:
+    context = ClientContext.model_validate(
+        {
+            "view": {"screen": "exam", "tab": "exam", "question_id": "2019-math2-3"},
+            "quiz": {
+                "concept": "极限",
+                "answered": True,
+                "result": "wrong",
+                "attempts": 2,
+            },
+            "learning": {
+                "due_count": 12,
+                "weak_topics": ["极限", "导数"],
+                "today_done": 1,
+                "today_total": 3,
+                "overdue": 2,
+                "exam_days_left": 9,
+            },
+            "selection": {"text": "当 x 趋于 0 时，函数值……", "source": "file"},
+            "board": {"strokes": 2},
+            "file": {"name": "高数.pdf", "page": 3},
+            "local_time": NOW.isoformat(),
+        }
+    )
+
+    assert describe_context(context) == (
+        "学生正在「真题」面板（模拟考页签），看题目 2019-math2-3（考点：极限），"
+        "这题已经答错 2 次。\n"
+        "今天计划 3 项完成 1 项，2 项逾期；到期复习 12 个；薄弱点：极限、导数；距考试 9 天。\n"
+        "学生选中了一段话并问：「当 x 趋于 0 时，函数值……」。\n"
+        "学生开着画板（2 笔）。\n"
+        "学生正在读文件《高数.pdf》第 3 页。\n"
+        "学生本地时间：2026-12-01 15:30。"
+    )
+
+
+def test_a_view_without_a_question_id_does_not_invent_one() -> None:
+    context = ClientContext.model_validate({"view": {"screen": "bank"}})
+
+    assert describe_context(context) == "学生正在「题库」面板。"
+
+
+def test_quiz_without_a_view_is_described_as_a_question() -> None:
+    context = ClientContext.model_validate(
+        {"quiz": {"concept": "极限", "answered": True, "result": "wrong", "attempts": 2}}
+    )
+
+    assert describe_context(context) == "学生正在做一道题（考点：极限），这题已经答错 2 次。"
+
+
+def test_learning_alone_is_one_line() -> None:
+    context = ClientContext.model_validate(
+        {"learning": {"today_done": 2, "today_total": 3, "overdue": 1, "due_count": 5}}
+    )
+
+    assert describe_context(context) == "今天计划 3 项完成 2 项，1 项逾期；到期复习 5 个。"
+
+
+def test_empty_v2_state_adds_no_line() -> None:
+    assert describe_context(ClientContext.model_validate({"quiz": {}, "learning": {}})) is None
+    assert (
+        describe_context(
+            ClientContext.model_validate({"selection": {"text": "   ", "source": "chat"}})
+        )
+        is None
+    )
 
 
 def test_an_edit_in_the_future_is_not_a_negative_number_of_minutes() -> None:

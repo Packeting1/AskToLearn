@@ -10,6 +10,7 @@ import {
   readVisualMessage,
   themeMessage,
 } from "../lib/visualDoc";
+import { LoadingInline } from "./Loading";
 import {
   INITIAL_VISUAL_ZOOM,
   ZOOM_STEP,
@@ -43,13 +44,21 @@ interface SandboxProps {
   height: number | string;
   /** 缩放模式下由手势层接管指针，iframe 不再收点击和拖动。 */
   interactive: boolean;
+  /** 把加载状态交给外层，占位层才能画在会随缩放变形的内容外面。 */
+  onStatus?: (status: Status) => void;
 }
 
 /**
  * 一个沙箱 iframe 加它的健康检查。srcdoc 只在挂载时按当时的主题拼一次；
  * 之后换主题走 postMessage 改 CSS 变量，不重建 iframe，图形里拖到一半的滑块、播到一半的动画都不丢。
  */
-const Sandbox = memo(function Sandbox({ html, title, height, interactive }: SandboxProps) {
+const Sandbox = memo(function Sandbox({
+  html,
+  title,
+  height,
+  interactive,
+  onStatus,
+}: SandboxProps) {
   const dark = useIsDark();
   const theme = dark ? "dark" : "light";
   const [doc] = useState(() => buildVisualDoc(html, theme));
@@ -79,6 +88,10 @@ const Sandbox = memo(function Sandbox({ html, title, height, interactive }: Sand
       window.removeEventListener("message", onMessage);
     };
   }, [attempt]);
+
+  useEffect(() => {
+    onStatus?.(status);
+  }, [onStatus, status]);
 
   useEffect(() => {
     // 目标 origin 只能写 "*"（不透明 origin 没有可指定的值）；发的只是配色。
@@ -145,6 +158,7 @@ const VisualViewer = memo(function VisualViewer({
   const [zoomMode, setZoomMode] = useState(defaultZoomMode);
   const [zoom, setZoom] = useState<VisualZoom>(INITIAL_VISUAL_ZOOM);
   const [size, setSize] = useState<VisualSize>(ZERO_SIZE);
+  const [sandboxStatus, setSandboxStatus] = useState<Status>("loading");
   const stageRef = useRef<HTMLDivElement>(null);
   const gestureRef = useRef<HTMLDivElement>(null);
   /** 按下的指针，坐标相对容器中心。 */
@@ -177,11 +191,12 @@ const VisualViewer = memo(function VisualViewer({
     setZoom((now) => clampPan(now, size));
   }, [size]);
 
-  // 换了图形（html 变了）：缩放和位移归零，模式保留。
+  // 换了图形（html 变了）：缩放和位移归零，模式保留；新的 iframe 重新等心跳。
   useEffect(() => {
     pointers.current.clear();
     pinch.current = null;
     rectRef.current = null;
+    setSandboxStatus("loading");
     setZoom(INITIAL_VISUAL_ZOOM);
   }, [html]);
 
@@ -309,8 +324,20 @@ const VisualViewer = memo(function VisualViewer({
       </div>
       <div className="visual-stage" ref={stageRef} style={{ height }}>
         <div className="visual-content" style={{ transform: zoomTransform(zoom) }}>
-          <Sandbox key={html} html={html} title={title} height={height} interactive={!zoomMode} />
+          <Sandbox
+            key={html}
+            html={html}
+            title={title}
+            height={height}
+            interactive={!zoomMode}
+            onStatus={setSandboxStatus}
+          />
         </div>
+        {sandboxStatus === "loading" && (
+          <div className="visual-loading">
+            <LoadingInline>正在加载图形</LoadingInline>
+          </div>
+        )}
         {zoomMode && (
           <div
             ref={gestureRef}

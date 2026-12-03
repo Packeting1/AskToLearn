@@ -550,9 +550,11 @@ describe("ChatView 的回到最新按钮", () => {
   let scrollIntoView: ReturnType<typeof vi.fn>;
   let scrolling: HTMLElement;
   let top = 0;
+  let scrollHeight = 2000;
 
   beforeEach(() => {
     top = 0;
+    scrollHeight = 2000;
     scrollIntoView = vi.fn();
     Element.prototype.scrollIntoView = scrollIntoView as unknown as typeof Element.prototype.scrollIntoView;
   });
@@ -562,8 +564,9 @@ describe("ChatView 的回到最新按钮", () => {
 
   // happy-dom 量不出真实的排版尺寸，这里直接给出滚动区的尺寸。
   function stubScroll({ height = 2000, view = 800 } = {}) {
+    scrollHeight = height;
     scrolling = host.querySelector(".chat-scroll") as HTMLElement;
-    Object.defineProperty(scrolling, "scrollHeight", { configurable: true, get: () => height });
+    Object.defineProperty(scrolling, "scrollHeight", { configurable: true, get: () => scrollHeight });
     Object.defineProperty(scrolling, "clientHeight", { configurable: true, get: () => view });
     Object.defineProperty(scrolling, "scrollTop", {
       configurable: true,
@@ -586,6 +589,7 @@ describe("ChatView 的回到最新按钮", () => {
   it("往上翻后浮出按钮，点击后滚到底并收起", async () => {
     render({ initialMessages: answered });
     stubScroll();
+    await tick();
     expect(latestButton()).toBeNull();
 
     await scrollTo(0);
@@ -608,6 +612,42 @@ describe("ChatView 的回到最新按钮", () => {
     stubScroll();
     await scrollTo(2000);
     expect(latestButton()).toBeNull();
+  });
+
+  it("输入区变高或滚动容器变矮时，贴底的人重新贴住最后一条", async () => {
+    const callbacks: ResizeObserverCallback[] = [];
+    class FakeResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        callbacks.push(callback);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+
+    render({ initialMessages: answered });
+    stubScroll();
+    expect(callbacks).toHaveLength(1);
+
+    scrollHeight = 2400;
+    act(() => callbacks[0]([], {} as unknown as ResizeObserver));
+    await tick();
+    expect(top).toBe(2400);
+
+    // 用户往上翻后，尺寸再变也不要把他拽回底部。
+    await scrollTo(0);
+    scrollHeight = 2600;
+    act(() => callbacks[0]([], {} as unknown as ResizeObserver));
+    await tick();
+    expect(top).toBe(0);
+  });
+
+  it("打开时指定了要跳的消息，不会先自动贴底把它滚走", async () => {
+    render({ initialMessages: answered, scrollToMessageId: "a0" });
+    stubScroll();
+    await tick();
+    expect(top).toBe(0);
   });
 
   it("回答还在生成时往上翻：不再强制贴底，按钮提示有新内容；点完继续贴底", async () => {
@@ -641,7 +681,8 @@ describe("ChatView 的回到最新按钮", () => {
     scrollIntoView.mockClear();
     live.send({ type: "text-delta", id: "t", delta: "，又一句" });
     await tick();
-    expect(scrollIntoView).toHaveBeenCalled();
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(top).toBe(2000);
 
     // 收尾，别留下一个没关的流。
     live.send({ type: "text-end", id: "t" });
@@ -654,6 +695,7 @@ describe("ChatView 的回到最新按钮", () => {
   it("发送新消息就把按钮收起来、恢复贴底", async () => {
     render({ initialMessages: answered });
     stubScroll();
+    await tick();
     await scrollTo(0);
     expect(latestButton()).not.toBeNull();
 
@@ -666,6 +708,7 @@ describe("ChatView 的回到最新按钮", () => {
   it("换会话重新挂载后从贴底开始", async () => {
     render({ initialMessages: answered });
     stubScroll();
+    await tick();
     await scrollTo(0);
     expect(latestButton()).not.toBeNull();
 
@@ -689,6 +732,7 @@ describe("ChatView 的回到最新按钮", () => {
     }));
     render({ initialMessages: answered });
     stubScroll();
+    await tick();
     await scrollTo(0);
 
     scrollIntoView.mockClear();

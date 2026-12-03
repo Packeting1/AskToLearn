@@ -1,6 +1,6 @@
 import { EditOutlined, PlusOutlined } from "@ant-design/icons";
 import { Alert, Button, Empty, Popconfirm, Segmented, Select, Tag } from "antd";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { type BankPaper, SUBJECTS, type Subject, fetchPapers } from "../lib/bank";
@@ -42,28 +42,34 @@ export function BankExamPanel({ onAsk, active = true }: BankExamPanelProps) {
   const [papers, setPapers] = useState<BankPaper[]>();
   const [paperId, setPaperId] = useState<string>();
   const [exams, setExams] = useState<Exam[]>();
+  const [papersReload, setPapersReload] = useState(0);
   const [papersFailed, setPapersFailed] = useState(false);
   const [examsFailed, setExamsFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string>();
   const [openId, setOpenId] = useState<string>();
+  // state 更新是异步的，同一帧里的第二次点击读到的 busy 还是 false。
+  const creating = useRef(false);
 
   useEffect(() => {
     const controller = new AbortController();
     fetchPapers(subject, controller.signal).then(
       (list) => {
-        if (!controller.signal.aborted) setPapers(list);
+        if (controller.signal.aborted) return;
+        setPapers(list);
+        setPapersFailed(false);
       },
       () => {
         if (!controller.signal.aborted) setPapersFailed(true);
       },
     );
     return () => controller.abort();
-  }, [subject]);
+  }, [subject, papersReload]);
 
   const applyExams = useCallback((list: Exam[] | null) => {
     if (list === null) {
-      setExams([]);
+      // 只是刷新失败时保留上一次的列表，别把学生刚看到的记录清空。
+      setExams((current) => current ?? []);
       setExamsFailed(true);
     } else {
       setExams(list);
@@ -91,14 +97,17 @@ export function BankExamPanel({ onAsk, active = true }: BankExamPanelProps) {
     setSubject(next);
     setPaperId(undefined);
     setPapers(undefined);
+    setPapersFailed(false);
   }
 
   async function create() {
+    if (creating.current) return;
     setNotice(undefined);
     if (kind === "real" && !paperId) {
       setNotice("先选一份整卷。");
       return;
     }
+    creating.current = true;
     setBusy(true);
     try {
       const exam = await createExam({ kind, subject, paper_id: kind === "real" ? paperId : undefined });
@@ -107,6 +116,7 @@ export function BankExamPanel({ onAsk, active = true }: BankExamPanelProps) {
     } catch (failure) {
       setNotice(failure instanceof Error ? failure.message : "组卷失败，检查题库是否已导入。");
     } finally {
+      creating.current = false;
       setBusy(false);
     }
   }
@@ -116,12 +126,14 @@ export function BankExamPanel({ onAsk, active = true }: BankExamPanelProps) {
       <section className="exam-new">
         <Segmented
           block
+          disabled={busy}
           value={subject}
           onChange={(value) => changeSubject(value as Subject)}
           options={SUBJECTS.map((item) => ({ label: item.label, value: item.id }))}
         />
         <Segmented
           block
+          disabled={busy}
           value={kind}
           onChange={(value) => setKind(value as ExamKind)}
           options={[
@@ -133,8 +145,9 @@ export function BankExamPanel({ onAsk, active = true }: BankExamPanelProps) {
           <Select<string>
             placeholder="选一份整卷"
             aria-label="整卷"
+            disabled={busy}
             value={paperId}
-            loading={papers === undefined}
+            loading={papers === undefined && !papersFailed}
             onChange={setPaperId}
             options={paperOptions(papers ?? [])}
           />
@@ -143,7 +156,25 @@ export function BankExamPanel({ onAsk, active = true }: BankExamPanelProps) {
             按该科最近一年卷面结构抽题，考点按近十年频率加权，年份尽量分散；题目全部取自题库，不编题。时长 180 分钟。
           </p>
         )}
-        {papersFailed && <Alert type="warning" showIcon title="题库读不出来，确认后端已导入真题。" />}
+        {papersFailed && (
+          <Alert
+            type="warning"
+            showIcon
+            title="题库读不出来，确认后端已导入真题。"
+            action={
+              <Button
+                size="small"
+                onClick={() => {
+                  setPapersFailed(false);
+                  setPapers(undefined);
+                  setPapersReload((value) => value + 1);
+                }}
+              >
+                重试
+              </Button>
+            }
+          />
+        )}
         {notice && <Alert type="info" showIcon title={notice} />}
         <Button type="primary" icon={<PlusOutlined />} loading={busy} onClick={() => void create()}>
           开始考试
@@ -152,7 +183,24 @@ export function BankExamPanel({ onAsk, active = true }: BankExamPanelProps) {
 
       <section className="exam-history">
         <h4 className="learning-subhead">历史</h4>
-        {examsFailed && <Alert type="warning" showIcon title="考试记录读不出来，稍后再试。" />}
+        {examsFailed && (
+          <Alert
+            type="warning"
+            showIcon
+            title="考试记录读不出来，稍后再试。"
+            action={
+              <Button
+                size="small"
+                onClick={() => {
+                  setExamsFailed(false);
+                  void fetchExamList().then(applyExams);
+                }}
+              >
+                重试
+              </Button>
+            }
+          />
+        )}
         {exams === undefined ? (
           <SkeletonGroup label="正在读取考试记录">
             {[0, 1, 2].map((index) => (
@@ -166,7 +214,9 @@ export function BankExamPanel({ onAsk, active = true }: BankExamPanelProps) {
             {exams.map((exam) => (
               <li key={exam.id} className="exam-history-row">
                 <button type="button" className="exam-history-open" onClick={() => setOpenId(exam.id)}>
-                  <span className="exam-history-title">{exam.title}</span>
+                  <span className="exam-history-title" title={exam.title}>
+                    {exam.title}
+                  </span>
                   <span className="exam-history-meta">
                     <Tag color={STATUS_COLOR[exam.status]}>{examStatusLabel(exam.status)}</Tag>
                     <span className="bank-score">
@@ -189,9 +239,10 @@ export function BankExamPanel({ onAsk, active = true }: BankExamPanelProps) {
                     cancelText="取消"
                     onConfirm={() =>
                       void deleteExam(exam.id)
-                        .then(() =>
-                          setExams((list) => list?.filter((item) => item.id !== exam.id)),
-                        )
+                        .then(() => {
+                          setExams((list) => list?.filter((item) => item.id !== exam.id));
+                          setNotice(undefined);
+                        })
                         .catch(() => setNotice("这场考试没能删掉，稍后再试。"))
                     }
                   >

@@ -629,7 +629,7 @@ export const BoardPanel = memo(function BoardPanel({
       {(selection || (!full && sessions.length > 0)) && (
         <footer className="board-foot">
           {selection ? (
-            <Flex align="center" gap={8} className="board-selection">
+            <Flex align="center" wrap gap={8} className="board-selection">
               <ScissorOutlined />
               <span>用框选的这块开子会话</span>
               <Button size="small" type="primary" {...press(() => void askSelection())}>

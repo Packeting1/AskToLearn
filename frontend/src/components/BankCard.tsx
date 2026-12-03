@@ -6,6 +6,7 @@ import {
   type BankQuestion,
   type BankSection,
   fetchQuestion,
+  isChoice,
   isMultiple,
   questionTitle,
   submitAttempt,
@@ -13,6 +14,7 @@ import {
 import { type BankAnswer, parseBankAnswer, parseBankAsk } from "../lib/clientTools";
 import type { ToolCall } from "../lib/messages";
 import { AnswerReview, BankMarkdown, ChoiceOptions, MaterialBlock, QuestionImages, VerifyTag } from "./BankParts";
+import { LoadingInline } from "./Loading";
 
 interface BankCardProps {
   tool: ToolCall;
@@ -33,6 +35,9 @@ export function BankCard({ tool, timed, onAnswer }: BankCardProps) {
   const [skipped, setSkipped] = useState(false);
   const shownAt = useRef<number>(undefined);
   const restored = useRef(false);
+  // state 更新是异步的，同一帧里的第二下点击读到的 busy 还是 false。
+  const inFlight = useRef(false);
+  const skipLock = useRef(false);
   const open = tool.state === "input-available";
   const saved = parseBankAnswer(tool.output);
 
@@ -68,7 +73,8 @@ export function BankCard({ tool, timed, onAnswer }: BankCardProps) {
   }, [loaded, questionId, saved, result, tool.key]);
 
   async function answer(choice: number | number[]) {
-    if (!questionId) return;
+    if (!questionId || inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setError(undefined);
     setPicked(Array.isArray(choice) ? choice : [choice]);
@@ -82,6 +88,7 @@ export function BankCard({ tool, timed, onAnswer }: BankCardProps) {
       setPicked([]);
       setError(failure instanceof Error ? failure.message : "提交失败，请稍后再试");
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }
@@ -99,17 +106,25 @@ export function BankCard({ tool, timed, onAnswer }: BankCardProps) {
   }
 
   function skip() {
+    if (skipLock.current) return;
+    skipLock.current = true;
     setSkipped(true);
     onAnswer({ skipped: true });
   }
 
-  if (!questionId) return <p className="bank-card bank-status">正在取真题…</p>;
+  if (!questionId) {
+    return (
+      <section className="bank-card" aria-label="真题" aria-busy="true">
+        <LoadingInline>正在取真题…</LoadingInline>
+      </section>
+    );
+  }
   if (failed) {
     return (
       <section className="bank-card" aria-label="真题">
         <p className="bank-status">这道真题暂时取不到。</p>
         {open && (
-          <Button type="text" size="small" onClick={skip}>
+          <Button type="text" size="small" disabled={busy} onClick={skip}>
             跳过
           </Button>
         )}
@@ -117,7 +132,11 @@ export function BankCard({ tool, timed, onAnswer }: BankCardProps) {
     );
   }
   if (!loaded) {
-    return <p className="bank-card bank-status">正在取真题…</p>;
+    return (
+      <section className="bank-card" aria-label="真题" aria-busy="true">
+        <LoadingInline>正在取真题…</LoadingInline>
+      </section>
+    );
   }
 
   const { question, section } = loaded;
@@ -125,7 +144,7 @@ export function BankCard({ tool, timed, onAnswer }: BankCardProps) {
   const placeholderStem = question.stem.includes("见材料");
   const askable = open && !result && !skipped && saved === undefined;
   return (
-    <section className="bank-card" aria-label="真题">
+    <section className="bank-card" aria-label="真题" aria-busy={busy || undefined}>
       <header className="bank-question-head">
         <h3>{questionTitle(question)}</h3>
         <div className="bank-head-tags">
@@ -141,20 +160,40 @@ export function BankCard({ tool, timed, onAnswer }: BankCardProps) {
         </div>
       )}
       <QuestionImages question={question} />
-      <ChoiceOptions question={question} picked={picked} onPick={pick} result={result} />
+      <ChoiceOptions
+        question={question}
+        picked={picked}
+        onPick={pick}
+        result={result}
+        disabled={busy}
+        adaptive
+      />
+      {isChoice(question.kind) && question.options.length === 0 && (
+        <p className="bank-note">这道题的选项在原图里，暂时不能直接点选。</p>
+      )}
       {multiple && askable && (
-        <Button type="primary" size="small" disabled={picked.length === 0 || busy} onClick={() => void answer(picked)}>
+        <Button
+          type="primary"
+          size="small"
+          loading={busy}
+          disabled={picked.length === 0}
+          onClick={() => void answer(picked)}
+        >
           提交
         </Button>
       )}
       {result && <AnswerReview result={result} />}
       {skipped && <p className="bank-status">已跳过</p>}
       {askable && (
-        <Button type="text" size="small" onClick={skip}>
+        <Button type="text" size="small" disabled={busy} onClick={skip}>
           跳过
         </Button>
       )}
-      {error && <p className="bank-status">{error}</p>}
+      {error && (
+        <p className="bank-status" role="alert">
+          {error}
+        </p>
+      )}
     </section>
   );
 }

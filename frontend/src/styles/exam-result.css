@@ -85,6 +85,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 .exam-result-page {
@@ -430,6 +431,7 @@
 }
 
 .exam-result-fold-inner {
+  min-width: 0;
   min-height: 0;
   overflow: hidden;
 }
@@ -742,6 +744,13 @@
 
   .exam-result-page {
     padding-inline: var(--space-4);
+  }
+}
+
+@media (pointer: coarse) {
+  .exam-result-tabs .ant-segmented-item-label {
+    min-height: var(--row-min);
+    line-height: var(--row-min);
   }
 }
 

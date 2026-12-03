@@ -15,7 +15,7 @@ import { Conversations, type ConversationItemType } from "@ant-design/x";
 import { App as AntApp, Badge, Button, Empty, Input } from "antd";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { Loading } from "./Loading";
+import { Loading, Skeleton, SkeletonGroup } from "./Loading";
 import "../styles/conversation-search.css";
 import {
   UNCLASSIFIED_KEY,
@@ -33,6 +33,10 @@ import { normalizeQuery, splitHighlight } from "../lib/search";
 /** 停止输入这么久才开始搜：搜正文要逐条读 IndexedDB，边打字边搜太浪费。 */
 const SEARCH_DEBOUNCE_MS = 250;
 
+/** 骨架条的宽度交错开，看起来像一串长度不同的会话标题，而不是表格。 */
+const HISTORY_SKELETON_WIDTHS = ["78%", "62%", "86%", "54%", "72%", "66%"];
+const FOOTER_SKELETON_WIDTHS = ["34%", "28%", "24%"];
+
 function Highlighted({ text, query }: { text: string; query: string }): ReactNode {
   return splitHighlight(text, query).map((part, index) =>
     part.hit ? <mark key={index}>{part.text}</mark> : part.text,
@@ -44,6 +48,10 @@ interface ConversationPanelProps {
   activeId: string;
   hasMore: boolean;
   loadingMore: boolean;
+  /** IndexedDB 第一次读完没有；没读完时显示骨架，别先闪一下「还没有历史会话」。 */
+  loaded?: boolean;
+  /** 后端能力还没返回：底部入口先用等高占位行撑住，避免从 1 行突然变成 4 行。 */
+  entrancesPending?: boolean;
   onNew: () => void;
   onSelect: (id: string) => void;
   onRename: (id: string, title: string) => void;
@@ -69,6 +77,8 @@ export function ConversationPanel({
   activeId,
   hasMore,
   loadingMore,
+  loaded = true,
+  entrancesPending = false,
   onNew,
   onSelect,
   onRename,
@@ -93,6 +103,8 @@ export function ConversationPanel({
   const expandedOnce = useRef<string | null>(null);
 
   const [query, setQuery] = useState("");
+  /** 搜索失败后点「重试」：不动关键词，只让上面那个 effect 再跑一次。 */
+  const [searchTry, setSearchTry] = useState(0);
   const needle = normalizeQuery(query);
   const searching = onSearch !== undefined && needle !== "";
   /** 带着它对应的关键词存，关键词一变就知道手里的结果是过期的、还在等新的。 */
@@ -115,7 +127,7 @@ export function ConversationPanel({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [needle, onSearch]);
+  }, [needle, onSearch, searchTry]);
 
   const toggle = useCallback((key: string) => {
     setCollapsed((current) => {
@@ -253,17 +265,35 @@ export function ConversationPanel({
   function searchResults() {
     if (found?.query !== needle) {
       return (
-        <div className="search-status">
+        <div className="search-status" role="status">
           <Loading size={16} />
         </div>
       );
     }
-    if (found.failed) return <p className="search-status">搜索失败了，稍后再试</p>;
+    if (found.failed) {
+      return (
+        <div className="search-status" role="status">
+          搜索失败了，稍后再试
+          <Button
+            type="link"
+            size="small"
+            className="search-retry"
+            onClick={() => {
+              // 先回到「等结果」的菊花，别让失败文案在重试期间一直挂着。
+              setFound(undefined);
+              setSearchTry((n) => n + 1);
+            }}
+          >
+            重试
+          </Button>
+        </div>
+      );
+    }
     if (found.hits.length === 0) {
       return <p className="search-status">没有找到包含“{needle}”的会话</p>;
     }
     return (
-      <ul className="search-results">
+      <ul className="search-results" aria-label="搜索结果">
         {found.hits.map((hit) => (
           <li key={hit.id}>
             <button
@@ -330,6 +360,14 @@ export function ConversationPanel({
       >
         {searching ? (
           searchResults()
+        ) : !loaded ? (
+          <SkeletonGroup label="正在加载历史会话" className="conversation-skeleton">
+            {HISTORY_SKELETON_WIDTHS.map((width) => (
+              <div className="conversation-skeleton-row" key={width}>
+                <Skeleton width={width} />
+              </div>
+            ))}
+          </SkeletonGroup>
         ) : items.length === 0 ? (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有历史会话" />
         ) : (
@@ -424,21 +462,33 @@ export function ConversationPanel({
             </span>
           </button>
         )}
-        {learning && (
-          <Button type="text" block icon={<LineChartOutlined />} onClick={learning.onOpen}>
-            我的学习
-            <Badge count={learning.dueCount} overflowCount={99} size="small" className="learning-badge" />
-          </Button>
-        )}
-        {onOpenNotebook && (
-          <Button type="text" block icon={<BookOutlined />} onClick={onOpenNotebook}>
-            笔记本
-          </Button>
-        )}
-        {onOpenBank && (
-          <Button type="text" block icon={<SolutionOutlined />} onClick={onOpenBank}>
-            真题
-          </Button>
+        {entrancesPending ? (
+          <SkeletonGroup label="正在加载入口" className="sidebar-footer-pending">
+            {FOOTER_SKELETON_WIDTHS.map((width) => (
+              <div className="sidebar-footer-ghost" key={width}>
+                <Skeleton width={width} />
+              </div>
+            ))}
+          </SkeletonGroup>
+        ) : (
+          <>
+            {learning && (
+              <Button type="text" block icon={<LineChartOutlined />} onClick={learning.onOpen}>
+                我的学习
+                <Badge count={learning.dueCount} overflowCount={99} size="small" className="learning-badge" />
+              </Button>
+            )}
+            {onOpenNotebook && (
+              <Button type="text" block icon={<BookOutlined />} onClick={onOpenNotebook}>
+                笔记本
+              </Button>
+            )}
+            {onOpenBank && (
+              <Button type="text" block icon={<SolutionOutlined />} onClick={onOpenBank}>
+                真题
+              </Button>
+            )}
+          </>
         )}
         <Button type="text" block icon={<SettingOutlined />} onClick={onOpenSettings}>
           设置

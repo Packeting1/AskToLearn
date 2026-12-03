@@ -10,6 +10,7 @@ import {
   formatDuration,
   generateAnalysis,
 } from "../../lib/insights";
+import { Skeleton, SkeletonGroup } from "../Loading";
 import { Markdown } from "../Markdown";
 import { SettingsSection } from "../settings/Rows";
 
@@ -97,6 +98,7 @@ export function LearningAnalysis({ surveyUpdatedAt }: { surveyUpdatedAt?: string
   const [failed, setFailed] = useState(false);
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -105,6 +107,7 @@ export function LearningAnalysis({ surveyUpdatedAt }: { surveyUpdatedAt?: string
         if (controller.signal.aborted) return;
         setInsights(found ?? null);
         setAnalysis(latest ?? null);
+        setFailed(false);
         setLoading(false);
       },
       () => {
@@ -114,7 +117,14 @@ export function LearningAnalysis({ surveyUpdatedAt }: { surveyUpdatedAt?: string
       },
     );
     return () => controller.abort();
-  }, []);
+  }, [attempt]);
+
+  function retry() {
+    setLoading(true);
+    setFailed(false);
+    setInsights(null);
+    setAttempt((value) => value + 1);
+  }
 
   async function ask() {
     setAsking(true);
@@ -135,9 +145,22 @@ export function LearningAnalysis({ surveyUpdatedAt }: { surveyUpdatedAt?: string
 
   return (
     <SettingsSection title="学习分析">
-      {loading && <p className="settings-footnote">正在读做题记录…</p>}
+      {loading && (
+        <SkeletonGroup label="正在读取学习数据" className="analysis-skeleton">
+          <Skeleton width="46%" height={12} />
+          <Skeleton width="100%" height={72} shape="block" />
+          <Skeleton width="64%" height={14} />
+        </SkeletonGroup>
+      )}
       {!loading && failed && (
-        <p className="settings-footnote">读不到学习数据，确认后端连着再回来看看。</p>
+        <>
+          <p className="settings-footnote">读不到学习数据，确认后端连着再回来看看。</p>
+          <div className="analysis-actions">
+            <Button size="small" onClick={retry}>
+              重试
+            </Button>
+          </div>
+        </>
       )}
       {!loading && !failed && insights === null && (
         <p className="settings-footnote">这个后端还没有学习分析接口，升级后端后就能看到。</p>

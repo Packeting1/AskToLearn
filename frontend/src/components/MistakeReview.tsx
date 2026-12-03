@@ -42,16 +42,21 @@ function MistakeCard({
   const [error, setError] = useState<string>();
   const [regrading, setRegrading] = useState(false);
   const shownAt = useRef(0);
+  /** 快速连点两个选项时 picked 还没更新，第二次也会发作答；用 ref 挡住。 */
+  const answered = useRef(false);
   const textMistake = isTextMistake(mistake);
 
   function start() {
     shownAt.current = performance.now();
+    answered.current = false;
     setPicked(undefined);
     setRedo(true);
   }
 
   /** `at` 是点击事件的时间戳，和 performance.now() 同一条时间线。 */
   function choose(choice: number, at: number) {
+    if (answered.current) return;
+    answered.current = true;
     setPicked(choice);
     onAnswered(mistake.id);
     void change(() => answerMistake(mistake.id, choice, Math.round(at - shownAt.current)));
@@ -122,11 +127,15 @@ function MistakeCard({
         </ul>
       )}
       {(!redo || revealed) && mistake.explanation && (
-        <div className="quiz-explanation">
+        <div className="quiz-explanation" aria-live="polite">
           <Markdown final>{mistake.explanation}</Markdown>
         </div>
       )}
-      {error && <p className="bank-note">{error}</p>}
+      {error && (
+        <p className="bank-note" role="alert">
+          {error}
+        </p>
+      )}
       <div className="mistake-actions">
         {mistake.resolved_at && <Tag color="success">已攻克</Tag>}
         {!textMistake && (!redo || revealed) && (

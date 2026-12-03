@@ -79,17 +79,24 @@ export function QuickChat({
 }: QuickChatProps) {
   /** ChatView 只在生成结束时把消息交回来；全屏时用它把这次对话带走。 */
   const latest = useRef<UIMessage[]>([]);
-  /** 标题栏拖出来的偏移，只在这一段时间里记着。 */
-  const [offset, setOffset] = useState<Point>({ x: 0, y: 0 });
+  /** 标题栏拖出来的偏移，只在这一段时间里记着。拖拽时直接写 transform，不逐帧重渲染。 */
+  const offset = useRef<Point>({ x: 0, y: 0 });
+  const layer = useRef<HTMLDivElement>(null);
   const [minimized, setMinimized] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const section = useRef<HTMLElement>(null);
-  const drag = useRef<{ start: Point; offset: Point; base: Box }>(undefined);
+  const drag = useRef<{ pointerId: number; start: Point; offset: Point; base: Box }>(undefined);
   const timer = useRef<number>(undefined);
   const context = askContext(prompt);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  /** 只改 transform：拖动时不要每个 pointermove 都让 ChatView 重算一遍。 */
+  function applyOffset(next: Point) {
+    offset.current = next;
+    if (layer.current) layer.current.style.transform = `translate(${next.x}px, ${next.y}px)`;
+  }
 
   // 软键盘弹起 / 收起时可见区变了，旧偏移可能把浮窗推出屏幕，拉回来。
   useEffect(() => {
@@ -100,7 +107,8 @@ export function QuickChat({
       // 最小化时 display:none，量出来的是 0，不能拿它去夹偏移。
       if (!element || !element.offsetParent) return;
       const box = element.getBoundingClientRect();
-      setOffset((current) =>
+      const current = offset.current;
+      applyOffset(
         clampOffset(
           {
             left: box.left - current.x,
@@ -118,27 +126,35 @@ export function QuickChat({
   }, []);
 
   function startDrag(event: React.PointerEvent<HTMLDivElement>) {
-    // 标题栏上的按钮要能点，不能顺手把窗拖走。
-    if ((event.target as HTMLElement).closest("button")) return;
+    // 标题栏上的按钮要能点，不能顺手把窗拖走；第二根手指也不接管。
+    if (drag.current || (event.target as HTMLElement).closest("button")) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
     const box = section.current?.getBoundingClientRect();
     if (!box) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // 拿不到捕获时拖到窗外会停，但不会崩。
+    }
+    const current = offset.current;
     drag.current = {
+      pointerId: event.pointerId,
       start: { x: event.clientX, y: event.clientY },
-      offset,
+      offset: current,
       base: {
-        left: box.left - offset.x,
-        top: box.top - offset.y,
-        right: box.right - offset.x,
-        bottom: box.bottom - offset.y,
+        left: box.left - current.x,
+        top: box.top - current.y,
+        right: box.right - current.x,
+        bottom: box.bottom - current.y,
       },
     };
+    layer.current?.classList.add("is-dragging");
   }
 
   function moveDrag(event: React.PointerEvent<HTMLDivElement>) {
     const state = drag.current;
-    if (!state) return;
-    setOffset(
+    if (!state || state.pointerId !== event.pointerId) return;
+    applyOffset(
       clampOffset(
         state.base,
         {
@@ -148,6 +164,17 @@ export function QuickChat({
         visibleBox(),
       ),
     );
+  }
+
+  function endDrag(event: React.PointerEvent<HTMLDivElement>) {
+    if (!drag.current || drag.current.pointerId !== event.pointerId) return;
+    drag.current = undefined;
+    layer.current?.classList.remove("is-dragging");
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      // 没有捕获（被系统取消）时不用释放。
+    }
   }
 
   function close() {
@@ -161,8 +188,8 @@ export function QuickChat({
   return createPortal(
     <>
       <div
+        ref={layer}
         className={`quick-chat-layer${minimized ? " is-minimized" : ""}`}
-        style={{ transform: `translate(${offset.x}px, ${offset.y}px)` }}
       >
         <section
           ref={section}
@@ -175,12 +202,9 @@ export function QuickChat({
             className="quick-chat-head"
             onPointerDown={startDrag}
             onPointerMove={moveDrag}
-            onPointerUp={() => {
-              drag.current = undefined;
-            }}
-            onPointerCancel={() => {
-              drag.current = undefined;
-            }}
+            onPointerUp={endDrag}
+            onPointerCancel={endDrag}
+            onLostPointerCapture={endDrag}
           >
             <span className="quick-chat-title">快捷提问</span>
             <span className="quick-chat-hint">关闭不保留</span>

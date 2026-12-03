@@ -2,6 +2,7 @@ import { CheckCircleFilled, CloseCircleFilled, LoadingOutlined } from "@ant-desi
 import { Button, Tag } from "antd";
 import { useEffect, useRef, useState } from "react";
 
+import { useOptionColumns } from "../hooks/useOptionColumns";
 import { type QuizOutput, parseQuiz, parseQuizOutput } from "../lib/clientTools";
 import type { ToolCall } from "../lib/messages";
 import { Markdown } from "./Markdown";
@@ -22,25 +23,36 @@ const LETTERS = "ABCDE";
 export function QuizCard({ tool, timed, onAnswer }: QuizCardProps) {
   const [local, setLocal] = useState<QuizOutput>();
   const shownAt = useRef<number>(undefined);
+  /** 连点两个选项时 result 还没从本地状态回来，第二次也会再交一次作答。 */
+  const answered = useRef(false);
   const open = tool.state === "input-available";
   useEffect(() => {
     if (open) shownAt.current ??= performance.now();
   }, [open]);
 
+  const quiz = parseQuiz(tool.input);
+  // 短选项并排、长选项一行一个；只按能整除的列数排，避免末行只剩一个选项。
+  const {
+    ref: optionsRef,
+    columns: optionColumns,
+    style: optionStyle,
+  } = useOptionColumns(quiz?.options ?? [], { extra: 50 });
+
   if (tool.state === "input-streaming") {
     return (
-      <p className="quiz-card quiz-status">
+      <p className="quiz-card quiz-status" role="status">
         <LoadingOutlined /> 出题中…
       </p>
     );
   }
 
-  const quiz = parseQuiz(tool.input);
   const finished = tool.state === "output-available";
   const result = parseQuizOutput(tool.output) ?? local ?? (finished ? { skipped: true as const } : undefined);
   const answerable = open && !result;
 
   function submit(output: QuizOutput) {
+    if (answered.current) return;
+    answered.current = true;
     setLocal(output);
     onAnswer(output);
   }
@@ -76,7 +88,13 @@ export function QuizCard({ tool, timed, onAnswer }: QuizCardProps) {
       {result && "skipped" in result ? (
         <p className="quiz-status">已跳过</p>
       ) : (
-        <div className="quiz-options" role="group" aria-label="选项">
+        <div
+          ref={optionsRef}
+          className={`quiz-options${optionColumns > 1 ? " is-grid" : ""}`}
+          style={optionStyle}
+          role="group"
+          aria-label="选项"
+        >
           {quiz.options.map((option, index) => {
             const revealed = picked !== undefined;
             const correct = revealed && index === quiz.answer;
@@ -102,7 +120,7 @@ export function QuizCard({ tool, timed, onAnswer }: QuizCardProps) {
       )}
       {skip}
       {picked !== undefined && (
-        <div className="quiz-explanation">
+        <div className="quiz-explanation" aria-live="polite">
           {quiz.concept && <Tag>{quiz.concept}</Tag>}
           {quiz.explanation && <Markdown final>{quiz.explanation}</Markdown>}
         </div>

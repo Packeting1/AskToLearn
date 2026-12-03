@@ -429,7 +429,7 @@ body {
 .group-chevron {
   display: inline-block;
   width: 12px;
-  font-size: 12px;
+  font-size: var(--text-caption);
   line-height: 1;
   transition: transform var(--dur-press) var(--ease-out);
 }
@@ -655,7 +655,7 @@ body {
 }
 
 .topbar-status .ant-badge-status-text {
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--muted);
 }
 
@@ -706,7 +706,7 @@ body {
 .board-tools .ant-btn {
   min-width: 46px;
   padding-inline: 9px;
-  font-size: 13px;
+  font-size: var(--text-footnote);
 }
 
 .board-options {
@@ -716,7 +716,7 @@ body {
   gap: 4px 16px;
   padding: 6px 12px;
   border-bottom: 0.5px solid var(--border);
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--muted);
 }
 
@@ -731,7 +731,7 @@ body {
 .board-options-list {
   align-items: center;
   gap: 4px 12px;
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--muted);
 }
 
@@ -743,15 +743,15 @@ body {
 }
 
 .board-options-list .ant-btn {
-  font-size: 12px;
+  font-size: var(--text-caption);
   white-space: nowrap;
 }
 
 .board-note {
   padding: 8px 12px;
   border-top: 0.5px solid var(--border);
-  font-size: 13px;
-  animation: board-slide-in 160ms ease-out;
+  font-size: var(--text-footnote);
+  animation: board-slide-in var(--dur-fast) var(--ease-out);
 }
 
 .board-note-text {
@@ -764,7 +764,7 @@ body {
   padding: 6px 12px;
   border-top: 0.5px solid var(--border);
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .board-canvas-wrap {
@@ -793,7 +793,7 @@ body {
 
 .board-select-box {
   position: absolute;
-  border: 1.5px dashed #1677ff;
+  border: 1.5px dashed var(--system-blue);
   pointer-events: none;
 }
 
@@ -807,7 +807,7 @@ body {
   padding: 0 32px;
   /* 纸张深色下也是白的，--muted 在深色下是浅色字，落在白纸上看不见。 */
   color: rgb(60 60 67 / 62%);
-  font-size: 13px;
+  font-size: var(--text-footnote);
   text-align: center;
   pointer-events: none;
 }
@@ -821,7 +821,7 @@ body {
 }
 
 .board-tip {
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 /* 全屏：铺满可见视口（软键盘、Pencil 工具栏弹出时按 --vv-height 缩），下面保持挂载但不显示。 */
@@ -905,7 +905,7 @@ body {
 
 .board-reference-empty {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-footnote);
   color: var(--muted);
 }
 
@@ -917,7 +917,7 @@ body {
   border-radius: 2px;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 220ms ease;
+  transition: opacity var(--dur-base) var(--ease-out);
 }
 
 .board-scrollbar.is-visible {
@@ -928,11 +928,11 @@ body {
   position: absolute;
   left: 50%;
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: #1f2328;
   background: rgb(255 255 255 / 92%);
   border: 0.5px solid #c9ced8;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   box-shadow: 0 2px 8px rgb(0 0 0 / 10%);
   cursor: pointer;
   transform: translateX(-50%);
@@ -964,7 +964,7 @@ body {
 .board-ask-hint {
   flex-basis: 100%;
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--muted);
 }
 
@@ -1034,7 +1034,7 @@ body {
 .reader-hint {
   margin: 24px auto;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-footnote);
   text-align: center;
 }
 
@@ -1093,7 +1093,7 @@ body {
 
 .textLayer span::selection {
   color: transparent;
-  background: rgb(22 119 255 / 25%);
+  background: color-mix(in srgb, var(--system-blue) 25%, transparent);
 }
 
 /* 框选：拉一个虚线框，松手就裁这块。 */
@@ -1109,7 +1109,7 @@ body {
 .crop-rect {
   position: absolute;
   background: rgb(22 119 255 / 12%);
-  border: 1.5px dashed #1677ff;
+  border: 1.5px dashed var(--system-blue);
   pointer-events: none;
 }
 
@@ -1131,7 +1131,7 @@ body {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
-  font-size: 15px;
+  font-size: var(--text-subheadline);
   line-height: 1.8;
 }
 
@@ -1179,6 +1179,21 @@ body {
 /* 主区域的消息要从顶栏下面开始。 */
 .main .chat-scroll {
   padding-top: calc(var(--topbar-h) + 12px);
+}
+
+/* 桌面端的滚动条占布局宽度：出现 / 消失时会把内容推开一截。
+   提前留出槽位，列表和详情页在滚动前后都不动。触屏的 overlay 滚动条不占位，不用管。 */
+@media (hover: hover) and (pointer: fine) {
+  .conversation-list,
+  .settings-list,
+  .settings-detail,
+  .sheet-page {
+    scrollbar-gutter: stable;
+  }
+
+  .chat-scroll {
+    scrollbar-gutter: stable both-edges;
+  }
 }
 
 .chat-column {
@@ -1432,7 +1447,7 @@ body {
 .tool-detail {
   margin: 0;
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--muted);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1459,6 +1474,18 @@ body {
   flex-direction: column;
   gap: var(--space-2);
   margin-top: var(--space-2);
+}
+
+/* 选项短就按列排：列数由 useOptionColumns 按文字宽度算，只取能整除选项数的值，末行不会只剩一个。 */
+.quiz-options.is-grid,
+.ask-options.is-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--option-columns, 1), minmax(0, 1fr));
+  align-items: stretch;
+}
+
+.ask-options.is-grid .ant-btn {
+  width: 100%;
 }
 
 /* 选项：卡片里的一条"可点的行"，按下就缩一点点并换底色，不等抬手。 */
@@ -1658,7 +1685,7 @@ body {
 }
 
 .answer-hint {
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--muted);
 }
 
@@ -2182,7 +2209,7 @@ h4.learning-subhead {
   padding: 0;
   margin: 4px 0;
   list-style: none;
-  font-size: 13px;
+  font-size: var(--text-footnote);
 }
 
 .mistake-wrong {
@@ -2407,7 +2434,7 @@ h4.learning-subhead {
 
 .plan-day {
   flex: none;
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--muted);
 }
 
@@ -2425,7 +2452,7 @@ h4.learning-subhead {
 }
 
 .concept-meta {
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--muted);
 }
 
@@ -2448,7 +2475,7 @@ h4.learning-subhead {
 /* 输入区：引用条用的是 Sender.Header，只调整文字。 */
 .quote-text {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-footnote);
   white-space: pre-wrap;
 }
 
@@ -2573,7 +2600,7 @@ h4.learning-subhead {
 .selection-toolbar .ant-btn {
   height: 26px;
   padding: 0 8px;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .selection-toolbar .ant-btn:active {
@@ -2634,6 +2661,12 @@ h4.learning-subhead {
   min-height: 0;
 }
 
+/* 「放大」只改抽屉宽度，不做宽度过渡：antd 默认会给内容容器加 transition: all。
+   限定在非 motion 阶段，开关抽屉时的滑入滑出仍然走 antd 的位移。 */
+.btw-drawer .ant-drawer-content-wrapper:not([class*="motion"]) {
+  transition: none !important;
+}
+
 /* 放大后的子会话铺满窗口，正文仍按主会话的宽度居中。 */
 .btw-drawer-expanded .ant-drawer-header {
   border-bottom: 0.5px solid var(--border);
@@ -2651,7 +2684,7 @@ h4.learning-subhead {
 }
 
 .answer-actions .ant-btn .anticon {
-  font-size: 15px;
+  font-size: var(--text-subheadline);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -2729,8 +2762,20 @@ h4.learning-subhead {
   }
 
   .board-jump {
-    min-height: 36px;
+    min-height: var(--row-min);
     padding: 6px 14px;
+  }
+
+  .load-more .ant-btn {
+    min-height: var(--row-min);
+  }
+
+  .exam-return {
+    min-height: var(--row-min);
+  }
+
+  .exam-return:active {
+    background: var(--fill);
   }
 
   .scroll-latest {
@@ -2740,6 +2785,15 @@ h4.learning-subhead {
 
   .conversation-list .ant-conversations-item {
     min-height: 44px;
+  }
+
+  /* iOS 在聚焦字号小于 16px 的输入框时会放大整页，而且不会缩回去。
+     这里兜住漏掉的自绘 / antd 输入框；勾选框和单选框不是文字输入，不要跟着放大。 */
+  input:not([type="checkbox"]):not([type="radio"]),
+  textarea,
+  .ant-input,
+  .ant-select-selection-search-input {
+    font-size: var(--text-callout);
   }
 
   ::-webkit-scrollbar {
@@ -2762,7 +2816,6 @@ h4.learning-subhead {
   .file-reader,
   .sheet,
   .sheet-backdrop,
-  .settings-detail,
   .survey-panel,
   .survey-backdrop,
   .scroll-latest {
@@ -2776,6 +2829,7 @@ h4.learning-subhead {
   .btw-chip,
   .scroll-latest,
   .starters .ant-btn,
+  .sidebar-new.ant-btn,
   .profile-card,
   .bank-option,
   .bank-number,
@@ -2798,6 +2852,7 @@ h4.learning-subhead {
   .btw-chip:active,
   .scroll-latest:active,
   .starters .ant-btn:active,
+  .sidebar-new.ant-btn:active,
   .chat-input .ant-sender-actions-list .ant-btn:active,
   .chat-input .ant-sender-prefix .ant-btn:active,
   .profile-card:active,

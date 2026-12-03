@@ -1,6 +1,6 @@
 import { DownOutlined, UpOutlined } from "@ant-design/icons";
 import { Button, Checkbox, Empty, Input, Segmented } from "antd";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   PLAN_TEXT_MAX,
@@ -39,18 +39,33 @@ interface GroupProps {
 
 function ProgressControl({ item, change }: { item: PlanItem; change: PlanViewProps["change"] }) {
   const progress = progressOf(item);
-  const lower = () => void change(() => updatePlanItem(item.id, { progress: stepProgress(progress, -PROGRESS_STEP) }));
-  const higher = () => void change(() => updatePlanItem(item.id, { progress: stepProgress(progress, PROGRESS_STEP) }));
+  /**
+   * 更新要走一次接口 + 重新取计划，回来之前再点还是按旧的 progress 算，
+   * 会连着发两个只差一步的 PATCH；用 ref 挡住同一行还没走完的点击。
+   */
+  const pending = useRef(false);
+  const [busy, setBusy] = useState(false);
+  async function step(delta: number) {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    try {
+      await change(() => updatePlanItem(item.id, { progress: stepProgress(progress, delta) }));
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
 
   return (
-    <div className="plan-progress">
+    <div className="plan-progress" aria-busy={busy || undefined}>
       <Button
         type="text"
         size="small"
         className="plan-step"
         aria-label={`降低进度：${item.text}`}
-        disabled={progress <= 0}
-        onClick={lower}
+        disabled={busy || progress <= 0}
+        onClick={() => void step(-PROGRESS_STEP)}
       >
         −
       </Button>
@@ -71,8 +86,8 @@ function ProgressControl({ item, change }: { item: PlanItem; change: PlanViewPro
         size="small"
         className="plan-step"
         aria-label={`提高进度：${item.text}`}
-        disabled={progress >= 100}
-        onClick={higher}
+        disabled={busy || progress >= 100}
+        onClick={() => void step(PROGRESS_STEP)}
       >
         +
       </Button>
@@ -83,6 +98,7 @@ function ProgressControl({ item, change }: { item: PlanItem; change: PlanViewPro
 /** AI 写的评价和建议：有才显示，默认收起，长列表才不会太重。 */
 function PlanNotes({ item }: { item: PlanItem }) {
   const [open, setOpen] = useState(false);
+  const bodyId = `plan-notes-${item.id}`;
   if (!item.evaluation && !item.suggestion) return null;
   return (
     <div className="plan-notes">
@@ -91,6 +107,7 @@ function PlanNotes({ item }: { item: PlanItem }) {
         size="small"
         className="plan-notes-toggle"
         aria-expanded={open}
+        aria-controls={bodyId}
         aria-label={`AI 评价：${item.text}`}
         onClick={() => setOpen(!open)}
       >
@@ -98,7 +115,7 @@ function PlanNotes({ item }: { item: PlanItem }) {
         {open ? <UpOutlined /> : <DownOutlined />}
       </Button>
       {open && (
-        <div className="plan-notes-body">
+        <div className="plan-notes-body" id={bodyId}>
           {item.evaluation && (
             <p>
               <span className="plan-notes-label">评价</span>
@@ -126,15 +143,25 @@ interface RowProps {
 
 function PlanRow({ item, today, showDate, change }: RowProps) {
   const overdue = item.scope !== "month" && item.day < today && !item.done;
+  /** 连点勾选框时 checked 还是旧值，第二次会再发一条同样的 PATCH。 */
+  const checking = useRef(false);
+  async function toggleDone(done: boolean) {
+    if (checking.current) return;
+    checking.current = true;
+    try {
+      await change(() => updatePlanItem(item.id, { done }));
+    } finally {
+      checking.current = false;
+    }
+  }
+
   return (
     <li className="plan-item">
       <div className="learner-row plan-row" data-done={item.done} data-scope={item.scope}>
         <Checkbox
           checked={item.done}
           aria-label={`完成：${item.text}`}
-          onChange={(event) =>
-            void change(() => updatePlanItem(item.id, { done: event.target.checked }))
-          }
+          onChange={(event) => void toggleDone(event.target.checked)}
         />
         {item.scope === "month" ? (
           <span className="plan-scope">{item.month ?? item.day.slice(0, 7)}</span>

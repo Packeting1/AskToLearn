@@ -10,7 +10,7 @@ import {
   mistakeAnswerLabel,
 } from "../../lib/bankExam";
 import { requestPrint } from "../../lib/print";
-import { BankMarkdown, QuestionImages } from "../BankParts";
+import { BankMarkdown, QuestionImages, optionLetter } from "../BankParts";
 
 interface ExamPrintProps {
   detail: ExamDetail;
@@ -26,8 +26,6 @@ interface ExamPrintProps {
   onDone: () => void;
 }
 
-const LETTERS = "ABCDEFGH";
-
 function PrintQuestion({ question }: { question: BankQuestion }) {
   return (
     <article className="exam-print-question">
@@ -39,7 +37,7 @@ function PrintQuestion({ question }: { question: BankQuestion }) {
         <ol className="exam-print-options">
           {question.options.map((option, index) => (
             <li key={index}>
-              {LETTERS[index]}. <BankMarkdown text={option} />
+              {optionLetter(index)}. <BankMarkdown text={option} />
             </li>
           ))}
         </ol>

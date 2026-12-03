@@ -205,7 +205,7 @@ function WaitingHint() {
 
 function FollowUps({ onPick }: { onPick: (text: string) => void }) {
   return (
-    <div className="follow-ups">
+    <div className="follow-ups" role="group" aria-label="继续追问">
       {FOLLOW_UPS.map((item) => (
         <button key={item.label} type="button" className="follow-up" onClick={() => onPick(item.text)}>
           {item.label}
@@ -291,7 +291,7 @@ function ChildChips({
   onOpen: (id: string) => void;
 }) {
   return (
-    <div className="btw-chips">
+    <div className="btw-chips" role="group" aria-label="相关的子会话">
       {sessions.map((child) => (
         <button key={child.id} type="button" className="btw-chip" onClick={() => onOpen(child.id)}>
           <MessageOutlined />
@@ -434,7 +434,7 @@ function EmptyState({ starters, todayPlan, onStart, onAction }: EmptyStateProps)
       />
       {todayPlan && <TodayPlanCard plan={todayPlan} onOpen={() => onAction?.("open_plan")} />}
       {starters.length > 0 && (
-        <div className="starters">
+        <div className="starters" role="group" aria-label="起手问题">
           {starters.map((starter) => (
             <Button
               key={starter.label}
@@ -530,6 +530,8 @@ export function MessageList({
         const answer = textOf(message);
         const phase = speaking?.id === message.id ? speaking.phase : undefined;
         const isLast = message.id === last?.id;
+        // 生成中的最后一条只留朗读（边生成边读时用来停），复制 / 收藏 / 重试等结束后再出现。
+        const generating = busy && isLast;
         const mine = childSessions.filter(
           (child) => child.anchor?.kind === "message" && child.anchor.messageId === message.id,
         );
@@ -553,11 +555,12 @@ export function MessageList({
                   />
                 ))}
                 {mine.length > 0 && <ChildChips sessions={mine} onOpen={onOpenChild} />}
-                {/* 生成中不显示，但边生成边读时朗读按钮要留着，用户才能中途停掉。
+                {/* 生成中不显示；边生成边读时只剩朗读按钮，用户才能中途停掉。
                     「加入复习」只给最后一条，历史回答上不摆一排挤在一起。 */}
                 {answer && (!(busy && isLast) || phase) && (
                   <AnswerActions
                     text={answer}
+                    showCopy={!generating}
                     speech={
                       capabilities.tts
                         ? {
@@ -567,9 +570,13 @@ export function MessageList({
                           }
                         : undefined
                     }
-                    onRegenerate={onRegenerate && isLast && !busy ? onRegenerate : undefined}
-                    onBookmark={onBookmarkAnswer && (() => onBookmarkAnswer(message.id, answer))}
-                    extra={answerExtra && isLast ? answerExtra(message) : undefined}
+                    onRegenerate={onRegenerate && isLast && !generating ? onRegenerate : undefined}
+                    onBookmark={
+                      !generating && onBookmarkAnswer
+                        ? () => onBookmarkAnswer(message.id, answer)
+                        : undefined
+                    }
+                    extra={!generating && answerExtra && isLast ? answerExtra(message) : undefined}
                   />
                 )}
                 {followTarget === message.id && onFollowUp && <FollowUps onPick={onFollowUp} />}

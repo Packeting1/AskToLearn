@@ -1,13 +1,17 @@
 /* 图片编辑器：旋转 + 拖动裁剪框。手柄命中 44pt，画布以外的颜色取 App.css 的 tokens。 */
 
+.image-editor-modal .ant-modal-body {
+  overscroll-behavior: contain;
+}
+
 .image-editor-body {
   display: flex;
   align-items: center;
   justify-content: center;
   flex-direction: column;
   min-height: 160px;
-  /* 手柄会伸到图的外面，给它留出命中的地方。 */
-  padding: 22px;
+  /* 手柄会伸到图的外面（44pt 命中区向框外探出 22px），给它留出足够的空间。 */
+  padding: var(--space-6);
 }
 
 /* 画布按原比例显示：宽度跟着容器、高度封顶到 60vh，替换元素会自己保持长宽比，
@@ -27,8 +31,11 @@
   width: auto;
   height: auto;
   max-width: 100%;
+  /* 移动端地址栏 / 软键盘变化时用可见视口，避免底部按钮被顶出屏幕。 */
   max-height: min(60vh, 560px);
+  max-height: min(60dvh, 560px);
   border-radius: var(--radius-xs);
+  -webkit-user-drag: none;
 }
 
 /* 框外压暗：开一个透明的「窗口」，用超大的阴影盖住其余部分。 */
@@ -118,7 +125,6 @@
   left: 0;
   cursor: ew-resize;
 }
-
 
 .image-editor-error {
   margin: var(--space-2) 0 0;

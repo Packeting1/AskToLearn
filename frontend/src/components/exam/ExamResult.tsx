@@ -69,6 +69,7 @@ export function ExamResult({
   const [printing, setPrinting] = useState<"paper" | "answers">();
   const [confirmingAnswers, setConfirmingAnswers] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [reloading, setReloading] = useState(false);
   const [observing, setObserving] = useState(false);
   const [observation, setObservation] = useState(exam.observation);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -218,16 +219,28 @@ export function ExamResult({
 
   if (error && !result) {
     return (
-      <section className="exam-overlay exam-result" role="dialog" aria-modal="true" aria-label="考试成绩">
+      <section className="exam-overlay exam-result exam-session" role="dialog" aria-modal="true" aria-label="考试成绩">
         <Alert type="warning" showIcon title={error} />
-        <Button onClick={onExit}>返回</Button>
+        <div className="exam-session-actions">
+          <Button
+            type="primary"
+            loading={reloading}
+            onClick={() => {
+              setReloading(true);
+              void load().finally(() => setReloading(false));
+            }}
+          >
+            重试
+          </Button>
+          <Button onClick={onExit}>返回</Button>
+        </div>
       </section>
     );
   }
   if (!result) {
     return (
       <section className="exam-overlay exam-result" role="dialog" aria-modal="true" aria-label="考试成绩">
-        <LoadingBlock className="learning-loading" />
+        <LoadingBlock label="正在取成绩" className="learning-loading" />
       </section>
     );
   }
@@ -334,7 +347,12 @@ export function ExamResult({
           onPrintAnswers={confirmPrintAnswers}
           onDownload={(withAnswers) => void download(withAnswers)}
           onRestart={() => void restart()}
-          onDelete={() => void deleteExam(exam.id).then(onExit)}
+          onDelete={() =>
+            void deleteExam(exam.id).then(
+              onExit,
+              (failure) => setError(failure instanceof Error ? failure.message : "这场考试没能删掉"),
+            )
+          }
           onClose={() => setMenuOpen(false)}
         />
       )}

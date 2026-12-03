@@ -51,7 +51,9 @@ export function SurveyField({ question, value, onChange }: SurveyFieldProps) {
             <button
               key={option}
               type="button"
-              aria-pressed={isPicked}
+              role={multi ? undefined : "radio"}
+              aria-checked={multi ? undefined : isPicked}
+              aria-pressed={multi ? isPicked : undefined}
               className={isPicked ? "survey-option is-picked" : "survey-option"}
               onClick={() => {
                 if (!multi) {

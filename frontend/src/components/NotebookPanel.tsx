@@ -225,13 +225,29 @@ export function NotebookPanel({
       <Input.Search
         allowClear
         aria-label="搜索笔记本"
+        enterKeyHint="search"
         placeholder="搜索摘录、备注、来源"
         value={input}
         onChange={(event) => setInput(event.target.value)}
       />
       {!items ? (
         failed ? (
-          <Alert type="error" showIcon title="无法读取笔记本，请确认后端已启动并开启了记忆功能。" />
+          <Alert
+            type="error"
+            showIcon
+            title="无法读取笔记本，请确认后端已启动并开启了记忆功能。"
+            action={
+              <Button
+                size="small"
+                onClick={() => {
+                  setFailed(false);
+                  void reload();
+                }}
+              >
+                重试
+              </Button>
+            }
+          />
         ) : (
           <LoadingBlock className="learning-loading" />
         )
@@ -242,7 +258,18 @@ export function NotebookPanel({
               共 {total} 条{items.length < total ? `，已显示 ${items.length} 条` : ""}
             </p>
           )}
-          {failed && <Alert type="warning" showIcon title="刷新失败，显示的是上一次的数据。" />}
+          {failed && (
+            <Alert
+              type="warning"
+              showIcon
+              title="刷新失败，显示的是上一次的数据。"
+              action={
+                <Button size="small" onClick={() => void reload()}>
+                  重试
+                </Button>
+              }
+            />
+          )}
           {items.length === 0 ? (
             <Empty
               image={Empty.PRESENTED_IMAGE_SIMPLE}

@@ -71,6 +71,33 @@ async function settle(times = 6): Promise<void> {
 }
 
 describe("useHistory", () => {
+  it("第一次读完列表后 loaded 为 true", async () => {
+    const history = await mount();
+    await waitFor(() => history.current().loaded);
+    expect(history.current().loaded).toBe(true);
+  });
+
+  it("本地存储读不出来时 loaded 也会置真，列表显示为空", async () => {
+    const request = {
+      error: new Error("no storage"),
+      onupgradeneeded: null as null | (() => void),
+      onsuccess: null as null | (() => void),
+      onerror: null as null | (() => void),
+      transaction: null,
+      result: undefined,
+    };
+    vi.stubGlobal("indexedDB", {
+      open: () => {
+        queueMicrotask(() => request.onerror?.());
+        return request;
+      },
+    } as unknown as IDBFactory);
+
+    const history = await mount();
+    await waitFor(() => history.current().loaded);
+    expect(history.current().items).toEqual([]);
+  });
+
   it("保存后出现在列表里，空会话不落库", async () => {
     const history = await mount();
     await act(() => history.current().save("empty", []));

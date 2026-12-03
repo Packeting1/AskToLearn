@@ -257,6 +257,63 @@ describe("设置里的连接和个人资料", () => {
     });
   });
 
+  it("首次启动的地址提示下，没改动也能保存退出引导", () => {
+    const handlers = mount({ hint: "请输入服务器上后端的地址" });
+    expect(button("保存")?.hasAttribute("disabled")).toBe(false);
+    act(() => button("保存")?.click());
+    expect(handlers.onSaveConfig).toHaveBeenCalledWith({
+      baseUrl: "http://127.0.0.1:8000",
+      token: "",
+    });
+  });
+
+  it("地址格式不对时就地提示，不把坏地址写进配置", () => {
+    const handlers = mount();
+    const input = document.querySelector<HTMLInputElement>(".settings-field input");
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+        input,
+        "ftp://192.168.1.10:8000",
+      );
+      input?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    // 输入时不立刻标红；点保存后才给原因。
+    expect(text()).not.toContain("地址要以 http:// 或 https:// 开头");
+    act(() => button("保存")?.click());
+    expect(text()).toContain("地址要以 http:// 或 https:// 开头");
+    expect(input?.getAttribute("aria-invalid")).toBe("true");
+    expect(handlers.onSaveConfig).not.toHaveBeenCalled();
+  });
+
+  it("没改动时保存禁用；保存失败给出原因，成功后给出确认", () => {
+    let fail = true;
+    const onSaveConfig = vi.fn(() => {
+      if (fail) throw new Error("本机存储写入失败");
+    });
+    mount({ onSaveConfig });
+    expect(button("保存")?.hasAttribute("disabled")).toBe(true);
+
+    const input = document.querySelector<HTMLInputElement>(".settings-field input");
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+        input,
+        "192.168.1.10:8000",
+      );
+      input?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(button("保存")?.hasAttribute("disabled")).toBe(false);
+
+    act(() => button("保存")?.click());
+    expect(text()).toContain("本机存储写入失败");
+    expect(onSaveConfig).toHaveBeenCalledTimes(1);
+
+    fail = false;
+    act(() => button("保存")?.click());
+    expect(onSaveConfig).toHaveBeenCalledTimes(2);
+    expect(text()).toContain("已保存");
+  });
+
   it("测试连接说清楚后端支持什么", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -269,6 +326,16 @@ describe("设置里的连接和个人资料", () => {
     act(() => button("测试连接")?.click());
     await flush();
     await vi.waitFor(() => expect(text()).toContain("连接成功，后端支持：图片提问、朗读、学习与记忆"));
+  });
+
+  it("测试连接失败时说清楚检查什么", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 503 })));
+    mount();
+    act(() => button("测试连接")?.click());
+    await flush();
+    await vi.waitFor(() =>
+      expect(text()).toContain("连不上这个地址，检查地址、网络和后端是否在运行"),
+    );
   });
 
   it("点资料卡进个人资料页", () => {

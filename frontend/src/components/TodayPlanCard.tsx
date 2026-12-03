@@ -11,7 +11,7 @@ interface TodayPlanCardProps {
 
 /** 欢迎页顶上的一张紧凑卡：今天做几项、完成几项，露出前两项的进度。 */
 export function TodayPlanCard({ plan, onOpen }: TodayPlanCardProps) {
-  const allDone = plan.done === plan.total;
+  const allDone = plan.total > 0 && plan.done === plan.total;
   return (
     <button type="button" className="today-plan" onClick={onOpen}>
       <span className="today-plan-head">

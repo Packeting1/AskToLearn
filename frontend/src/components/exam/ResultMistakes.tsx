@@ -5,10 +5,8 @@ import { useId, useState } from "react";
 import type { ExamAnswer, ExamMistake } from "../../lib/bankExam";
 import { mistakeAnswerLabel } from "../../lib/bankExam";
 import { mistakeDiscussionPrompt, stemPreview, yourAnswer } from "../../lib/examResult";
-import { BankMarkdown, QuestionImages } from "../BankParts";
+import { BankMarkdown, QuestionImages, optionLetter } from "../BankParts";
 import { Fold } from "./ResultParts";
-
-const LETTERS = "ABCDEFGH";
 
 /** 失分题里的选项：只读，标出正确答案和学生的选择，方便直接对照。 */
 function MistakeOptions({ mistake }: { mistake: ExamMistake }) {
@@ -25,7 +23,7 @@ function MistakeOptions({ mistake }: { mistake: ExamMistake }) {
           .join(" ");
         return (
           <li key={index} className={classes}>
-            <span className="bank-letter">{LETTERS[index] ?? index + 1}</span>
+            <span className="bank-letter">{optionLetter(index)}</span>
             <span className="bank-option-text">
               <BankMarkdown text={option} />
             </span>

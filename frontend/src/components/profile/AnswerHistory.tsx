@@ -11,7 +11,7 @@ import {
 } from "../../lib/answers";
 import { formatDuration } from "../../lib/insights";
 import { fetchLearning } from "../../lib/learning";
-import { LoadingBlock } from "../Loading";
+import { Skeleton, SkeletonGroup } from "../Loading";
 import { Markdown } from "../Markdown";
 import { Sheet } from "../settings/Sheet";
 
@@ -41,6 +41,21 @@ function when(at: string): string {
     minute: "2-digit",
     hour12: false,
   });
+}
+
+/** 首次进入用骨架，而不是把页面换成一行转圈：卡片高度先占住，读回来时不跳。 */
+function AnswerSkeleton() {
+  return (
+    <SkeletonGroup label="正在读取答题记录" className="answer-skeleton">
+      {[0, 1, 2].map((index) => (
+        <div key={index} className="answer-card">
+          <Skeleton width="34%" height={12} />
+          <Skeleton width={index === 2 ? "62%" : "88%"} height={15} />
+          <Skeleton width="46%" height={13} />
+        </div>
+      ))}
+    </SkeletonGroup>
+  );
 }
 
 function AnswerCard({ record, onAsk }: { record: AnswerRecord; onAsk: (text: string) => void }) {
@@ -161,7 +176,9 @@ export function AnswerHistory({ onClose, onBack, onAsk }: AnswerHistoryProps) {
         before: last.at,
       });
       if (found === undefined) {
-        setPage((current) => (current ? { ...current, missing: true } : current));
+        setPage((current) =>
+          current?.key === key ? { ...current, missing: true } : current,
+        );
         return;
       }
       // `at` 只精确到秒，同一秒里的几条会跨页重复，按 id 去重。
@@ -169,7 +186,7 @@ export function AnswerHistory({ onClose, onBack, onAsk }: AnswerHistoryProps) {
       const added = found.items.filter((item) => !seen.has(item.id));
       if (added.length === 0) setExhaustedKey(key);
       setPage((current) =>
-        current
+        current?.key === key
           ? { ...current, items: [...current.items, ...added], total: found.total }
           : current,
       );
@@ -205,7 +222,9 @@ export function AnswerHistory({ onClose, onBack, onAsk }: AnswerHistoryProps) {
                 options={FILTERS}
                 onChange={(value) => setFilter(value as Filter)}
               />
-              {page && <span className="settings-footnote">共 {page.total} 条</span>}
+              {page?.key === key && (
+                <span className="settings-footnote">共 {page.total} 条</span>
+              )}
             </div>
             {failedKey === key ? (
               <Alert
@@ -219,7 +238,7 @@ export function AnswerHistory({ onClose, onBack, onAsk }: AnswerHistoryProps) {
                 }
               />
             ) : loading || !page ? (
-              <LoadingBlock className="answer-loading" />
+              <AnswerSkeleton />
             ) : page.items.length === 0 ? (
               <Empty description="还没有答题记录，做题时答过的题会记在这里" />
             ) : (

@@ -93,6 +93,7 @@ export function BankPanel({
   const [papers, setPapers] = useState<BankPaper[]>();
   const [topics, setTopics] = useState<ChapterTopics[]>();
   const [failed, setFailed] = useState(false);
+  const [reload, setReload] = useState(0);
   const [results, setResults] = useState<Record<string, Attempt>>({});
   /** 练习页签：抽过的题按顺序留着，左右方向键能往回翻。 */
   const [walk, setWalk] = useState<{ pages: Page[]; at: number }>({ pages: [], at: -1 });
@@ -155,7 +156,7 @@ export function BankPanel({
       },
     );
     return () => controller.abort();
-  }, [open, subject]);
+  }, [open, subject, reload]);
 
   // 起手按钮「做一套模拟考」要直接落到模拟考页签。渲染期对齐一次就够，
   // 放进 effect 会多一轮渲染，也会触发 set-state-in-effect。
@@ -260,6 +261,10 @@ export function BankPanel({
 
   /** 点一条搜索结果：接在抽过的题后面，方向键照样能往回翻。 */
   async function openFound(question: BankQuestion) {
+    // 正在抽的题还没回来时先取消，否则两页会先后落到同一处、顺序也说不清。
+    drawRequest.current?.abort();
+    setDrawing(false);
+    setNotice(undefined);
     try {
       const loaded = await loadPage(question);
       setEnter("next");
@@ -270,6 +275,9 @@ export function BankPanel({
   }
 
   function back() {
+    // 往回翻时别让还在路上的下一页把它顶掉。
+    drawRequest.current?.abort();
+    setDrawing(false);
     setEnter("prev");
     setWalk((current) => ({ ...current, at: current.at - 1 }));
   }
@@ -281,7 +289,7 @@ export function BankPanel({
       onChange={(event) => search.setQuery(event.target.value)}
       placeholder={embedding ? "描述题意找题，如「先换元再求极限」" : "搜题干里的关键词"}
       aria-label="搜索真题"
-      prefix={<span className="bank-search-icon">🔍</span>}
+      prefix={<span className="bank-search-icon" aria-hidden="true">🔍</span>}
     />
   );
   const searching = search.query.trim() !== "";
@@ -323,9 +331,36 @@ export function BankPanel({
           />
           <span>推荐：我的薄弱点</span>
         </label>
-        {walk.pages.length > 0 && <Button onClick={() => setWalk({ pages: [], at: -1 })}>重新开始</Button>}
+        {walk.pages.length > 0 && (
+          <Button
+            onClick={() => {
+              drawRequest.current?.abort();
+              setDrawing(false);
+              setWalk({ pages: [], at: -1 });
+            }}
+          >
+            重新开始
+          </Button>
+        )}
       </div>
-      {failed && <Alert type="warning" showIcon title="题库读不出来，确认后端已导入真题。" />}
+      {failed && (
+        <Alert
+          type="warning"
+          showIcon
+          title="题库读不出来，确认后端已导入真题。"
+          action={
+            <Button
+              size="small"
+              onClick={() => {
+                setFailed(false);
+                setReload((value) => value + 1);
+              }}
+            >
+              重试
+            </Button>
+          }
+        />
+      )}
       {notice && <Alert type="info" showIcon title={notice} />}
       {weak && weakNote && <p className="bank-note">{weakNote}</p>}
       {marks.failed && <p className="bank-note">标记没能读出来，收藏和「不确定」暂时不能改。</p>}
@@ -365,7 +400,10 @@ export function BankPanel({
     <Drawer
       open={open}
       onClose={() => {
-        // 面板关了草稿也收起来，重开时不会自己弹出来；笔迹还留着。
+        // 面板关了草稿和筛选面板也收起来，重开时不会自己弹出来；笔迹还留着。
+        drawRequest.current?.abort();
+        setDrawing(false);
+        setFilterSheet(false);
         setDraft(undefined);
         onClose();
       }}

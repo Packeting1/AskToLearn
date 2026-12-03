@@ -16,7 +16,7 @@
   width: 8%;
   height: 28%;
   background: currentColor;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   opacity: 0.15;
   transform: rotate(calc(var(--i) * 30deg));
   /* 绕整个指示器的中心转：辐条自己高度的 50% / 28% 就是半径。 */

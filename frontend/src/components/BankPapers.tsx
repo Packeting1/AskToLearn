@@ -47,39 +47,54 @@ export function BankPapers({
 }: Props) {
   const [papers, setPapers] = useState<BankPaper[]>();
   const [failed, setFailed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [notice, setNotice] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [opening, setOpening] = useState<string>();
   const [paper, setPaper] = useState<{ detail: PaperDetail; at: number }>();
   const [enter, setEnter] = useState<"next" | "prev">();
   /** 每份卷看到第几题：回列表再进来接着上次那页，不用从头翻。 */
   const positions = useRef<Record<string, number>>({});
+  // 同一帧里的第二次点击读到的 busy 还是 false。
+  const openingRef = useRef(false);
 
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
     void fetchPapers(undefined, controller.signal).then(
       (list) => {
-        if (!controller.signal.aborted) setPapers(list);
+        if (controller.signal.aborted) return;
+        setPapers(list);
+        setFailed(false);
       },
       () => {
         if (!controller.signal.aborted) setFailed(true);
       },
     );
     return () => controller.abort();
-  }, [active]);
+  }, [active, reloadKey]);
 
   async function open(id: string) {
+    if (openingRef.current) return;
+    openingRef.current = true;
     setBusy(true);
+    setOpening(id);
     setNotice(undefined);
     try {
       setEnter(undefined);
       const detail = await fetchPaper(id);
-      const last = Math.max(0, pagesOf(detail).length - 1);
-      setPaper({ detail, at: Math.min(positions.current[id] ?? 0, last) });
+      const pages = pagesOf(detail);
+      if (pages.length === 0) {
+        setNotice("这份试卷里还没有题目。");
+        return;
+      }
+      setPaper({ detail, at: Math.min(positions.current[id] ?? 0, pages.length - 1) });
     } catch (failure) {
       setNotice(failure instanceof Error ? failure.message : "试卷打不开，检查后端是否已导入题库。");
     } finally {
+      openingRef.current = false;
       setBusy(false);
+      setOpening(undefined);
     }
   }
 
@@ -101,7 +116,7 @@ export function BankPapers({
           <Button type="link" onClick={() => setPaper(undefined)}>
             ← 试卷列表
           </Button>
-          <strong>{paper.detail.paper.title}</strong>
+          <strong title={paper.detail.paper.title}>{paper.detail.paper.title}</strong>
           <span className="bank-paper-meta">
             {paper.detail.paper.questions} 题
             {paper.detail.paper.score_total ? ` · ${paper.detail.paper.score_total} 分` : ""}
@@ -154,7 +169,24 @@ export function BankPapers({
   return (
     <div className="bank-pane">
       {notice && <Alert type="info" showIcon title={notice} />}
-      {failed && <Alert type="warning" showIcon title="题库读不出来，确认后端已导入真题。" />}
+      {failed && (
+        <Alert
+          type="warning"
+          showIcon
+          title="题库读不出来，确认后端已导入真题。"
+          action={
+            <Button
+              size="small"
+              onClick={() => {
+                setFailed(false);
+                setReloadKey((value) => value + 1);
+              }}
+            >
+              重试
+            </Button>
+          }
+        />
+      )}
       {!papers && !failed && (
         <SkeletonGroup label="正在读取试卷列表">
           {SUBJECTS.map((item) => (
@@ -179,7 +211,12 @@ export function BankPapers({
               <h4>{item.label}</h4>
               <div className="bank-paper-years">
                 {list.map((entry) => (
-                  <Button key={entry.id} onClick={() => void open(entry.id)} disabled={busy}>
+                  <Button
+                    key={entry.id}
+                    loading={opening === entry.id}
+                    onClick={() => void open(entry.id)}
+                    disabled={busy}
+                  >
                     {entry.year}
                   </Button>
                 ))}

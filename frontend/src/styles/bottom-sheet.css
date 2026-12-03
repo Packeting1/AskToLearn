@@ -1,11 +1,11 @@
 /* 底部面板和里面的胶囊选项。圆角、间距、动效全部取 App.css 的 tokens。 */
 
-.bottom-sheet.ant-drawer {
+.bottom-sheet-root.ant-drawer {
   z-index: 1200;
 }
 
 /* 高度由内容决定，最多占可见视口的八成；软键盘弹出时跟着 --vv-height 缩。 */
-.bottom-sheet .ant-drawer-content-wrapper {
+.bottom-sheet-root .ant-drawer-content-wrapper {
   height: auto !important;
   max-height: calc(var(--vv-height, 100dvh) * 0.82);
   overflow: hidden;
@@ -13,18 +13,38 @@
   box-shadow: var(--shadow-sheet);
 }
 
-.bottom-sheet .ant-drawer-content {
+/* antd 6 把面板内容挂成 .ant-drawer-section（className 落在这里），不再是 .ant-drawer-content。 */
+.bottom-sheet.ant-drawer-section {
   display: flex;
   flex-direction: column;
   max-height: inherit;
   background: var(--panel);
 }
 
-/* 顶上一条小把手：告诉人这是能收下去的面板。 */
+/* 拖动期间提前建好合成层，松手后去掉，别长期占显存。 */
+.bottom-sheet-root .ant-drawer-content-wrapper[data-dragging="true"] {
+  will-change: transform;
+}
+
+/* 顶上一条小把手：告诉人这是能收下去的面板。整条标题栏都能往下拖。 */
 .bottom-sheet .ant-drawer-header {
   position: relative;
   padding: var(--space-4) var(--space-4) var(--space-2) !important;
   border-bottom: 0 !important;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .bottom-sheet .ant-drawer-header {
+    cursor: grab;
+  }
+
+  .bottom-sheet-root .ant-drawer-content-wrapper[data-dragging="true"] .ant-drawer-header {
+    cursor: grabbing;
+  }
 }
 
 .bottom-sheet .ant-drawer-header::before {

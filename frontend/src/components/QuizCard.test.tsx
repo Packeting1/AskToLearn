@@ -86,6 +86,15 @@ describe("QuizCard", () => {
     expect(host.querySelectorAll(".is-wrong")).toHaveLength(0);
   });
 
+  it("快速连点两个选项只交一次作答", () => {
+    const { onAnswer } = render(call("input-available"));
+    act(() => {
+      options()[1].click();
+      options()[2].click();
+    });
+    expect(onAnswer).toHaveBeenCalledOnce();
+  });
+
   it("耗时从卡片变成可作答起算，不是从挂载起", () => {
     const { onAnswer, view } = render(call("input-streaming", { input: undefined }));
     now = 5000;
@@ -131,6 +140,23 @@ describe("QuizCard", () => {
     expect(options()).toHaveLength(0);
     act(() => button("跳过")?.click());
     expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ skipped: true });
+  });
+
+  it("短选项在宽卡片里自动分列，列数能整除选项数", () => {
+    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+      configurable: true,
+      get: () => 400,
+    });
+    try {
+      render(call("input-available"));
+      const group = host.querySelector<HTMLElement>(".quiz-options");
+      expect(group?.classList.contains("is-grid")).toBe(true);
+      expect(group?.style.getPropertyValue("--option-columns")).toBe("3");
+    } finally {
+      if (original) Object.defineProperty(HTMLElement.prototype, "clientWidth", original);
+      else Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
+    }
   });
 
   it("选项按钮可用键盘聚焦，整组带标签", () => {

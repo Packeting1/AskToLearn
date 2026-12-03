@@ -188,4 +188,33 @@ describe("useSwipe", () => {
     render();
     expect(document.querySelector<HTMLElement>("#surface")?.style.touchAction).toBe("pan-y");
   });
+
+  it("跟手帧直接写 transform / opacity，不再写会继承的 CSS 变量", () => {
+    render();
+    const surface = document.querySelector<HTMLElement>("#surface")!;
+    fire(document.querySelector("#text")!, "pointerdown", 200, 200, 0);
+    fire(window, "pointermove", 100, 200, 100);
+    act(() => vi.advanceTimersByTime(20));
+
+    expect(surface.style.transform).toContain("translate3d(-");
+    expect(Number(surface.style.opacity)).toBeGreaterThan(0);
+    expect(Number(surface.style.opacity)).toBeLessThan(1);
+    expect(surface.style.getPropertyValue("--swipe-x")).toBe("");
+    expect(surface.style.getPropertyValue("--swipe-o")).toBe("");
+  });
+
+  it("结束后恢复元素原有的内联 transform / opacity", () => {
+    render();
+    const surface = document.querySelector<HTMLElement>("#surface")!;
+    surface.style.transform = "translateX(6px)";
+    surface.style.opacity = "0.9";
+    swipe("#text", -90);
+    // settle 帧也直接写 transform / opacity：向左滑出 40px 并淡出。
+    expect(surface.style.transform).toBe("translate3d(-40px, 0, 0)");
+    expect(surface.style.opacity).toBe("0");
+    settleTimers();
+
+    expect(surface.style.transform).toBe("translateX(6px)");
+    expect(surface.style.opacity).toBe("0.9");
+  });
 });

@@ -227,13 +227,39 @@ export function LearningPanel({
     >
       {!view || !groups ? (
         failed ? (
-          <Alert type="error" showIcon title="无法读取学习数据，请确认后端已启动并开启了记忆功能。" />
+          <Alert
+            type="error"
+            showIcon
+            title="无法读取学习数据，请确认后端已启动并开启了记忆功能。"
+            action={
+              <Button
+                size="small"
+                onClick={() => {
+                  setFailed(false);
+                  void reload();
+                }}
+              >
+                重试
+              </Button>
+            }
+          />
         ) : (
           <LoadingBlock className="learning-loading" />
         )
       ) : (
         <>
-          {failed && <Alert type="warning" showIcon title="刷新失败，显示的是上一次的数据。" />}
+          {failed && (
+            <Alert
+              type="warning"
+              showIcon
+              title="刷新失败，显示的是上一次的数据。"
+              action={
+                <Button size="small" onClick={() => void reload()}>
+                  重试
+                </Button>
+              }
+            />
+          )}
           <div ref={anchor} />
           <Tabs
             activeKey={tab}

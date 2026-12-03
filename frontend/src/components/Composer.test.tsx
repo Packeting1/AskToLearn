@@ -62,6 +62,20 @@ async function type(value: string) {
   });
 }
 
+describe("Composer 的状态提示", () => {
+  it("画板没有内容时给一句失败提示，并在读屏里作为状态播报", async () => {
+    draw({ onQuoteBoard: async () => undefined });
+    const button = container.querySelector<HTMLButtonElement>('button[aria-label="画板"]')!;
+    await act(async () => {
+      button.click();
+      await Promise.resolve();
+    });
+
+    const status = container.querySelector('[role="status"]');
+    expect(status?.textContent).toBe("画板里还没有内容");
+  });
+});
+
 describe("Composer 的草稿", () => {
   it("没传 draftKey 时不存草稿", async () => {
     draw();

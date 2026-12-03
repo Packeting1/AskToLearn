@@ -8,7 +8,7 @@ import {
 import { Attachments, type AttachmentsProps, Sender } from "@ant-design/x";
 import { Button, Flex, type GetRef, Segmented, Tooltip, Typography, Upload } from "antd";
 import type { FileUIPart } from "ai";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { ImageEditor } from "./ImageEditor";
 import { type Capabilities, transcribe } from "../lib/api";
@@ -92,6 +92,31 @@ function placeholderFor(sendShortcut: SendShortcut): string {
 
 function formatSeconds(total: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
+/** 输入条左侧的一颗文字工具：桌面靠 Tooltip 解释，触屏靠可见文字和 aria-label。 */
+function ToolButton({
+  title,
+  label,
+  icon,
+  disabled,
+  onClick,
+  children,
+}: {
+  title: string;
+  label: string;
+  icon: ReactNode;
+  disabled?: boolean;
+  onClick: () => void;
+  children?: ReactNode;
+}) {
+  return (
+    <Tooltip title={title}>
+      <Button type="text" aria-label={label} icon={icon} disabled={disabled} onClick={onClick}>
+        {children}
+      </Button>
+    </Tooltip>
+  );
 }
 
 export function Composer({
@@ -317,6 +342,7 @@ export function Composer({
   const status = [
     phase === "recording" ? `录音中 ${formatSeconds(seconds)}，点停止结束` : undefined,
     phase === "transcribing" ? "识别中…" : undefined,
+    preparing > 0 ? "正在处理图片…" : undefined,
     notice,
     busy && canSend
       ? `按 ${sendShortcut === "ctrl" ? "Ctrl+Enter" : "Enter"} 停止当前回答并发送`
@@ -450,55 +476,43 @@ export function Composer({
       prefix={
         (
           <Flex align="center" gap={4}>
-            <Tooltip title="下一次提问的讲解细度：速览只给结论，详解写出每一步">
-              <Button
-                type="text"
-                aria-label="讲解细度"
-                icon={<ReadOutlined />}
-                onClick={() => setDetailOpen((open) => !open)}
-              >
-                {detailLabel(detail)}
-              </Button>
-            </Tooltip>
+            <ToolButton
+              title="下一次提问的讲解细度：速览只给结论，详解写出每一步"
+              label="讲解细度"
+              icon={<ReadOutlined />}
+              onClick={() => setDetailOpen((open) => !open)}
+            >
+              {detailLabel(detail)}
+            </ToolButton>
             {capabilities.thinking && (
-              <Tooltip title="下一次提问的思考强度，越深越准，出第一个字也越慢">
-                <Button
-                  type="text"
-                  aria-label="思考强度"
-                  icon={<BulbOutlined />}
-                  onClick={() => setThinkingOpen((open) => !open)}
-                >
-                  {thinkingLabel(thinking)}
-                </Button>
-              </Tooltip>
+              <ToolButton
+                title="下一次提问的思考强度，越深越准，出第一个字也越慢"
+                label="思考强度"
+                icon={<BulbOutlined />}
+                onClick={() => setThinkingOpen((open) => !open)}
+              >
+                {thinkingLabel(thinking)}
+              </ToolButton>
             )}
             {capabilities.vision && onQuoteBoard && (
-              <Tooltip title="把现在的画板发给模型一起看">
-                <Button
-                  type="text"
-                  aria-label="画板"
-                  icon={<HighlightOutlined />}
-                  disabled={toolsBusy || images.length >= MAX_IMAGES}
-                  onClick={() => void quoteBoard()}
-                >
-                  画板
-                </Button>
-              </Tooltip>
+              <ToolButton
+                title="把现在的画板发给模型一起看"
+                label="画板"
+                icon={<HighlightOutlined />}
+                disabled={toolsBusy || images.length >= MAX_IMAGES}
+                onClick={() => void quoteBoard()}
+              >
+                画板
+              </ToolButton>
             )}
             {capabilities.vision && (
-              <Tooltip
+              <ToolButton
                 title={images.length >= MAX_IMAGES ? `最多 ${MAX_IMAGES} 张图片` : "添加图片"}
-              >
-                <Button
-                  type="text"
-                  aria-label="添加图片"
-                  icon={<PictureOutlined />}
-                  disabled={toolsBusy || images.length >= MAX_IMAGES}
-                  onClick={() =>
-                    attachmentsRef.current?.select({ accept: "image/*", multiple: true })
-                  }
-                />
-              </Tooltip>
+                label="添加图片"
+                icon={<PictureOutlined />}
+                disabled={toolsBusy || images.length >= MAX_IMAGES}
+                onClick={() => attachmentsRef.current?.select({ accept: "image/*", multiple: true })}
+              />
             )}
           </Flex>
         )
@@ -527,7 +541,12 @@ export function Composer({
       footer={
         <>
           {status && (
-            <Typography.Text type={phase === "recording" ? "danger" : "secondary"}>
+            <Typography.Text
+              type={phase === "recording" ? "danger" : "secondary"}
+              // 录音计时每秒都变；这时不挂 live region，免得读屏一直念。其余状态（识别、图片处理、失败）要读出来。
+              role={phase === "recording" ? undefined : "status"}
+              aria-live={phase === "recording" ? "off" : "polite"}
+            >
               {status}
             </Typography.Text>
           )}

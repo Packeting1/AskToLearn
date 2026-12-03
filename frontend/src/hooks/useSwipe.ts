@@ -38,8 +38,8 @@ function reducedMotion(): boolean {
 
 /**
  * 在元素上识别触屏的左右划：纵向滚动不受影响，横着划时页面跟手位移，
- * 松手判成翻页就先向外滑出再回调，没过阈值就弹回。位移由 `[data-swiping]` 的样式用
- * `--swipe-x` / `--swipe-o` 画，只动 transform 和 opacity。
+ * 松手判成翻页就先向外滑出再回调，没过阈值就弹回。位移直接写元素的 transform / opacity：
+ * CSS 变量会继承，改一次就让整棵子树重算样式，内容越多跟手越慢。
  */
 export function useSwipe(ref: RefObject<HTMLElement | null>, options: SwipeOptions): void {
   const latest = useRef(options);
@@ -79,13 +79,26 @@ function attach(element: HTMLElement, latest: RefObject<SwipeOptions>): () => vo
   let frame = 0;
   let offset = 0;
   let timer: number | undefined;
+  /** 手势开始前元素自己的内联样式：结束时原样还回去，不能把调用方的 transform / opacity 删掉。 */
+  let original: { transform: string; opacity: string } | undefined;
 
   const timestamp = (event: PointerEvent) => event.timeStamp || performance.now();
 
   function paint() {
     frame = 0;
-    element.style.setProperty("--swipe-x", `${offset}px`);
-    element.style.setProperty("--swipe-o", String(Math.max(0.5, 1 - Math.abs(offset) / 200)));
+    element.style.transform = `translate3d(${offset}px, 0, 0)`;
+    element.style.opacity = String(Math.max(0.5, 1 - Math.abs(offset) / 200));
+  }
+
+  function rememberStyle() {
+    original ??= { transform: element.style.transform, opacity: element.style.opacity };
+  }
+
+  function restoreStyle() {
+    if (!original) return;
+    element.style.transform = original.transform;
+    element.style.opacity = original.opacity;
+    original = undefined;
   }
 
   function clearVisual() {
@@ -95,8 +108,7 @@ function attach(element: HTMLElement, latest: RefObject<SwipeOptions>): () => vo
     locked = undefined;
     element.removeAttribute("data-swiping");
     element.removeAttribute("data-swipe-settle");
-    element.style.removeProperty("--swipe-x");
-    element.style.removeProperty("--swipe-o");
+    restoreStyle();
   }
 
   function settle(x: number, opacity: number, done: () => void) {
@@ -104,8 +116,8 @@ function attach(element: HTMLElement, latest: RefObject<SwipeOptions>): () => vo
     frame = 0;
     element.setAttribute("data-swiping", "");
     element.setAttribute("data-swipe-settle", "");
-    element.style.setProperty("--swipe-x", `${x}px`);
-    element.style.setProperty("--swipe-o", String(opacity));
+    element.style.transform = `translate3d(${x}px, 0, 0)`;
+    element.style.opacity = String(opacity);
     timer = window.setTimeout(() => {
       timer = undefined;
       clearVisual();
@@ -165,6 +177,7 @@ function attach(element: HTMLElement, latest: RefObject<SwipeOptions>): () => vo
       if (latest.current.canSwipe && !latest.current.canSwipe(side)) return;
       locked = side;
       dragging = true;
+      rememberStyle();
       element.setAttribute("data-swiping", "");
     }
     offset = dragOffset(dx);

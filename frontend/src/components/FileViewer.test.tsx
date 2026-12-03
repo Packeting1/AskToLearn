@@ -122,6 +122,109 @@ describe("FileViewer 图片", () => {
     expect(host.textContent).toContain("打不开这张图片");
   });
 
+  it("图片加载后可以放大、复位，手势层只在图片上接管指针", () => {
+    render(new File(["x"], "板书.png"));
+    const image = host.querySelector("img")!;
+    const stage = host.querySelector<HTMLElement>(".reader-image")!;
+    Object.defineProperty(stage, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({
+        left: 0,
+        top: 0,
+        width: 300,
+        height: 200,
+        right: 300,
+        bottom: 200,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }),
+    });
+    act(() => image.dispatchEvent(new Event("load")));
+    expect(host.querySelector(".reader-image-gesture")).not.toBeNull();
+
+    const zoomIn = host.querySelector<HTMLButtonElement>('[aria-label="放大图片"]');
+    act(() => zoomIn?.click());
+    expect(image.style.transform).toBe("translate3d(0px, 0px, 0) scale(2)");
+
+    const reset = host.querySelector<HTMLButtonElement>('[aria-label="重置图片缩放"]');
+    act(() => reset?.click());
+    expect(image.style.transform).toBe("translate3d(0px, 0px, 0) scale(1)");
+  });
+
+  it("放大后单指拖动平移，跟着手指且夹在边界内", () => {
+    render(new File(["x"], "板书.png"));
+    const image = host.querySelector("img")!;
+    const stage = host.querySelector<HTMLElement>(".reader-image")!;
+    const rect = {
+      left: 0,
+      top: 0,
+      width: 300,
+      height: 200,
+      right: 300,
+      bottom: 200,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    };
+    Object.defineProperty(stage, "getBoundingClientRect", { configurable: true, value: () => rect });
+    act(() => image.dispatchEvent(new Event("load")));
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="放大图片"]')?.click());
+
+    const layer = host.querySelector<HTMLElement>(".reader-image-gesture")!;
+    Object.defineProperty(layer, "getBoundingClientRect", { configurable: true, value: () => rect });
+    const pointer = (type: string, x: number, y: number) =>
+      act(() =>
+        void layer.dispatchEvent(
+          new PointerEvent(type, {
+            pointerId: 1,
+            pointerType: "touch",
+            clientX: x,
+            clientY: y,
+            buttons: 1,
+            bubbles: true,
+          }),
+        ),
+      );
+
+    pointer("pointerdown", 150, 100);
+    pointer("pointermove", 180, 120);
+    pointer("pointerup", 180, 120);
+    expect(image.style.transform).toBe("translate3d(30px, 20px, 0) scale(2)");
+
+    pointer("pointerdown", 150, 100);
+    pointer("pointermove", 5000, 5000);
+    pointer("pointerup", 5000, 5000);
+    expect(image.style.transform).toBe("translate3d(150px, 100px, 0) scale(2)");
+  });
+
+  it("进入框选时退出缩放，框选的坐标仍相对原图", () => {
+    render(new File(["x"], "板书.png"));
+    const image = host.querySelector("img")!;
+    Object.defineProperty(host.querySelector<HTMLElement>(".reader-image")!, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({
+        left: 0,
+        top: 0,
+        width: 300,
+        height: 200,
+        right: 300,
+        bottom: 200,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }),
+    });
+    act(() => image.dispatchEvent(new Event("load")));
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="放大图片"]')?.click());
+    expect(image.style.transform).toContain("scale(2)");
+
+    act(() => buttonByText("框选")?.click());
+    expect(image.style.transform).toBe("translate3d(0px, 0px, 0) scale(1)");
+    expect(host.querySelector(".reader-image-gesture")).toBeNull();
+    expect(host.querySelector(".crop-stub")).not.toBeNull();
+  });
+
   it("框选：裁出来的图交给调用方，并退出框选", async () => {
     const cropped = new File(["c"], "文件选区.png");
     mocks.cropImage.mockResolvedValue(cropped);

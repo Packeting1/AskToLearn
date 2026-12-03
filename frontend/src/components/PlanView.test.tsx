@@ -168,6 +168,27 @@ describe("PlanView", () => {
     expect(bar?.querySelector("span")?.getAttribute("style")).toContain("scaleX(0.5)");
   });
 
+  it("上一次进度还没回来时连点，只发一次 PATCH", async () => {
+    let release: () => void = () => {};
+    change = async (action) => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await action();
+    };
+    await mount();
+
+    act(() => {
+      byLabel("提高进度：做真题")?.click();
+      byLabel("提高进度：做真题")?.click();
+    });
+    expect(calls.some((call) => call.method === "PATCH")).toBe(false);
+
+    await act(async () => release());
+    await flush();
+    expect(calls.filter((call) => call.method === "PATCH")).toHaveLength(1);
+  });
+
   it("勾选走 done，100% 的项不能再加", async () => {
     await mount();
 

@@ -81,6 +81,7 @@ def test_capabilities_reflect_configuration() -> None:
         "bank": False,
         "embedding": False,
         "suggest": True,
+        "assist": True,
     }
 
     full = TestClient(create_app(_settings(llm_vision=False), stt=FakeSTT(), tts=FakeTTS()))
@@ -98,6 +99,7 @@ def test_capabilities_reflect_configuration() -> None:
         "bank": False,
         "embedding": False,
         "suggest": True,
+        "assist": True,
     }
 
 

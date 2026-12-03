@@ -98,6 +98,7 @@ def test_save_takes_effect_immediately_and_persists_across_restarts() -> None:
         "bank": False,
         "embedding": False,
         "suggest": True,
+        "assist": True,
     }
 
     response = client.put(
@@ -132,6 +133,7 @@ def test_save_takes_effect_immediately_and_persists_across_restarts() -> None:
         "bank": False,
         "embedding": False,
         "suggest": True,
+        "assist": True,
     }
 
     saved = json.loads(_config_file().read_text(encoding="utf-8"))
@@ -154,6 +156,7 @@ def test_save_takes_effect_immediately_and_persists_across_restarts() -> None:
         "bank": False,
         "embedding": False,
         "suggest": True,
+        "assist": True,
     }
     assert (
         restarted.get("/admin/api/config").json()["values"]["tts_ref_audio"]

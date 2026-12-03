@@ -30,6 +30,7 @@ import { ActionSuggestionCard } from "./ActionSuggestionCard";
 import { BankCard } from "./BankCard";
 import { QuizCard } from "./QuizCard";
 import { Thinking } from "./Thinking";
+import { TodayBrief, type TeacherBrief } from "./TodayBrief";
 import { TodayPlanCard } from "./TodayPlanCard";
 import { VisualFrame } from "./VisualFrame";
 
@@ -59,6 +60,8 @@ interface MessageListProps {
   starters?: Starter[];
   /** 欢迎页顶上的「今天计划」卡；没有计划就不给。 */
   todayPlan?: TodayPlan | null;
+  /** 欢迎页最上面的一行老师状态：到期、倒计时、上次来过。 */
+  brief?: TeacherBrief;
   onStart?: (text: string) => void;
   /** 重新生成最后一条回答；不传就没有这个按钮。 */
   onRegenerate?: () => void;
@@ -417,11 +420,12 @@ function isShown(block: AnswerBlock, showThinking: boolean): boolean {
 interface EmptyStateProps {
   starters: Starter[];
   todayPlan: TodayPlan | null;
+  brief?: TeacherBrief;
   onStart: (text: string) => void;
   onAction?: (action: UiAction) => boolean;
 }
 
-function EmptyState({ starters, todayPlan, onStart, onAction }: EmptyStateProps) {
+function EmptyState({ starters, todayPlan, brief, onStart, onAction }: EmptyStateProps) {
   return (
     <div className="welcome">
       {/* borderless：默认的 filled 会给欢迎语套一张浅灰卡片，像落地页上的横幅；
@@ -432,6 +436,13 @@ function EmptyState({ starters, todayPlan, onStart, onAction }: EmptyStateProps)
         title="遇到不会的题目，直接问我"
         description="文字、语音、拍照都可以；回答会边生成边显示，需要时可以朗读。"
       />
+      {brief && (
+        <TodayBrief
+          brief={brief}
+          onReview={() => onAction?.("start_review")}
+          onPlan={() => onAction?.("open_plan")}
+        />
+      )}
       {todayPlan && <TodayPlanCard plan={todayPlan} onOpen={() => onAction?.("open_plan")} />}
       {starters.length > 0 && (
         <div className="starters" role="group" aria-label="起手问题">
@@ -467,6 +478,7 @@ export function MessageList({
   scrollToMessageId,
   starters = [],
   todayPlan = null,
+  brief,
   onStart = () => {},
   onRegenerate,
   onBookmarkAnswer,
@@ -505,7 +517,15 @@ export function MessageList({
     if (!showWelcome) {
       return <p className="btw-hint">在输入框里顺便问一句，这段对话不会影响主会话。</p>;
     }
-    return <EmptyState starters={starters} todayPlan={todayPlan} onStart={onStart} onAction={onAction} />;
+    return (
+      <EmptyState
+        starters={starters}
+        todayPlan={todayPlan}
+        brief={brief}
+        onStart={onStart}
+        onAction={onAction}
+      />
+    );
   }
 
   return (

@@ -15,6 +15,7 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const CAPABILITIES: Capabilities = { ...NO_CAPABILITIES, learning: true, boardGlance: true };
 const SUMMARY: LearningSummary = {
   dueNames: [],
+  weakTopics: [],
   dueCount: 0,
   hasConfusion: true,
   needsPlan: false,

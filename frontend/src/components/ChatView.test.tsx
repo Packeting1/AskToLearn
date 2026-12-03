@@ -909,3 +909,82 @@ describe("ChatView 的出错重试、断网与追问", () => {
     await tick();
   });
 });
+
+describe("ChatView 的「没懂」", () => {
+  const answered: UIMessage[] = [
+    { id: "u0", role: "user", parts: [{ type: "text", text: "讲讲极限" }] },
+    {
+      id: "a0",
+      role: "assistant",
+      parts: [{ type: "text", text: "极限是……\n\n趋近于某个值。" }],
+    },
+  ];
+
+  /** 选中助手回答里的文字，等操作条浮出来。 */
+  async function selectAnswer() {
+    await tick();
+    const target = host.querySelector('.answer[data-message-id="a0"] .markdown')!;
+    const range = document.createRange();
+    range.selectNodeContents(target);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new Event("selectionchange"));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 160)));
+    return host.querySelector(".selection-toolbar");
+  }
+
+  function button(bar: Element, label: string) {
+    return [...bar.querySelectorAll("button")].find(
+      (item) => item.textContent?.replace(/\s/g, "") === label,
+    );
+  }
+
+  it("点「没懂」直接把这段发出去，只讲这一段", async () => {
+    render({ initialMessages: answered });
+    const bar = await selectAnswer();
+    expect(bar).not.toBeNull();
+    expect(button(bar!, "没懂")).not.toBeUndefined();
+
+    act(() => button(bar!, "没懂")?.click());
+    await settle(1);
+
+    expect(lastMessage(requests()[0]).parts[0]).toMatchObject({
+      type: "text",
+      text: "这段没懂：「极限是…… 趋近于某个值。」\n换个说法讲，只讲这一段，别重讲整段。",
+    });
+    // 选中文字没有同时进输入框的引用，否则会发两条。
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it("只选中空白时不出现操作条，也不发送", async () => {
+    render({
+      initialMessages: [
+        { id: "u0", role: "user", parts: [{ type: "text", text: "讲讲极限" }] },
+        { id: "a0", role: "assistant", parts: [{ type: "text", text: "极限 是 无穷" }] },
+      ],
+    });
+    await tick();
+
+    const walker = document.createTreeWalker(
+      host.querySelector('.answer[data-message-id="a0"] .markdown')!,
+      NodeFilter.SHOW_TEXT,
+    );
+    let node = walker.nextNode() as Text | null;
+    while (node && !node.data.includes(" 是 ")) node = walker.nextNode() as Text | null;
+    expect(node).not.toBeNull();
+
+    const space = node!.data.indexOf(" ");
+    const range = document.createRange();
+    range.setStart(node!, space);
+    range.setEnd(node!, space + 1);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new Event("selectionchange"));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 160)));
+
+    expect(host.querySelector(".selection-toolbar")).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

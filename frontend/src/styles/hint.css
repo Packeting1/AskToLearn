@@ -1,0 +1,132 @@
+/* 「提示」入口与阶梯提示面板。颜色 / 间距 / 圆角 / 时长都从 App.css 的 tokens 取。 */
+.hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+
+/* 入口是一颗文字按钮：默认安静，点在它身上才请求。 */
+.hint-trigger.ant-btn {
+  padding-inline: var(--space-2);
+  font-size: var(--text-subheadline);
+  color: var(--accent);
+  border-radius: var(--radius-sm);
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    background-color var(--dur-press) var(--ease-out);
+}
+
+.hint-trigger.ant-btn:not(:disabled):active {
+  background: var(--fill) !important;
+  transform: scale(0.97);
+}
+
+.hint-trigger.ant-btn:focus-visible,
+.hint-more.ant-btn:focus-visible,
+.hint-retry.ant-btn:focus-visible,
+.hint-close.ant-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 面板是卡片里的一块内嵌底色，不再套第二层描边。 */
+.hint-panel {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--panel-sunken);
+  border-radius: var(--radius-md);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hint-panel {
+    animation: hint-in var(--dur-fast) var(--ease-out);
+  }
+}
+
+@keyframes hint-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.hint-text {
+  margin: 0;
+  font-size: var(--text-subheadline);
+  line-height: 1.5;
+  color: var(--label);
+  overflow-wrap: anywhere;
+}
+
+.hint-text.is-loading {
+  color: var(--muted);
+}
+
+.hint-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  margin-inline-end: calc(-1 * var(--space-2));
+}
+
+.hint-more.ant-btn,
+.hint-retry.ant-btn,
+.hint-close.ant-btn {
+  padding-inline: var(--space-2);
+  font-size: var(--text-footnote);
+  color: var(--accent);
+  border-radius: var(--radius-sm);
+}
+
+.hint-close.ant-btn {
+  color: var(--muted);
+}
+
+.hint-stuck {
+  min-width: 0;
+  font-size: var(--text-footnote);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hint-trigger.ant-btn:not(:disabled):hover {
+    background: var(--fill) !important;
+  }
+
+  .hint-more.ant-btn:not(:disabled):hover {
+    background: var(--fill) !important;
+  }
+
+  .hint-close.ant-btn:not(:disabled):hover {
+    background: var(--fill) !important;
+  }
+}
+
+@media (pointer: coarse) {
+  .hint .ant-btn {
+    min-height: var(--row-min);
+  }
+
+  .hint-actions {
+    margin-inline-end: calc(-1 * var(--space-3));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hint-trigger.ant-btn:not(:disabled):active {
+    transform: none;
+  }
+}
+
+/* 聊天里的出题卡不是 flex 容器，提示入口自己留一点上边距。 */
+.quiz-card > .hint {
+  margin-top: var(--space-2);
+}

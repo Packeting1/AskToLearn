@@ -7,6 +7,8 @@ import { type TodayPlan, fetchPlan, todayPlan } from "../lib/plan";
 export interface LearningSummary {
   /** 到期待复习的知识点名（最多 20 个）。 */
   dueNames: string[];
+  /** 最薄弱的几个考点，给模型和今日简报用。 */
+  weakTopics: string[];
   /** 到期总数，不受 `dueNames` 条数上限影响。 */
   dueCount: number;
   /** 笔记里有没有"卡点"。 */
@@ -22,6 +24,7 @@ export interface LearningSummary {
 
 const EMPTY: LearningSummary = {
   dueNames: [],
+  weakTopics: [],
   dueCount: 0,
   hasConfusion: false,
   needsPlan: false,
@@ -48,6 +51,7 @@ export function useLearningSummary(enabled: boolean, config: BackendConfig) {
         if (current.signal.aborted) return;
         setSummary({
           dueNames: view.due.map((concept) => concept.display),
+          weakTopics: (view.weak ?? []).slice(0, 5).map((concept) => concept.display),
           dueCount: dueTotal(view),
           hasConfusion: notes.some((note) => note.kind === "confusion"),
           needsPlan:

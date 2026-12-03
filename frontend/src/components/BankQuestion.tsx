@@ -9,8 +9,10 @@ import {
 import { Alert, Button, Input } from "antd";
 import { useEffect, useRef, useState } from "react";
 
+import { useStuck } from "../hooks/useStuck";
 import { useSwipe } from "../hooks/useSwipe";
 
+import { fetchAssist } from "../lib/api";
 import {
   type Attempt,
   type BankQuestion,
@@ -33,6 +35,7 @@ import {
   QuestionImages,
   VerifyTag,
 } from "./BankParts";
+import { HintPanel } from "./HintPanel";
 import { BankGrade } from "./exam/BankGrade";
 
 export interface SubmitInput {
@@ -137,6 +140,16 @@ export function QuestionPage({
       ? (picked[question.id]?.length ?? 0) > 0
       : answerText(question.id).trim() !== "";
   });
+  const allAnswered = answered.length === page.questions.length;
+  // 只在学生正在看这一页、没在换页、也没写下临时答案时计时；全部交完就不再算“卡住”。
+  const stuck = useStuck(active && !turning && pending.length === 0 && !allAnswered, 120_000);
+  const hintTarget = page.questions.find((question) => !results[question.id]);
+
+  /** 成组题的材料在 section 里，小题题干常常只有「见材料」；拼起来才够模型判断。 */
+  function hintQuestion(question: BankQuestion): string {
+    const material = page.section.material?.slice(0, 1500).trim();
+    return material ? `${material}\n\n${question.stem}` : question.stem;
+  }
 
   useEffect(() => {
     shownAt.current ??= performance.now();
@@ -261,6 +274,21 @@ export function QuestionPage({
           {totalScore > 0 && <span className="bank-score">{totalScore} 分</span>}
         </div>
       </header>
+      {hintTarget && (
+        <HintPanel
+          key={hintTarget.id}
+          stuck={stuck}
+          request={(level) =>
+            fetchAssist({
+              trigger: "hint_request",
+              level,
+              question: hintQuestion(hintTarget),
+              options: hintTarget.options,
+              concept: hintTarget.topic,
+            })
+          }
+        />
+      )}
 
       {/* 阅读题的文章和题目并排放在宽屏上；窄屏改成一键切换的两块，答题不用先滑过整篇文章。 */}
       <div className={`bank-reader${reading ? " is-reading" : ""}${reader ? " is-open" : ""}`}>

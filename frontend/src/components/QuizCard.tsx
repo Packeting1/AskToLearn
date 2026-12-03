@@ -3,8 +3,11 @@ import { Button, Tag } from "antd";
 import { useEffect, useRef, useState } from "react";
 
 import { useOptionColumns } from "../hooks/useOptionColumns";
+import { useStuck } from "../hooks/useStuck";
+import { fetchAssist } from "../lib/api";
 import { type QuizOutput, parseQuiz, parseQuizOutput } from "../lib/clientTools";
 import type { ToolCall } from "../lib/messages";
+import { HintPanel } from "./HintPanel";
 import { Markdown } from "./Markdown";
 
 interface QuizCardProps {
@@ -38,6 +41,11 @@ export function QuizCard({ tool, timed, onAnswer }: QuizCardProps) {
     style: optionStyle,
   } = useOptionColumns(quiz?.options ?? [], { extra: 50 });
 
+  const finished = tool.state === "output-available";
+  const result = parseQuizOutput(tool.output) ?? local ?? (finished ? { skipped: true as const } : undefined);
+  const answerable = open && !result;
+  const stuck = useStuck(answerable, 90_000);
+
   if (tool.state === "input-streaming") {
     return (
       <p className="quiz-card quiz-status" role="status">
@@ -45,10 +53,6 @@ export function QuizCard({ tool, timed, onAnswer }: QuizCardProps) {
       </p>
     );
   }
-
-  const finished = tool.state === "output-available";
-  const result = parseQuizOutput(tool.output) ?? local ?? (finished ? { skipped: true as const } : undefined);
-  const answerable = open && !result;
 
   function submit(output: QuizOutput) {
     if (answered.current) return;
@@ -117,6 +121,20 @@ export function QuizCard({ tool, timed, onAnswer }: QuizCardProps) {
             );
           })}
         </div>
+      )}
+      {answerable && (
+        <HintPanel
+          stuck={stuck}
+          request={(level) =>
+            fetchAssist({
+              trigger: "hint_request",
+              level,
+              question: quiz.question,
+              options: quiz.options,
+              concept: quiz.concept,
+            })
+          }
+        />
       )}
       {skip}
       {picked !== undefined && (

@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { NO_CAPABILITIES, boardGlance, fetchCapabilities, synthesize, transcribe } from "./api";
+import {
+  NO_CAPABILITIES,
+  boardGlance,
+  fetchAssist,
+  fetchCapabilities,
+  synthesize,
+  transcribe,
+} from "./api";
 
 function respond(init: ConstructorParameters<typeof Response>) {
   const calls: { url: string; init?: RequestInit }[] = [];
@@ -28,6 +35,7 @@ describe("fetchCapabilities", () => {
         bank: true,
         embedding: true,
         suggest: true,
+        assist: true,
       }),
     ]);
     expect(await fetchCapabilities(request)).toEqual({
@@ -44,6 +52,7 @@ describe("fetchCapabilities", () => {
       bank: true,
       embedding: true,
       suggest: true,
+      assist: true,
     });
   });
 
@@ -89,6 +98,36 @@ describe("boardGlance", () => {
   it("429 抛错，交给调用方吞掉", async () => {
     const { request } = respond([JSON.stringify({ detail: "太快了" }), { status: 429 }]);
     await expect(boardGlance(image, undefined, undefined, request)).rejects.toThrow("太快了");
+  });
+});
+
+describe("fetchAssist", () => {
+  it("发送提示请求并返回去掉空白的提示", async () => {
+    const { request, calls } = respond([JSON.stringify({ hint: " 先想导数的定义 " })]);
+    const hint = await fetchAssist(
+      { trigger: "hint_request", level: 2, question: "求导", concept: "导数" },
+      request,
+    );
+    expect(hint).toBe("先想导数的定义");
+    expect(calls[0].url).toContain("/assist");
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({
+      trigger: "hint_request",
+      level: 2,
+      question: "求导",
+      concept: "导数",
+    });
+  });
+
+  it("hint 为 null 或空串时返回 null", async () => {
+    const empty = respond([JSON.stringify({ hint: null })]);
+    expect(await fetchAssist({ trigger: "stuck_question" }, empty.request)).toBeNull();
+    const blank = respond([JSON.stringify({ hint: "   " })]);
+    expect(await fetchAssist({ trigger: "stuck_question" }, blank.request)).toBeNull();
+  });
+
+  it("HTTP 错误交给调用方忽略", async () => {
+    const { request } = respond([JSON.stringify({ detail: "太快了" }), { status: 429 }]);
+    await expect(fetchAssist({ trigger: "hint_request" }, request)).rejects.toThrow("太快了");
   });
 });
 

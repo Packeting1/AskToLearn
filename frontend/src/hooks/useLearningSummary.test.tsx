@@ -38,6 +38,7 @@ function backend(
     dueTotal?: number;
     goal?: string;
     days?: number;
+    weak?: string[];
   } = {},
 ) {
   fetchMock.mockImplementation(async (input: string) => {
@@ -49,6 +50,7 @@ function backend(
       ];
       return Response.json({
         due: dueNames.map((display) => ({ display })),
+        weak: (opts.weak ?? []).map((display) => ({ display })),
         due_total: opts.dueTotal,
         profile,
         exam_days_left: opts.days ?? null,
@@ -81,6 +83,7 @@ describe("useLearningSummary", () => {
     await flush();
     expect(latest.summary).toEqual({
       dueNames: ["A", "B"],
+      weakTopics: [],
       dueCount: 2,
       hasConfusion: true,
       needsPlan: false,
@@ -94,6 +97,7 @@ describe("useLearningSummary", () => {
     await flush();
     expect(latest.summary).toEqual({
       dueNames: ["A"],
+      weakTopics: [],
       dueCount: 1,
       hasConfusion: false,
       needsPlan: false,
@@ -141,6 +145,7 @@ describe("useLearningSummary", () => {
     await flush();
     expect(latest.summary).toEqual({
       dueNames: [],
+      weakTopics: [],
       dueCount: 0,
       hasConfusion: false,
       needsPlan: false,
@@ -162,6 +167,13 @@ describe("useLearningSummary", () => {
     mount(true);
     await flush();
     expect(latest.summary).toMatchObject({ dueNames: ["A", "B"], dueCount: 57 });
+  });
+
+  it("薄弱考点最多取 5 个，给模型和今日简报用", async () => {
+    backend([], [], { weak: ["一", "二", "三", "四", "五", "六"] });
+    mount(true);
+    await flush();
+    expect(latest.summary.weakTopics).toEqual(["一", "二", "三", "四", "五"]);
   });
 
   it("有考试日期且计划为空才需要制定计划", async () => {

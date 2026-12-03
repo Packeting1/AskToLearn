@@ -3,7 +3,47 @@ import { DefaultChatTransport } from "ai";
 import { backendFetch, getConfig } from "./backend";
 import type { DetailLevel, ThinkingLevel } from "./prefs";
 
-/** 随每次 /chat 请求带给后端的环境：模型据此知道有没有画板可看、学生在读什么。 */
+/** AI 伴学老师需要的当前界面快照；全部可选，缺省表示不知道。 */
+export type ViewScreen =
+  | "chat"
+  | "bank"
+  | "learning"
+  | "notebook"
+  | "profile"
+  | "settings"
+  | "reader"
+  | "exam";
+
+export interface ViewState {
+  screen: ViewScreen;
+  /** 面板/抽屉里的页签，例如 plan、mistakes、exam。 */
+  tab?: string;
+  question_id?: string;
+  exam_id?: string;
+}
+
+export interface QuizState {
+  concept?: string;
+  answered?: boolean;
+  result?: "correct" | "wrong" | "skipped";
+  attempts?: number;
+}
+
+export interface LearningState {
+  due_count?: number;
+  weak_topics?: string[];
+  today_done?: number;
+  today_total?: number;
+  overdue?: number;
+  exam_days_left?: number;
+}
+
+export interface SelectionState {
+  text: string;
+  source: "chat" | "file" | "question";
+}
+
+/** 随每次 /chat 请求带给后端的环境：模型据此知道有没有画板可看、学生在读什么、做到哪。 */
 export interface ClientContext {
   board: { strokes: number; updated_at: string } | null;
   file: { name: string; page?: number } | null;
@@ -11,6 +51,46 @@ export interface ClientContext {
   local_time: string;
   /** 标准细度不带。 */
   detail?: "brief" | "deep";
+  view?: ViewState;
+  quiz?: QuizState;
+  learning?: LearningState;
+  selection?: SelectionState;
+}
+
+export interface ClientContextState {
+  board?: { strokes: number; updatedAt: number };
+  file?: { name: string; page?: number };
+  detail?: DetailLevel;
+  view?: ViewState;
+  quiz?: QuizState;
+  learning?: LearningState;
+  selection?: SelectionState;
+}
+
+const MAX_WEAK_TOPICS = 5;
+const MAX_TOPIC = 30;
+const MAX_SELECTION = 200;
+
+/** 上限都在这里截断：观测只是提示，宁可少一点也不能让 /chat 失败。 */
+function compactLearning(learning: LearningState): LearningState {
+  const count = (value: number | undefined) =>
+    value === undefined ? undefined : Math.max(0, Math.trunc(value));
+  return {
+    due_count: count(learning.due_count),
+    today_done: count(learning.today_done),
+    today_total: count(learning.today_total),
+    overdue: count(learning.overdue),
+    exam_days_left: count(learning.exam_days_left),
+    weak_topics: learning.weak_topics
+      ?.slice(0, MAX_WEAK_TOPICS)
+      .map((topic) => Array.from(topic).slice(0, MAX_TOPIC).join("")),
+  };
+}
+
+function compactSelection(selection: SelectionState): SelectionState | undefined {
+  const text = selection.text.trim();
+  if (!text) return undefined;
+  return { text: Array.from(text).slice(0, MAX_SELECTION).join(""), source: selection.source };
 }
 
 const pad = (value: number, width = 2) => String(Math.abs(value)).padStart(width, "0");
@@ -26,15 +106,9 @@ export function localIso(date: Date): string {
   );
 }
 
-export function clientContext(
-  state: {
-    board?: { strokes: number; updatedAt: number };
-    file?: { name: string; page?: number };
-    detail?: DetailLevel;
-  },
-  now = new Date(),
-): ClientContext {
-  const { board, file, detail } = state;
+export function clientContext(state: ClientContextState, now = new Date()): ClientContext {
+  const { board, file, detail, view, quiz, learning, selection } = state;
+  const trimmedSelection = selection ? compactSelection(selection) : undefined;
   return {
     ...(detail && detail !== "standard" ? { detail } : {}),
     board:
@@ -43,6 +117,18 @@ export function clientContext(
         : null,
     file: file ?? null,
     local_time: localIso(now),
+    ...(view ? { view } : {}),
+    ...(quiz
+      ? {
+          quiz: {
+            ...quiz,
+            attempts:
+              quiz.attempts === undefined ? undefined : Math.min(20, Math.max(0, Math.trunc(quiz.attempts))),
+          },
+        }
+      : {}),
+    ...(learning ? { learning: compactLearning(learning) } : {}),
+    ...(trimmedSelection ? { selection: trimmedSelection } : {}),
   };
 }
 

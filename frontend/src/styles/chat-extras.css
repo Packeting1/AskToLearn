@@ -202,3 +202,9 @@
     transform: none;
   }
 }
+
+/* 玻璃底上 antd 的默认焦点态太淡，键盘走到选区操作条时要能看清停在哪。 */
+.selection-toolbar .ant-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

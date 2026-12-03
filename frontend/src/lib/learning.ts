@@ -178,9 +178,11 @@ export function starters(
   hasConfusion: boolean,
   dueCount = dueNames.length,
   needsPlan = false,
+  /** 欢迎页顶部已经有「开始复习」时，不再重复放一颗复习按钮。 */
+  omitReview = false,
 ): Starter[] {
   const result: Starter[] = [];
-  if (capabilities.learning && dueCount > 0) {
+  if (capabilities.learning && dueCount > 0 && !omitReview) {
     result.push({ label: `复习到期的 ${dueCount} 个知识点`, text: reviewPrompt(dueNames) });
   }
   if (capabilities.learning && needsPlan) result.push({ label: "制定学习计划", text: PLAN_PROMPT });

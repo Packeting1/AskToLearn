@@ -123,11 +123,20 @@ const settle = () =>
     await new Promise((resolve) => setTimeout(resolve, 400));
   });
 
-async function render(embedding = false) {
+async function render(
+  embedding = false,
+  onContext?: (state: { tab: string; questionId?: string }) => void,
+) {
   await act(async () => {
     root.render(
       <AntApp>
-        <BankPanel open onClose={() => {}} onAsk={() => {}} embedding={embedding} />
+        <BankPanel
+          open
+          onClose={() => {}}
+          onAsk={() => {}}
+          embedding={embedding}
+          onContext={onContext}
+        />
       </AntApp>,
     );
   });
@@ -206,6 +215,28 @@ describe("BankPanel 的全屏显示", () => {
     await renderMode("side");
     expect(toggle()).toBeNull();
     expect(document.querySelector(".bank-drawer.is-full")).not.toBeNull();
+  });
+});
+
+describe("BankPanel 报给模型的状态", () => {
+  it("只报页签和当前题号，不报答案和作答", async () => {
+    const onContext = vi.fn();
+    await render(false, onContext);
+    expect(onContext).toHaveBeenCalledWith({ tab: "practice", questionId: undefined });
+
+    const draw = [...document.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("随机一题"),
+    );
+    await act(async () => draw?.click());
+    await flush();
+
+    expect(onContext).toHaveBeenLastCalledWith({
+      tab: "practice",
+      questionId: "math2-2016-1",
+    });
+    const reported = onContext.mock.calls.map(([state]) => state);
+    expect(JSON.stringify(reported)).not.toContain("options");
+    expect(JSON.stringify(reported)).not.toContain("answer");
   });
 });
 

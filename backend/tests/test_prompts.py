@@ -98,3 +98,24 @@ def test_the_tool_sections_name_their_tools() -> None:
         "forget",
     ):
         assert name in text
+
+
+def test_the_suggest_section_explains_parameters_and_the_reversible_actions() -> None:
+    for name in (
+        "year",
+        "subject",
+        "topic",
+        "kind",
+        "question_id",
+        "date",
+        "tab",
+        "concept",
+        "concepts",
+        "text",
+    ):
+        assert name in prompts.SUGGEST
+    for action in ("add_review_concept", "bookmark_answer"):
+        assert action in prompts.SUGGEST
+    assert "参数只在相关动作上有意义" in prompts.SUGGEST
+    assert "无效的参数会被忽略" in prompts.SUGGEST
+    assert "需要学生确认" in prompts.SUGGEST

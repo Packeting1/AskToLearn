@@ -39,6 +39,7 @@ from asktolearn.services.actions import (
     MAX_ACTIONS,
     PROPOSE_ACTION,
     ProposeActionInput,
+    describe_params,
 )
 from asktolearn.services.bank_exercises import ASK_BANK_QUESTION, BankQuestionInput, check_askable
 from asktolearn.services.exercises import (
@@ -143,11 +144,15 @@ PLAN_DAYS_AFTER = 400
 
 PROPOSE_ACTION_DESCRIPTION = (
     """\
-给学生一张建议卡：问他要不要打开软件的某个地方、或开始下一步。他点「好」界面就带他过去，
-点「不用了」或不管它，卡片就收起。只能从这些动作里选："""
-    + "\n".join(f"- {name}：{doing}" for name, doing in ACTIONS.items())
+给学生一张建议卡：问他要不要打开软件的某个地方、开始下一步，或把一个知识点加入复习、
+收藏一段回答。他点「好」之后界面才会去打开或写入，点「不用了」或不管它，卡片就收起。
+只能从这些动作里选（括号里是这个动作可用的参数，其余参数会被忽略）："""
+    + "\n".join(
+        f"- {name}：{doing}（参数：{describe_params(name)}）" for name, doing in ACTIONS.items()
+    )
     + """
 建议不是已经做的事：不要说「已经帮你打开了」，界面在他点「好」之后才会过去。
+add_review_concept 和 bookmark_answer 也要学生点「好」才会写入，并且可以在对应界面撤销。
 一次回答最多一条，同一个对话最多两条；同一个入口不要重复建议，学生拒绝过就不要再提。"""
 )
 

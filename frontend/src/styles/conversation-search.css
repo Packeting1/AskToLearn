@@ -10,6 +10,19 @@
   box-shadow: none;
 }
 
+/* 和新对话同一行时不再单独占一行，宽度交给剩余空间。 */
+.sidebar-top .sidebar-search.ant-input-affix-wrapper {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  margin-top: 0;
+  padding-inline: var(--space-2);
+}
+
+.sidebar-top .sidebar-search .ant-input-suffix {
+  margin-inline-start: var(--space-1);
+}
+
 .sidebar-search .ant-input {
   background: transparent;
   font-size: var(--text-subheadline);
@@ -20,7 +33,8 @@
 }
 
 @media (pointer: coarse) {
-  .sidebar-search.ant-input-affix-wrapper {
+  .sidebar-search.ant-input-affix-wrapper,
+  .sidebar-top .sidebar-search.ant-input-affix-wrapper {
     height: var(--row-min);
   }
 

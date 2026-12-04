@@ -511,7 +511,7 @@ describe("回答的操作栏、追问与编辑提问", () => {
     expect(streaming.querySelector('[aria-label="重新生成"]')).toBeNull();
   });
 
-  it("收藏整条回答：成功后变成已收藏，再点不会重复提交", async () => {
+  it("收藏整条回答：成功后变成已收藏，再点仍然可以再收藏一次", async () => {
     const onBookmarkAnswer = vi.fn(async () => true);
     const container = render(turns(), { onBookmarkAnswer });
     const saved = () => container.querySelector('[data-message-id="a2"] [aria-label="已收藏"]');
@@ -524,7 +524,7 @@ describe("回答的操作栏、追问与编辑提问", () => {
 
     act(() => (saved() as HTMLElement).click());
     await flush();
-    expect(onBookmarkAnswer).toHaveBeenCalledOnce();
+    expect(onBookmarkAnswer).toHaveBeenCalledTimes(2);
   });
 
   it("收藏失败时按钮不变，可以再点一次", async () => {

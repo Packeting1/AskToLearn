@@ -348,7 +348,13 @@ describe("ConversationPanel 的搜索", () => {
   });
 
   async function typeQuery(container: HTMLElement, value: string) {
-    const input = container.querySelector<HTMLInputElement>(".sidebar-search input");
+    let input = container.querySelector<HTMLInputElement>(".sidebar-search input");
+    if (!input) {
+      act(() =>
+        container.querySelector<HTMLButtonElement>(".sidebar-search-toggle")?.click(),
+      );
+      input = container.querySelector<HTMLInputElement>(".sidebar-search input");
+    }
     expect(input).not.toBeNull();
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
@@ -368,6 +374,27 @@ describe("ConversationPanel 的搜索", () => {
 
   it("没传 onSearch 就没有搜索框", () => {
     expect(panel().container.querySelector(".sidebar-search")).toBeNull();
+  });
+
+  it("默认只在新对话旁边放搜索按钮，展开后新对话收成 +", () => {
+    const { container } = panel({ items: SAMPLES, onSearch: async () => [] });
+    const newButton = () => container.querySelector<HTMLButtonElement>(".sidebar-new");
+    const toggle = () => container.querySelector<HTMLButtonElement>(".sidebar-search-toggle");
+
+    expect(container.querySelector(".sidebar-search")).toBeNull();
+    expect(toggle()).not.toBeNull();
+    expect(newButton()?.textContent).toContain("新对话");
+
+    act(() => toggle()?.click());
+    expect(container.querySelector(".sidebar-search")).not.toBeNull();
+    expect(newButton()?.textContent).toBe("");
+    expect(newButton()?.getAttribute("aria-label")).toBe("新对话");
+    expect(container.querySelector(".sidebar-new-compact")).not.toBeNull();
+    expect(toggle()).toBeNull();
+
+    act(() => container.querySelector<HTMLButtonElement>(".sidebar-search-close")?.click());
+    expect(container.querySelector(".sidebar-search")).toBeNull();
+    expect(newButton()?.textContent).toContain("新对话");
   });
 
   it("防抖后搜索，显示标题和高亮的片段，点结果打开会话", async () => {

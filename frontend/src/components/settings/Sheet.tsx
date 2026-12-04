@@ -77,16 +77,15 @@ export function Sheet({ title, onClose, onBack, extra, hideTitle, children }: Sh
         }}
       >
         <header className="sheet-head">
-          {onBack ? (
-            <Button type="text" icon={<ArrowLeftOutlined />} aria-label="返回" onClick={onBack} />
-          ) : (
-            <span className="sheet-head-side" />
-          )}
-          <h2 className={hideTitle ? "sheet-title is-hidden" : "sheet-title"}>{title}</h2>
-          <div className="sheet-head-side sheet-head-extra">
-            {extra}
-            <Button type="text" icon={<CloseOutlined />} aria-label="关闭" onClick={onClose} />
+          <div className="sheet-head-side">
+            {onBack ? (
+              <Button type="text" icon={<ArrowLeftOutlined />} aria-label="返回" onClick={onBack} />
+            ) : (
+              <Button type="text" icon={<CloseOutlined />} aria-label="关闭" onClick={onClose} />
+            )}
           </div>
+          <h2 className={hideTitle ? "sheet-title is-hidden" : "sheet-title"}>{title}</h2>
+          <div className="sheet-head-side sheet-head-extra">{extra}</div>
         </header>
         <div className="sheet-body">{children}</div>
       </div>

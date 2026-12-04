@@ -196,6 +196,28 @@ body {
   overscroll-behavior: none;
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
+  /* 整个应用默认不可选中；只有正文 / 输入框单独放开，避免长按按钮、
+     会话标题、侧栏入口时弹出选区或 iOS 的拷贝菜单。 */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* 正文和输入框是唯一可以长按选择的地方。 */
+.markdown,
+.markdown *,
+.question-text,
+.question-quote,
+.reader-word,
+.reader-word *,
+.textLayer,
+.textLayer *,
+input,
+textarea,
+[contenteditable="true"] {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
 }
 
 /* 界面上的控件不是正文：不让长按、拖动选中它们，也不弹出 iOS 的图片 / 链接菜单。 */

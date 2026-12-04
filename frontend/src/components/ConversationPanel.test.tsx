@@ -83,27 +83,45 @@ const SAMPLES: ConversationSummary[] = [
   summary("u1", 1),
 ];
 
-const learningButton = (container: HTMLElement) =>
-  [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("我的学习"));
+const PROFILE = {
+  initial: "我",
+  title: "设置个人资料",
+  subtitle: "填一下目标院校和考试日期",
+  onOpen: () => {},
+};
 
-describe("ConversationPanel 的\"我的学习\"入口", () => {
-  it("后端没开记忆时不显示", () => {
-    expect(learningButton(render())).toBeUndefined();
+async function accountMenu(container: HTMLElement): Promise<HTMLElement[]> {
+  act(() => container.querySelector<HTMLButtonElement>(".sidebar-avatar-button")?.click());
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
+  return [...document.querySelectorAll<HTMLElement>(".ant-dropdown-menu-item")];
+}
 
-  it("显示到期数徽标，点击打开面板", () => {
+describe("ConversationPanel 的账号菜单", () => {
+  it("头像菜单里才放我的学习，并带上到期数", async () => {
     const onOpen = vi.fn();
-    const container = render({ dueCount: 3, onOpen });
+    const container = panel({
+      profile: PROFILE,
+      learning: { dueCount: 3, onOpen },
+    }).container;
 
-    const button = learningButton(container);
-    expect(button?.querySelector(".ant-badge-count")?.textContent).toContain("3");
-    act(() => button?.click());
+    const items = await accountMenu(container);
+    const learning = items.find((item) => item.textContent?.includes("我的学习"));
+    expect(learning?.textContent).toContain("3 个到期");
+    act(() => learning?.click());
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
-  it("没有到期的知识点时不显示徽标", () => {
-    const container = render({ dueCount: 0, onOpen: () => {} });
-    expect(learningButton(container)?.querySelector(".ant-badge-count")).toBeNull();
+  it("没有到期知识点时不带数字", async () => {
+    const container = panel({
+      profile: PROFILE,
+      learning: { dueCount: 0, onOpen: () => {} },
+    }).container;
+    const items = await accountMenu(container);
+    expect(items.find((item) => item.textContent?.includes("我的学习"))?.textContent).toBe(
+      "我的学习",
+    );
   });
 });
 
@@ -124,37 +142,28 @@ describe("ConversationPanel 的冷启动", () => {
     expect(container.querySelector(".ant-empty")).not.toBeNull();
   });
 
-  it("能力未返回时底部入口用等高占位行撑住，不先露出入口", () => {
+  it("我的学习、笔记本、真题、设置都收进头像菜单，底部不再摆一排", async () => {
+    const onSettings = vi.fn();
     const container = panel({
-      entrancesPending: true,
-      learning: { dueCount: 3, onOpen: () => {} },
+      profile: PROFILE,
+      learning: { dueCount: 0, onOpen: () => {} },
       onOpenNotebook: () => {},
       onOpenBank: () => {},
+      onOpenSettings: onSettings,
     }).container;
 
-    const footer = container.querySelector(".sidebar-footer");
-    expect(footer?.querySelectorAll(".sidebar-footer-ghost")).toHaveLength(3);
-    expect(learningButton(container)).toBeUndefined();
-    expect([...footer!.querySelectorAll("button")].some((b) => b.textContent?.includes("设置"))).toBe(
-      true,
-    );
-  });
+    expect(container.querySelector(".sidebar-footer")?.querySelectorAll(".ant-btn")).toHaveLength(0);
+    const items = await accountMenu(container);
+    expect(items.map((item) => item.textContent)).toEqual([
+      "个人资料",
+      "我的学习",
+      "笔记本",
+      "真题",
+      "设置",
+    ]);
 
-  it("能力返回后占位换成实际入口，顺序不变", () => {
-    const { container, update } = panel({ entrancesPending: true });
-
-    update({
-      entrancesPending: false,
-      learning: { dueCount: 3, onOpen: () => {} },
-      onOpenNotebook: () => {},
-      onOpenBank: () => {},
-    });
-
-    expect(container.querySelectorAll(".sidebar-footer-ghost")).toHaveLength(0);
-    const labels = [...container.querySelectorAll(".sidebar-footer button")].map((b) =>
-      b.textContent?.replace(/\d+/g, "").trim(),
-    );
-    expect(labels).toEqual(["我的学习", "笔记本", "真题", "设置"]);
+    act(() => items.find((item) => item.textContent === "设置")?.click());
+    expect(onSettings).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -168,14 +177,14 @@ describe("ConversationPanel 的个人资料行", () => {
       onOpen,
     });
 
-    const row = container.querySelector<HTMLButtonElement>(".sidebar-profile");
+    const row = container.querySelector<HTMLElement>(".sidebar-profile");
     expect(row?.querySelector(".profile-avatar")?.textContent).toBe("清");
     expect(row?.textContent).toContain("清华 计算机");
     expect(row?.textContent).toContain("距考试还有 40 天");
     const footer = container.querySelector(".sidebar-footer");
     expect(footer?.firstElementChild).toBe(row);
 
-    act(() => row?.click());
+    act(() => row?.querySelector<HTMLButtonElement>(".sidebar-profile-text")?.click());
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 

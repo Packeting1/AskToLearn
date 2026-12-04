@@ -22,9 +22,14 @@ function Probe({ touch }: { touch?: "native" | "handles" }) {
     <div>
       <div ref={ref}>
         <div className="answer" data-message-id="m1">
-          <p id="inside">泰勒公式把函数展开成多项式</p>
-          <p id="latin">alpha beta gamma</p>
-          <p id="blank">{"  "}</p>
+          <div className="markdown">
+            <p id="inside">泰勒公式把函数展开成多项式</p>
+            <p id="latin">alpha beta gamma</p>
+            <p id="blank">{"  "}</p>
+          </div>
+          <button type="button" className="follow-up" id="followup">
+            再讲简单点
+          </button>
         </div>
       </div>
       <p id="outside">侧栏里的文字</p>
@@ -180,6 +185,21 @@ describe("useSelectionQuote", () => {
     await act(async () => {
       paragraph.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 10, clientY: 10 }));
       window.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 10, clientY: 40 }));
+      await vi.advanceTimersByTimeAsync(500);
+    });
+
+    expect(latest.pending).toBeUndefined();
+  });
+
+  it("触屏 handles 模式：长按按钮文字不产生选区", async () => {
+    touchMode.value = true;
+    act(() => root.render(<Probe touch="handles" />));
+    stubCaret("followup", 1);
+
+    await act(async () => {
+      document.getElementById("followup")!.dispatchEvent(
+        new MouseEvent("pointerdown", { bubbles: true, clientX: 10, clientY: 10 }),
+      );
       await vi.advanceTimersByTimeAsync(500);
     });
 

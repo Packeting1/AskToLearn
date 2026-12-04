@@ -2,7 +2,16 @@ import { ArrowDownOutlined } from "@ant-design/icons";
 import { useChat } from "@ai-sdk/react";
 import { Alert, Button, message } from "antd";
 import type { FileUIPart, UIMessage } from "ai";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type TouchEvent as ReactTouchEvent,
+  type UIEvent as ReactUIEvent,
+  type WheelEvent as ReactWheelEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { useOnline } from "../hooks/useOnline";
 import { useSelectionQuote } from "../hooks/useSelectionQuote";
@@ -258,6 +267,9 @@ export function ChatView({
   const scrollFrame = useRef(0);
   /** 贴底跟随也合并到一帧：流式回答每个 delta 都改 messages，不能每个都读一次布局。 */
   const pinFrame = useRef(0);
+  /** 上一次的 scrollTop：用户往上拖滚动条时，不用等 rAF 就停止自动贴底。 */
+  const lastScrollTop = useRef(0);
+  const touchY = useRef<number | undefined>(undefined);
   /**
    * 仍在底部时把滚动区钉到最后：直接写 scrollTop，不经过 scrollIntoView。
    * 用户往上翻（stickRef 为 false）或打开时指定了要跳的消息时都不动。
@@ -284,15 +296,18 @@ export function ChatView({
   function syncScrollPosition() {
     const element = scrollRef.current;
     if (!element) return;
+    const distance = distanceFromBottom(element);
     const reserved = inputRef.current?.offsetHeight ?? 0;
-    const away = shouldShowLatest(distanceFromBottom(element), reserved);
+    const away = shouldShowLatest(distance, reserved);
     // 刚点了按钮、平滑滚动还没到底：仍然算贴底，别把按钮又浮出来。
     if (away && snappingRef.current) {
       stickRef.current = true;
       return;
     }
     snappingRef.current = false;
-    stickRef.current = !away;
+    // 只有真正在底部才继续自动跟随；往上翻一点就停，不能等到“远离底部”的阈值，
+    // 否则流式输出会在阈值内反复把用户拉回底部。
+    stickRef.current = distance <= 8;
     if (away === latestShownRef.current) return;
     latestShownRef.current = away;
     if (away) {
@@ -305,12 +320,34 @@ export function ChatView({
     setLatest(away);
   }
 
-  function onScroll() {
+  function onScroll(event: ReactUIEvent<HTMLDivElement>) {
+    const top = event.currentTarget.scrollTop;
+    // 用户往上拖（或滚轮 / 触摸滚动）时立刻停掉跟随；自动贴底是往下滚，不会触发这里。
+    if (!snappingRef.current && top < lastScrollTop.current - 2) {
+      stickRef.current = false;
+    }
+    lastScrollTop.current = top;
     if (scrollFrame.current) return;
     scrollFrame.current = requestAnimationFrame(() => {
       scrollFrame.current = 0;
       syncScrollPosition();
     });
+  }
+
+  function onWheel(event: ReactWheelEvent<HTMLDivElement>) {
+    if (event.deltaY < 0) stickRef.current = false;
+  }
+
+  function onTouchStart(event: ReactTouchEvent<HTMLDivElement>) {
+    touchY.current = event.touches[0]?.clientY;
+  }
+
+  function onTouchMove(event: ReactTouchEvent<HTMLDivElement>) {
+    const y = event.touches[0]?.clientY;
+    if (y === undefined) return;
+    // 手指往下拖 = 看更早的消息，立即停止自动贴底。
+    if (touchY.current !== undefined && y > touchY.current + 2) stickRef.current = false;
+    touchY.current = y;
   }
 
   useEffect(
@@ -674,6 +711,9 @@ export function ChatView({
         className="chat-scroll"
         ref={scrollRef}
         onScroll={onScroll}
+        onWheel={onWheel}
+        onTouchStart={onTouchStart}
+        onTouchMove={onTouchMove}
       >
         <div className="chat-column">
           <MessageList

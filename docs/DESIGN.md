@@ -113,7 +113,7 @@ antd 的 `ConfigProvider` token（`App.tsx`）和这里对齐：同一个主色�
 │  ├─ 品牌
 │  ├─ 新对话（淡色填充的主要动作）+ 搜索按钮；搜索展开后新对话收成「+」
 │  ├─ 「最近」+ 会话列表（选中行：淡蓝底、蓝字）
-│  └─ 底部：个人资料行 + 我的学习 / 笔记本 / 真题 / 设置（分组行：图标在左、文字紧跟）
+│  └─ 底部：头像行；点头像弹出菜单，里面才是个人资料 / 我的学习 / 笔记本 / 真题 / 设置
 ├─ 主区域
 │  ├─ 顶栏（玻璃，浮在内容上，标题 17 半粗）
 │  ├─ 消息区（max 860 居中）
@@ -206,10 +206,14 @@ antd 的 `ConfigProvider` token（`App.tsx`）和这里对齐：同一个主色�
 - **输入框字号 16px**：低于 16px iOS 会在聚焦时放大整页，且不会缩回去。
 - **`maximum-scale=1` 是有意的**：这是装进 Tauri / 主屏的应用，双击缩放会破坏固定布局。代价是不能捏合缩放文字，所以正文字号给了设置项。
 - **点击延迟 / 长按 / 手势**：`touch-action: manipulation`、`-webkit-tap-highlight-color: transparent`、控件 `user-select: none`（正文保留可选中）。
-- **聊天区的文字选择**：触屏上不用系统选区——iOS 的「拷贝 / 查询 / 翻译」菜单没法改也没法单独关掉，会和我们的操作条叠在一起，长按空白处还会顺手选中附近的字。`.chat-scroll` 在 `pointer: coarse` 下 `user-select: none`，由 `useSelectionQuote` 自己接管：长按 450ms 选出手指下的一个词（`Intl.Segmenter` 分词），范围按 `Range.getClientRects()` 一行铺一层淡强调色（`SelectionHandles` 用 portal 画在 body 上，`position: fixed`、视口坐标；不用 CSS Custom Highlight API，它在有些 WebView 里不上色），两端各一颗 44pt 命中区的圆点，拖它们按词边界加长 / 缩短。圆点、底色都用 tokens 里的 `--accent` / `--panel`，不另写颜色；文件阅读器（PDF / Word）保留原生选区，那是唯一的取字方式。
+- **只有正文可选**：`body` 全局 `user-select: none`，只有 `.markdown`（AI 回答、题干、解析、收藏正文）、`.question-text` / `.question-quote`、Word / PDF 的 `.textLayer` 和输入框恢复 `user-select: text`。按钮、会话标题、侧栏入口、追问胶囊（`.follow-up`）一律不可长按选中。
+- **聊天区的文字选择**：触屏上不用系统选区——iOS 的「拷贝 / 查询 / 翻译」菜单没法改也没法单独关掉，会和我们的操作条叠在一起，长按空白处还会顺手选中附近的字。`.chat-scroll` 在 `pointer: coarse` 下 `user-select: none`，由 `useSelectionQuote` 自己接管：长按 450ms 只允许从 `.markdown` / `.question-text` / `.question-quote` 开始选词（`Intl.Segmenter` 分词），按钮和追问胶囊上长按直接忽略；范围按 `Range.getClientRects()` 一行铺一层淡强调色（`SelectionHandles` 用 portal 画在 body 上，`position: fixed`、视口坐标；不用 CSS Custom Highlight API，它在有些 WebView 里不上色），两端各一颗 44pt 命中区的圆点，拖它们按词边界加长 / 缩短。圆点、底色都用 tokens 里的 `--accent` / `--panel`，不另写颜色；文件阅读器（PDF / Word）保留原生选区，那是唯一的取字方式。
+- **流式输出时用户往上翻**：只要滚轮向上、触摸手指往下拖、或 `scrollTop` 变小，立即把 `stickRef` 置为 false，停止自动贴底；不要等“远离底部 120px”的阈值，否则流式增量会在阈值内反复把用户拽回底部，表现为抖动、滚不上去。只有真正回到距底部 8px 以内才恢复跟随。
 - **快捷提问浮窗**（`.quick-chat`）：右下角 440×680，宽度封顶 `100vw - 32px`、高度按 `--vv-height` 收；头一行是标题 + 「关闭不保留」 + 全屏 / 关闭两个 44pt 图标按钮。它 portal 到 body、z-index 1250（压过抽屉 1000 和考场 1100），内容层实色，不要毛玻璃。从真题「问问 AI」打开时，题干、选项、材料和附加图里的题图要一起取成 `File` 交给 `ChatView.autoSendFiles`，不能只发文字；题库抽屉的焦点陷阱必须关掉（`focusable={{ trap: false }}`），否则 portal 里的输入框刚聚焦就被拉回抽屉关闭按钮。
 - **会话搜索**（`components/ConversationPanel.tsx`）：默认只在新对话按钮右侧显示一颗搜索图标；点开后才出现输入框，同时「新对话」收成 40px 的「+」，把宽度让给搜索框；输入框右侧的 × 收起搜索并清空关键词。不要做成常驻搜索框。
 - **确认框**：所有 antd `Modal` / `modal.confirm` 默认 `centered: true`（`ConfigProvider modal`），删除会话、重命名等确认框都在视口正中，不贴顶部。`Popover` / `Popconfirm` 是对着触发点的，不强制居中。
+- **整屏面板（设置 / 个人资料）**：左上是关闭按钮；从设置进入个人资料时左上角变成返回。右上角只放页面自己的额外操作，不再放重复的关闭或设置图标。
+- **侧栏底部**：只保留头像行；个人资料、我的学习、笔记本、真题、设置都收进头像菜单。点头像弹菜单，点文字仍直接进个人资料。不要再在 footer 摆一排入口按钮。
 - **回试卷成绩**（`.exam-return`）：输入框上方的一颗玻璃胶囊，`bottom: calc(var(--input-h, 96px) + 56px + var(--safe-bottom))`，比「回到最新」再高一点，两个同时出现时不叠；它只出现在从成绩页去了主对话之后。
 
 ---

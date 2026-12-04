@@ -112,6 +112,15 @@ const row = (label: string) =>
 const escape = () =>
   act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
 
+/** 底部的学习 / 笔记本 / 真题 / 设置都收进了头像菜单。 */
+async function accountMenuItem(label: string) {
+  act(() => document.querySelector<HTMLButtonElement>(".sidebar-avatar-button")?.click());
+  await flush();
+  return [...document.querySelectorAll<HTMLElement>(".ant-dropdown-menu-item")].find(
+    (item) => item.textContent?.replace(/\s/g, "") === label,
+  );
+}
+
 beforeEach(() => {
   vi.stubGlobal("indexedDB", new IDBFactory());
   vi.stubGlobal(
@@ -146,7 +155,9 @@ describe("浮层的开关", () => {
     await mount();
     expect(document.querySelector(".sidebar-inner")).not.toBeNull();
 
-    act(() => button("设置")?.click());
+    const settings = await accountMenuItem("设置");
+    act(() => settings?.click());
+    await flush();
     expect(sheetTitle()).toBe("设置");
 
     escape();
@@ -156,7 +167,9 @@ describe("浮层的开关", () => {
 
   it("个人资料 → 答题记录 → 返回落在个人资料，再返回回到进来时的设置", async () => {
     await mount();
-    act(() => button("设置")?.click());
+    const settings = await accountMenuItem("设置");
+    act(() => settings?.click());
+    await flush();
     expect(sheetTitle()).toBe("设置");
 
     // 从设置里点「AI 的记忆」进个人资料：来路记成设置，返回时还会回到设置。

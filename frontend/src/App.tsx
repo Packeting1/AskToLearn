@@ -1301,11 +1301,6 @@ function Workspace({
           }
           onClose={() => dispatch({ type: "sheet:close" })}
           onBack={sheetUp ? () => dispatch({ type: "sheet:back" }) : undefined}
-          onOpenSettings={
-            sheet.from === "settings"
-              ? undefined
-              : () => dispatch({ type: "sheet:open", sheet: { view: "settings" } })
-          }
           onOpenLearning={(tab) => {
             setLearningTab(tab);
             dispatch({ type: "drawer:open", name: "learning" });

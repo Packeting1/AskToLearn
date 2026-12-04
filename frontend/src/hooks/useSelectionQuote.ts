@@ -146,6 +146,8 @@ export function useSelectionQuote(
         if (event.pointerType === "mouse") return;
         const target = event.target instanceof Element ? event.target : undefined;
         if (!target || target.closest(".selection-toolbar, [data-quote-handle]")) return;
+        // 只有正文能开始选区；按钮、标签、列表行上长按不要选到它们的文字。
+        if (!target.closest(".markdown, .question-text, .question-quote")) return;
         // 按在别处 = 收起上一次的选择。
         reset();
         setPending(undefined);

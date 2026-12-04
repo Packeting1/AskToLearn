@@ -650,6 +650,32 @@ describe("ChatView 的回到最新按钮", () => {
     expect(top).toBe(0);
   });
 
+  it("只往上翻一点也停止自动贴底，不会在阈值内被反复拉回", async () => {
+    const live = liveStream();
+    replies.push(live.response);
+    render({ initialMessages: answered });
+    stubScroll();
+
+    await ask("再问一个");
+    await tick();
+    live.send({ type: "text-start", id: "t" });
+    live.send({ type: "text-delta", id: "t", delta: "第一段" });
+    await tick();
+
+    // 距离底部 100px：还没到浮出「回到最新」的阈值，但用户已经不想跟着底部了。
+    await scrollTo(1100);
+    live.send({ type: "text-delta", id: "t", delta: "，别把我拉回去" });
+    await tick();
+    expect(top).toBe(1100);
+    expect(latestButton()).toBeNull();
+
+    live.send({ type: "text-end", id: "t" });
+    live.send({ type: "finish-step" });
+    live.send({ type: "finish" });
+    live.send("[DONE]");
+    await tick();
+  });
+
   it("回答还在生成时往上翻：不再强制贴底，按钮提示有新内容；点完继续贴底", async () => {
     const live = liveStream();
     replies.push(live.response);

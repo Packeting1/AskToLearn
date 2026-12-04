@@ -107,7 +107,6 @@ async function mount(
   handlers: {
     focus?: "memory";
     onClose?: () => void;
-    onOpenSettings?: () => void;
     onOpenLearning?: (tab: LearningTab) => void;
     onOpenNotebook?: () => void;
     onOpenAnswers?: () => void;
@@ -130,7 +129,6 @@ async function mount(
           focus={handlers.focus}
           survey={handlers.survey}
           onClose={handlers.onClose ?? (() => {})}
-          onOpenSettings={handlers.onOpenSettings}
           onOpenLearning={handlers.onOpenLearning ?? (() => {})}
           onOpenNotebook={handlers.onOpenNotebook ?? (() => {})}
           onOpenAnswers={handlers.onOpenAnswers}
@@ -370,14 +368,16 @@ describe("个人资料页的复查回看", () => {
 });
 
 describe("个人资料页的入口", () => {
-  it("从侧栏进来时右上角是设置，从设置进来时左上角是返回", async () => {
-    const onOpenSettings = vi.fn();
+  it("从侧栏进来时关闭按钮在左上角，右上角不再放设置图标", async () => {
     const onClose = vi.fn();
-    await mount({ onOpenSettings, onClose });
-    act(() => byLabel("设置")?.click());
-    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    await mount({ onClose });
+    const head = document.querySelector(".sheet-head");
+    const close = head?.querySelector<HTMLButtonElement>('button[aria-label="关闭"]');
+    expect(close).not.toBeNull();
+    expect(head?.firstElementChild?.contains(close ?? null)).toBe(true);
+    expect(head?.querySelector('button[aria-label="设置"]')).toBeNull();
 
-    act(() => byLabel("关闭")?.click());
+    act(() => close?.click());
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

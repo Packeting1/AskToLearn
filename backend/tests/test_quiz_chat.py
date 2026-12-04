@@ -19,7 +19,11 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls
 from asktolearn.app import create_app
 from asktolearn.config import Settings
 from asktolearn.services import fsrs
-from asktolearn.services.exercises import BOARD_OMITTED, STUDENT_SKIPPED
+from asktolearn.services.exercises import (
+    BOARD_OMITTED,
+    STUDENT_SKIPPED,
+    shuffled_quiz_args,
+)
 from asktolearn.services.learning import LearningStore
 
 QUIZ: dict[str, Any] = {
@@ -161,6 +165,29 @@ def test_the_question_is_handed_to_the_frontend_and_the_run_ends(tmp_path: Path)
     ]
     assert events[-1]["type"] == "finish"
     assert not [e for e in events if e["type"] == "tool-output-available"]
+
+
+def test_self_made_quiz_options_are_shuffled_and_the_answer_is_not_first() -> None:
+    shuffled = shuffled_quiz_args(QUIZ)
+
+    assert shuffled is not None
+    assert shuffled["answer"] != 0
+    assert shuffled["options"][shuffled["answer"]] == "1"
+    assert sorted(shuffled["options"]) == sorted(QUIZ["options"])
+    # 同一道题重复洗牌结果一致：前端重开历史、服务端重新发事件都用同一份。
+    assert shuffled_quiz_args(QUIZ) == shuffled
+    # 两个选项的题不动；无效题也不动。
+    assert shuffled_quiz_args({**QUIZ, "options": ["0", "1"], "answer": 0}) is None
+    assert shuffled_quiz_args({**QUIZ, "answer": 9}) is None
+
+
+def test_the_shuffled_quiz_is_what_the_frontend_receives(tmp_path: Path) -> None:
+    response = _post(_client(tmp_path), _calls("ask_question", QUIZ), _body(_user()))
+
+    events = _events(response.text)
+    quiz = next(e["input"] for e in events if e["type"] == "tool-input-available")
+    assert quiz["answer"] != 0
+    assert quiz["options"][quiz["answer"]] == "1"
 
 
 def test_the_answer_continues_the_run_with_a_server_side_verdict(tmp_path: Path) -> None:

@@ -1,13 +1,15 @@
 """聊天接口：用 Vercel AI Data Stream 协议把回答流式推给前端的 `useChat`。"""
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import replace
 from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import ValidationError
 from pydantic_ai.agent import AbstractAgent
-from pydantic_ai.ui.vercel_ai import VercelAIAdapter
+from pydantic_ai.messages import FunctionToolCallEvent
+from pydantic_ai.ui.vercel_ai import VercelAIAdapter, VercelAIEventStream
 from pydantic_ai.ui.vercel_ai.request_types import FileUIPart, RequestData, UIMessage
 
 from asktolearn.agents.context import TutorDeps, TutorOutput, parse_client_context
@@ -17,7 +19,12 @@ from asktolearn.api.deps import get_services
 from asktolearn.config import THINKING_LEVELS, Settings, ThinkingLevel
 from asktolearn.runtime import Services
 from asktolearn.services.compaction import compact_if_needed
-from asktolearn.services.exercises import present_history, record_answers
+from asktolearn.services.exercises import (
+    ASK_QUESTION,
+    present_history,
+    record_answers,
+    shuffled_quiz_args,
+)
 
 # 一次性调用的模型设置和对话 id 派生都在 `services/llm.py`；这个名字留在这里是因为
 # 文档和测试从这个模块取它。
@@ -32,6 +39,20 @@ router = APIRouter(dependencies=[Depends(require_access_token)])
 PrepareMessages = Callable[[list[UIMessage]], Awaitable[list[UIMessage]]]
 
 
+class _ChatEventStream(VercelAIEventStream[Any, TutorOutput]):
+    """自编题的 tool input 在发给前端前洗一次牌，避免正确答案总在第一个。"""
+
+    async def handle_function_tool_call(
+        self, event: FunctionToolCallEvent
+    ) -> AsyncIterator[Any]:
+        if event.part.tool_name == ASK_QUESTION:
+            shuffled = shuffled_quiz_args(event.part.args)
+            if shuffled is not None:
+                event = replace(event, part=replace(event.part, args=shuffled))
+        async for chunk in super().handle_function_tool_call(event):
+            yield chunk
+
+
 class _ChatAdapter(VercelAIAdapter[TutorDeps, TutorOutput]):
     """派发前先处理客户端发来的历史：记作答、按需压缩、把工具输出换成模型读得懂的话。
 
@@ -39,6 +60,15 @@ class _ChatAdapter(VercelAIAdapter[TutorDeps, TutorOutput]):
     可改写处：run_input 已解析好、还没开始跑模型。只换 `messages`，请求体的其他字段
     （对话 id、trigger、thinking）原样保留，处理结果也不回写前端的历史。
     """
+
+    def build_event_stream(self) -> VercelAIEventStream[Any, TutorOutput]:
+        return _ChatEventStream(
+            self.run_input,
+            accept=self.accept,
+            sdk_version=self.sdk_version,
+            server_message_id=self.server_message_id,
+            manage_system_prompt=self.manage_system_prompt,
+        )
 
     @classmethod
     async def from_request(

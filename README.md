@@ -174,6 +174,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
   - `ask_question` 输出 `{choice, elapsed_ms}` 或 `{skipped: true}`；`ask_student` 输出 `{choice?, text?}` 或 `{skipped: true}`；`view_board` 输出图片或 `{empty: true}` / `{omitted: true}`；`propose_action` 输出 `{accepted: bool}`。
   - `present_history` 在发给模型前把工具输出转成文字（所选项、对错、概念等）；`view_board` 只保留最新一轮图片。
 - 作答记录：`/chat` 派发前扫描历史；`ask_question` 对错由服务端按题目 `answer` 判；`record_quiz(..., snapshot=...)` 靠 `tool_call_id` 幂等，对错都存快照，答错同事务进错题本；跳过的、下标非法的不记。存储失败只记日志。
+- 自编题在发给前端前按题目内容稳定洗牌（`services/exercises.py` 的 `shuffled_quiz_args`）：正确选项不再总在第一个，判分、历史记录和模型看到的字母都用洗牌后的同一份 options / answer。
 - `ask_student` 带 `profile_key` 且学生作答时自动 `set_profile`，只认历史里最后一条消息。询问卡同一对话最多两次（画像写入不受限）。
 - 提示词要求：分步骤、指出知识点、数学用 LaTeX、不确定时说明、默认中文；`PROFILE` 段要求 `set_profile` 可随时覆盖。压缩时只保留出题 / 询问各一行的结论。
 

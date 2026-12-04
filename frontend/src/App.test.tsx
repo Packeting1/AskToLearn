@@ -60,7 +60,7 @@ const flush = () =>
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 
-async function mount(options: Backend = {}) {
+async function mount(options: Backend = {}, sidebar = true) {
   const fetchMock = stubBackend(options);
   host = document.createElement("div");
   document.body.append(host);
@@ -69,6 +69,11 @@ async function mount(options: Backend = {}) {
   // 健康检查 → 能力 → 学习摘要 / 问卷，串着来的，多等两轮。
   await flush();
   await flush();
+  // 会话列表默认收起；旧的用例大多要从侧栏点入口，统一在挂载后打开。
+  if (sidebar) {
+    act(() => document.querySelector<HTMLButtonElement>('button[aria-label="会话列表"]')?.click());
+    await flush();
+  }
   return fetchMock;
 }
 
@@ -127,9 +132,19 @@ afterEach(() => {
 });
 
 describe("浮层的开关", () => {
+  it("会话列表默认收起，点顶栏菜单才打开", async () => {
+    await mount({}, false);
+    expect(document.querySelector(".sidebar-inner")).toBeNull();
+    expect(document.querySelector('button[aria-label="会话列表"]')).not.toBeNull();
+
+    act(() => document.querySelector<HTMLButtonElement>('button[aria-label="会话列表"]')?.click());
+    await flush();
+    expect(document.querySelector(".sidebar-inner")).not.toBeNull();
+  });
+
   it("打开设置后按 Esc 关掉", async () => {
     await mount();
-    expect(document.querySelector(".sidebar")).not.toBeNull();
+    expect(document.querySelector(".sidebar-inner")).not.toBeNull();
 
     act(() => button("设置")?.click());
     expect(sheetTitle()).toBe("设置");

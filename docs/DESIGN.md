@@ -109,9 +109,9 @@ antd 的 `ConfigProvider` token（`App.tsx`）和这里对齐：同一个主色�
 
 ```
 外壳 .shell
-├─ 侧栏（≥768 常驻 / 更窄是左侧抽屉）
+├─ 侧栏（所有宽度都是左侧抽屉，默认收起；顶栏菜单按钮打开）
 │  ├─ 品牌
-│  ├─ 新对话（淡色填充的主要动作）
+│  ├─ 新对话（淡色填充的主要动作）+ 搜索按钮；搜索展开后新对话收成「+」
 │  ├─ 「最近」+ 会话列表（选中行：淡蓝底、蓝字）
 │  └─ 底部：个人资料行 + 我的学习 / 笔记本 / 真题 / 设置（分组行：图标在左、文字紧跟）
 ├─ 主区域
@@ -208,6 +208,8 @@ antd 的 `ConfigProvider` token（`App.tsx`）和这里对齐：同一个主色�
 - **点击延迟 / 长按 / 手势**：`touch-action: manipulation`、`-webkit-tap-highlight-color: transparent`、控件 `user-select: none`（正文保留可选中）。
 - **聊天区的文字选择**：触屏上不用系统选区——iOS 的「拷贝 / 查询 / 翻译」菜单没法改也没法单独关掉，会和我们的操作条叠在一起，长按空白处还会顺手选中附近的字。`.chat-scroll` 在 `pointer: coarse` 下 `user-select: none`，由 `useSelectionQuote` 自己接管：长按 450ms 选出手指下的一个词（`Intl.Segmenter` 分词），范围按 `Range.getClientRects()` 一行铺一层淡强调色（`SelectionHandles` 用 portal 画在 body 上，`position: fixed`、视口坐标；不用 CSS Custom Highlight API，它在有些 WebView 里不上色），两端各一颗 44pt 命中区的圆点，拖它们按词边界加长 / 缩短。圆点、底色都用 tokens 里的 `--accent` / `--panel`，不另写颜色；文件阅读器（PDF / Word）保留原生选区，那是唯一的取字方式。
 - **快捷提问浮窗**（`.quick-chat`）：右下角 440×680，宽度封顶 `100vw - 32px`、高度按 `--vv-height` 收；头一行是标题 + 「关闭不保留」 + 全屏 / 关闭两个 44pt 图标按钮。它 portal 到 body、z-index 1250（压过抽屉 1000 和考场 1100），内容层实色，不要毛玻璃。从真题「问问 AI」打开时，题干、选项、材料和附加图里的题图要一起取成 `File` 交给 `ChatView.autoSendFiles`，不能只发文字；题库抽屉的焦点陷阱必须关掉（`focusable={{ trap: false }}`），否则 portal 里的输入框刚聚焦就被拉回抽屉关闭按钮。
+- **会话搜索**（`components/ConversationPanel.tsx`）：默认只在新对话按钮右侧显示一颗搜索图标；点开后才出现输入框，同时「新对话」收成 40px 的「+」，把宽度让给搜索框；输入框右侧的 × 收起搜索并清空关键词。不要做成常驻搜索框。
+- **确认框**：所有 antd `Modal` / `modal.confirm` 默认 `centered: true`（`ConfigProvider modal`），删除会话、重命名等确认框都在视口正中，不贴顶部。`Popover` / `Popconfirm` 是对着触发点的，不强制居中。
 - **回试卷成绩**（`.exam-return`）：输入框上方的一颗玻璃胶囊，`bottom: calc(var(--input-h, 96px) + 56px + var(--safe-bottom))`，比「回到最新」再高一点，两个同时出现时不叠；它只出现在从成绩页去了主对话之后。
 
 ---
@@ -257,7 +259,7 @@ antd 的 `ConfigProvider` token（`App.tsx`）和这里对齐：同一个主色�
 - **长文 + 题目的版式**（英语阅读，`styles/bank.css` 的 `.bank-reader`）：文章不能压成一长条挡在题目上面。判断用 **CSS 容器查询**（`.bank-question { container-type: inline-size }` + `@container (min-width: 760px)`），因为要看的是面板宽度——同一页在侧边抽屉（560）和全屏（820）该给不同摆法，媒体查询看窗口宽度会判断错。宽屏两栏：文章 `position: sticky; top: 0` 并自己滚动（`max-height: 66vh`），题目在右栏；窄屏一次只显示一块，右下角一颗胶囊（`position: fixed`、`min-height: 44px`、压在贴底条上方约 78px + 安全区）在「去答题 / 看文章」之间切。默认显示文章：阅读题本来就是先读后答。正文和空格必须一起看的题型（完形、Part B）不要套这层。
 - **草稿纸**（`components/DraftBoard.tsx`、`styles/draft-board.css`；画布算法和考场 `ExamBoard` 共用 `lib/ink.ts`）：默认是浮在底部的半屏面板（`height: min(58vh, 620px)`、`--radius-xl` 上圆角、`--shadow-sheet`），题目还露在上面，边看边算；头部「全屏 / 半屏」切换，全屏时才按 `--vv-top-safe` / `--vv-height-safe` 铺满并加安全区。顶部一行「标题 + 撤销 / 清空 / 全屏 / 收起」，半屏时省掉底部说明。`touch-action: none` + `user-select: none`；Esc 只关画板（捕获阶段 `stopPropagation`，别顺带把抽屉关掉）。笔迹是父组件的状态（按 key 分开存），关掉再打开要接着写，所以画布组件用 `key` 重挂载、从 `initial` 画回来。
 - **文件阅读器**（`components/FileViewer.tsx`、`PdfPages.tsx`）：图片支持单指平移、双指捏合、双击 2 倍切换、Ctrl/⌘ + 滚轮缩放；只改 `transform`，不做缩放动画，进入框选时自动复位以保证裁剪坐标对应原图。PDF 按页宽渲染，失败可重试，页元素用 `content-visibility: auto` 跳过离屏排版。Word / PDF 保留原生选区。
-- **回答下方的操作栏**（`components/AnswerActions.tsx`）：图标按钮一行，命中区用伪元素扩到 44pt；触屏看不到 Tooltip，所以反馈靠图标变化（复制变对勾、收藏变实心星）和 `aria-pressed`。只出现在有正文的回答下；生成中的最后一条只留朗读按钮（边生成边读时才能停）。「加入复习」只显示图标，文字留在 `title` / `aria-label` 里。
+- **回答下方的操作栏**（`components/AnswerActions.tsx`）：图标按钮一行，所有按钮（复制 / 重新生成 / 朗读 / 收藏 / 加入复习）统一 30×28、同一圆角描边，命中区用伪元素扩到 44pt；触屏看不到 Tooltip，所以反馈靠图标变化（复制变对勾、收藏变实心星）和 `aria-pressed`。只出现在有正文的回答下；生成中的最后一条只留朗读按钮（边生成边读时才能停）。「加入复习」只显示图标，文字留在 `title` / `aria-label` 里。收藏成功后按钮保持实心，但**允许再次点击**：学生可以重复确认收藏，后端按「同会话同文字」去重，不会写出重复条目。
 - **做题提示**（`components/HintPanel.tsx`、`styles/hint.css`）：出题卡、对话真题卡、刷题页默认只有一颗「提示」文字按钮；点一次请求一级，方向 → 方法 → 关键步骤，不直接给最终答案；返回空或失败显示「暂时没想好」并可重试；卡住只显示「卡住了？」入口，不自动请求；考试页不接。
 - **欢迎页老师状态**（`components/TodayBrief.tsx`、`styles/today-brief.css`）：欢迎语下方一行问候 + 距考试 / 到期 / 上次会话 / 上次位置，只给一句最紧迫提醒（考前 3 天 > 计划逾期 > 考前 7 天 > 回归 > 到期多），没有更紧迫的事时显示「下一步」；有「开始复习 / 看计划」。顶部已经有复习时，起手按钮不再重复一颗复习。
 - **老师主动提示**（`components/TeacherNotice.tsx`、`styles/teacher-notice.css`）：固定在顶栏下方居中（桌面略偏右），玻璃胶囊里一行提示 + 「问问 AI / 知道了」。只淡入、不位移；`role="status"`；考试模式不显示；「知道了」24 小时内不再提同一 key。不要在右下角堆 toast，也不要用 Modal。

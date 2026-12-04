@@ -1,5 +1,6 @@
 import {
   BookOutlined,
+  CloseOutlined,
   DeleteOutlined,
   EditOutlined,
   LineChartOutlined,
@@ -44,6 +45,8 @@ function Highlighted({ text, query }: { text: string; query: string }): ReactNod
 }
 
 interface ConversationPanelProps {
+  /** 侧栏抽屉是否打开；收起时把搜索状态也收回去，下次打开回到默认布局。 */
+  open?: boolean;
   items: ConversationSummary[];
   activeId: string;
   hasMore: boolean;
@@ -73,6 +76,7 @@ interface ConversationPanelProps {
 }
 
 export function ConversationPanel({
+  open = true,
   items,
   activeId,
   hasMore,
@@ -102,6 +106,8 @@ export function ConversationPanel({
   const collapsedSet = useMemo(() => new Set(collapsed), [collapsed]);
   const expandedOnce = useRef<string | null>(null);
 
+  /** 搜索框默认收起，只在新对话旁边留一颗搜索按钮。 */
+  const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   /** 搜索失败后点「重试」：不动关键词，只让上面那个 effect 再跑一次。 */
   const [searchTry, setSearchTry] = useState(0);
@@ -164,11 +170,29 @@ export function ConversationPanel({
     if (element.scrollHeight <= element.clientHeight + 8) onLoadMore();
   }, [items.length, hasMore, onLoadMore, searching]);
 
+  function closeSearch() {
+    setSearchOpen(false);
+    setQuery("");
+    setFound(undefined);
+  }
+
+  // 抽屉收起（选会话、点遮罩、开新对话）时搜索也一起收起；下次打开不带着旧关键词。
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (!open) {
+      setSearchOpen(false);
+      setQuery("");
+      setFound(undefined);
+    }
+  }
+
   function askRename(item: ConversationItemType) {
     const current = items.find((entry) => entry.id === item.key)?.title ?? "";
     let next = current;
     modal.confirm({
       title: "重命名会话",
+      centered: true,
       okText: "保存",
       cancelText: "取消",
       content: (
@@ -191,6 +215,7 @@ export function ConversationPanel({
     const title = items.find((entry) => entry.id === item.key)?.title ?? "这条会话";
     modal.confirm({
       title: "删除会话？",
+      centered: true,
       content: `“${title}”只保存在这台设备上，会话和里面的消息会一起删掉，无法恢复。`,
       okText: "删除",
       okButtonProps: { danger: true },
@@ -324,23 +349,49 @@ export function ConversationPanel({
         <span>AskToLearn</span>
       </div>
 
-      <Button block className="sidebar-new" icon={<PlusOutlined />} onClick={onNew}>
-        新对话
-      </Button>
-
-      {onSearch && (
-        <Input
-          className="sidebar-search"
-          allowClear
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          prefix={<SearchOutlined />}
-          placeholder="搜索会话"
-          aria-label="搜索会话"
-          enterKeyHint="search"
-          maxLength={100}
-        />
-      )}
+      <div className="sidebar-top">
+        <Button
+          className={searchOpen ? "sidebar-new sidebar-new-compact" : "sidebar-new"}
+          icon={<PlusOutlined />}
+          aria-label="新对话"
+          onClick={onNew}
+        >
+          {!searchOpen && "新对话"}
+        </Button>
+        {onSearch && !searchOpen && (
+          <Button
+            type="text"
+            className="sidebar-search-toggle"
+            icon={<SearchOutlined />}
+            aria-label="搜索会话"
+            title="搜索会话"
+            onClick={() => setSearchOpen(true)}
+          />
+        )}
+        {onSearch && searchOpen && (
+          <Input
+            className="sidebar-search is-inline"
+            autoFocus
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            prefix={<SearchOutlined />}
+            suffix={
+              <Button
+                type="text"
+                size="small"
+                className="sidebar-search-close"
+                icon={<CloseOutlined />}
+                aria-label="关闭搜索"
+                onClick={closeSearch}
+              />
+            }
+            placeholder="搜索会话"
+            aria-label="搜索会话"
+            enterKeyHint="search"
+            maxLength={100}
+          />
+        )}
+      </div>
 
       <div
         className="conversation-list"

@@ -825,6 +825,7 @@ function Workspace({
       : undefined;
   const panel = (
     <ConversationPanel
+      open={drawers.sidebar}
       items={history.items}
       activeId={session.id}
       loaded={history.loaded}
@@ -950,11 +951,7 @@ function Workspace({
     >
       <div className={boardFull ? "shell board-fullscreen" : "shell"}>
         <TeacherNotice />
-        {wide ? (
-        <aside className="sidebar" inert={boardFull || overlays.modalOpen}>
-          {panel}
-        </aside>
-      ) : (
+        {/* 会话列表始终默认收起：桌面端也从左侧抽屉打开，给正文留出完整宽度。 */}
         <Drawer
           open={drawers.sidebar}
           onClose={() => dispatch({ type: "drawer:close", name: "sidebar" })}
@@ -965,7 +962,6 @@ function Workspace({
         >
           {panel}
         </Drawer>
-      )}
 
       {/* 画板浮在右边，窗口够宽时给主区域留出位置，免得盖住输入框；全屏时下面保持挂载但不可见、不可聚焦。 */}
       <main
@@ -973,14 +969,12 @@ function Workspace({
         inert={boardFull || overlays.modalOpen}
       >
         <header className={wide ? "topbar" : "topbar topbar-compact"}>
-          {!wide && (
-            <Button
-              type="text"
-              icon={<MenuOutlined />}
-              aria-label="会话列表"
-              onClick={() => dispatch({ type: "drawer:open", name: "sidebar" })}
-            />
-          )}
+          <Button
+            type="text"
+            icon={<MenuOutlined />}
+            aria-label="会话列表"
+            onClick={() => dispatch({ type: "drawer:open", name: "sidebar" })}
+          />
           <span className="topbar-title">{title}</span>
           <span ref={setOrganizeSlot} className="topbar-slot" />
           <Button
@@ -1452,6 +1446,8 @@ export default function App() {
 
   return (
     <ConfigProvider
+      // 所有 Modal / confirm 默认在视口正中，不贴着顶部。
+      modal={{ centered: true }}
       theme={{
         algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
         token: {

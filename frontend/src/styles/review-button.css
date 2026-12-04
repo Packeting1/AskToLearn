@@ -12,12 +12,7 @@
 }
 
 @media (pointer: coarse) {
-  /* 只剩图标后按钮会缩窄，触屏上仍需 44pt 的命中区。 */
-  .review-button.ant-btn {
-    min-width: var(--row-min);
-    min-height: var(--row-min);
-  }
-
+  /* 和回答操作栏的其他图标按钮保持同一个视觉尺寸；命中区由 chat-extras 的伪元素统一扩。 */
   .review-form .ant-btn,
   .review-form .ant-input {
     min-height: var(--row-min);

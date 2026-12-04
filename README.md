@@ -326,10 +326,10 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 
 - 每个会话一个 `ChatView`，`useChat` 的 `id` 就是会话 id；换会话必须换 id，继续旧会话沿用同一个 id（后端据此派生会话头）。
 - 历史存本机 IndexedDB（`lib/history.ts`）：`conversations` 存元数据、`contents` 存消息；子会话只存分叉之后的消息，`load` 时接上父会话前缀；思考过程不存；不做自动清理。
-- 侧栏按学科 → 考点折叠分组（`lib/conversationGroups.ts`），分类由 `/classify` 在第一次保存后后台做；补分类一次一个、窗口不可见不发；没有分类就退回平铺。
-- 搜索（标题 + 正文，快照高亮）、置顶、分页（每页 20）、输入框草稿（`lib/drafts.ts`，500ms 防抖）、图片编辑（旋转 / 裁剪）。
+- 侧栏在所有宽度都是左侧抽屉，默认收起，由顶栏菜单按钮打开；按学科 → 考点折叠分组（`lib/conversationGroups.ts`），分类由 `/classify` 在第一次保存后后台做；补分类一次一个、窗口不可见不发；没有分类就退回平铺。
+- 搜索（标题 + 正文，快照高亮）：默认只在新对话旁边显示搜索按钮，点开才出现输入框，同时新对话收成「+」；关闭搜索清空关键词。另有置顶、分页（每页 20）、输入框草稿（`lib/drafts.ts`，500ms 防抖）、图片编辑（旋转 / 裁剪）。
 - 子会话（BTW）：只继承主会话到开草稿那一刻的消息（`contextCount`），第一次提问保存才建记录；不显示欢迎语，不进侧栏分组。
-- 回答操作栏：复制 / 重新生成 / 朗读 / 收藏；最后一条带“加入复习”。一键追问、追问建议（输入框上方一行）、就地编辑最后一条提问。
+- 回答操作栏：复制 / 重新生成 / 朗读 / 收藏；最后一条带“加入复习”。五个按钮统一 30×28 的圆角描边样式；收藏成功后仍可再点（后端按同会话同文字去重）。一键追问、追问建议（输入框上方一行）、就地编辑最后一条提问。
 - 错误条：保留已生成正文，给“重试 / 关闭”；断网优先提示，恢复自动消失。
 - 贴底滚动用 `stickRef`：用户上翻不强制滚到底；离开底部显示“回到最新”，有新内容带条数 / 小圆点。
 
@@ -371,7 +371,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
   - 软键盘（>120px）：`--vv-top=0`，`--vv-height = 可见高度 + 平移量`，`data-keyboard=open` 让 `--safe-bottom` 归零；不要跟着 `offsetTop` 往下挪（iOS 26 会推两次）。
   - 系统输入辅助条（只占底部几十像素）：不缩外壳，把这截写进 `--safe-bottom`，只让底部控件让开。
 - 整屏浮层用 `--vv-top-safe` / `--vv-height-safe`，不直接读 `--vv-top` / `--vv-height`（iPadOS 26 窗口按钮浮在左上角、不计安全区）。
-- 布局：≥768 常驻侧栏，更窄用抽屉；输入框网格排成“文字一整行、工具和发送下一行”；毛玻璃只给控件层。
+- 布局：会话侧栏始终默认收起，任何宽度都从左侧抽屉打开；输入框网格排成“文字一整行、工具和发送下一行”；毛玻璃只给控件层。所有 Modal / confirm 默认居中。
 - 触控：`pointer: coarse` 时 antd 控件 44 / 36，图标按钮 ≥40；画板整块不可选中。
 - 辅助功能：动态字体（`--type-scale`）、`prefers-reduced-motion` / `contrast` / `transparency` 回退；不在运行时切换 antd `motion` token。
 - iPad 打包：`.github/workflows/ios-ipa.yml` 在 macOS runner（固定 `macos-26`）上生成未签名 IPA，装机自己签名。`Info.ios.plist` 写麦克风 / 相机 / 相册用途并允许 HTTP。窗口控制样式在 `src-tauri/src/lib.rs` 用 `objc2` 改成 `unified`。

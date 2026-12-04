@@ -61,7 +61,8 @@ export function AnswerActions({
   }
 
   async function bookmark() {
-    if (saved || savingRef.current) return;
+    // 收藏成功后仍允许再点：学生可能想再存一份，或者上次存错了想重来。
+    if (savingRef.current) return;
     savingRef.current = true;
     setSaving(true);
     try {

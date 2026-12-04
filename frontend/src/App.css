@@ -480,9 +480,67 @@ body {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
+.sidebar-top {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.sidebar-top .sidebar-new.ant-btn {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 搜索展开后新对话让位：只剩一颗 +，把宽度留给输入框。 */
+.sidebar-top .sidebar-new-compact.ant-btn {
+  flex: 0 0 40px;
+  width: 40px;
+  padding-inline: 0;
+}
+
+.sidebar-search-toggle.ant-btn,
+.sidebar-search-close.ant-btn {
+  flex: none;
+  color: var(--muted);
+  background: var(--quote);
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+
+.sidebar-search-toggle.ant-btn {
+  width: 40px;
+  height: 40px;
+}
+
+.sidebar-search-close.ant-btn {
+  width: 28px;
+  height: 28px;
+  background: transparent;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sidebar-search-toggle.ant-btn:hover,
+  .sidebar-search-close.ant-btn:hover {
+    color: var(--accent);
+    background: var(--fill);
+  }
+}
+
+.sidebar-search-toggle.ant-btn:active,
+.sidebar-search-close.ant-btn:active {
+  transform: scale(0.96);
+}
+
 @media (pointer: coarse) {
-  .sidebar-new.ant-btn {
+  .sidebar-new.ant-btn,
+  .sidebar-search-toggle.ant-btn {
     height: var(--row-min);
+  }
+
+  .sidebar-top .sidebar-new-compact.ant-btn,
+  .sidebar-search-toggle.ant-btn {
+    flex-basis: var(--row-min);
+    width: var(--row-min);
   }
 }
 

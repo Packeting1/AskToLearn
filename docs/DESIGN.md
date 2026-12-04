@@ -135,6 +135,7 @@ antd 的 `ConfigProvider` token（`App.tsx`）和这里对齐：同一个主色�
 
 - **命中区 ≥ 44pt**：`@media (pointer: coarse)` 里把图标按钮、列表行、选项、题号抬到 44（见 `App.css` 末尾）。桌面保持 28–32 的小尺寸。
 - **选项分列**：出题卡、AI 询问卡、对话里的真题卡按选项文字宽度自动选列（`hooks/useOptionColumns.ts` + `lib/optionLayout.ts`）：短选项可 4×1，稍长 2×2，长选项（政治题等）退回 1 列；列数只取能整除选项数的值，不出现「第一行 3 个、第二行 1 个」。刷题页和考场保持竖排。
+- **自编题答案位置**：服务端在 tool input 发给前端前按题目内容稳定洗牌，正确选项不固定第一位；判分和历史都用洗牌后的同一份 options / answer，不能只在前端换展示顺序（否则模型看到的字母和学生看到的不一致）。数值题的干扰项要围绕正确答案取同量级的值，由提示词约束。
 - **按下就反馈**：`.quiz-option`、`.bank-option`、`.btw-chip`、`.sidebar-profile`、`.settings-row`、`.sidebar-footer .ant-btn`、`.profile-card` 都有 `:active`（底色或 `scale(0.97–0.99)`），过渡 120ms `--ease-out`。画板上的按钮另有一套「按下就生效」的逻辑（`hooks/usePress.ts`，iPad 上第一下 click 常被吞），不要改成 `onClick`。
 - **hover 必须门禁**：所有 `:hover` 写在 `@media (hover: hover) and (pointer: fine)` 里。iPad 上点一下会留下 sticky hover，这是"网页感"最大的来源。
 - **不依赖 Tooltip**：触屏上 antd 的 Tooltip 被整条隐藏（`@media (hover: none)`）。任何只有当悬停才知道的功能都算缺陷；按钮要有 `aria-label`，必要时用文字标签（输入条的动作就是这样）。

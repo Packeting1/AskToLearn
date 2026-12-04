@@ -5,6 +5,7 @@
 `record_answers` 记作答，`present_history` 把工具输出换成模型读得懂的话。
 """
 
+import hashlib
 import logging
 import sqlite3
 from collections.abc import Iterator, Sequence
@@ -74,6 +75,37 @@ class QuizInput(BaseModel):
         if not 0 <= self.answer < len(self.options):
             raise ValueError(f"answer 必须是 0 到 {len(self.options) - 1} 之间的下标")
         return self
+
+
+def shuffled_quiz_args(raw: object) -> dict[str, Any] | None:
+    """把自编题的选项按题目内容稳定洗牌，正确项不留第一位。
+
+    返回 None 表示不需要改（不是有效题、或是两道选项的题）。只改发给前端的 tool input，
+    判分和历史记录都基于洗牌后的同一份 options / answer，模型看到的字母和学生看到的一致。
+    """
+    if not isinstance(raw, dict):
+        return None
+    try:
+        quiz = QuizInput.model_validate(raw)
+    except ValidationError:
+        return None
+    if len(quiz.options) < 3:
+        return None
+
+    seed = (quiz.question + "\0" + "\0".join(quiz.options)).encode()
+    digest = hashlib.sha256(seed).digest()
+    order = sorted(
+        range(len(quiz.options)),
+        key=lambda index: hashlib.sha256(digest + index.to_bytes(2, "big")).digest(),
+    )
+    if order[0] == quiz.answer:
+        order[0], order[1] = order[1], order[0]
+
+    return {
+        **raw,
+        "options": [quiz.options[index] for index in order],
+        "answer": order.index(quiz.answer),
+    }
 
 
 class StudentQuestionInput(BaseModel):

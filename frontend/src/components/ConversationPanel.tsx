@@ -2,6 +2,7 @@ import {
   BookOutlined,
   CloseOutlined,
   DeleteOutlined,
+  DownOutlined,
   EditOutlined,
   LineChartOutlined,
   PlusOutlined,
@@ -11,9 +12,10 @@ import {
   SearchOutlined,
   SettingOutlined,
   SolutionOutlined,
+  UserOutlined,
 } from "@ant-design/icons";
 import { Conversations, type ConversationItemType } from "@ant-design/x";
-import { App as AntApp, Badge, Button, Empty, Input } from "antd";
+import { App as AntApp, Button, Dropdown, Empty, Input, type MenuProps } from "antd";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Loading, Skeleton, SkeletonGroup } from "./Loading";
@@ -36,7 +38,6 @@ const SEARCH_DEBOUNCE_MS = 250;
 
 /** 骨架条的宽度交错开，看起来像一串长度不同的会话标题，而不是表格。 */
 const HISTORY_SKELETON_WIDTHS = ["78%", "62%", "86%", "54%", "72%", "66%"];
-const FOOTER_SKELETON_WIDTHS = ["34%", "28%", "24%"];
 
 function Highlighted({ text, query }: { text: string; query: string }): ReactNode {
   return splitHighlight(text, query).map((part, index) =>
@@ -174,6 +175,33 @@ export function ConversationPanel({
     setSearchOpen(false);
     setQuery("");
     setFound(undefined);
+  }
+
+  /** 头像菜单：账号相关入口都收在这里，底部不再摆一排按钮。 */
+  function footerMenu(): MenuProps["items"] {
+    const items: NonNullable<MenuProps["items"]> = [];
+    if (profile) {
+      items.push(
+        { key: "profile", icon: <UserOutlined />, label: "个人资料", onClick: profile.onOpen },
+        { type: "divider" },
+      );
+    }
+    if (learning) {
+      items.push({
+        key: "learning",
+        icon: <LineChartOutlined />,
+        label: learning.dueCount > 0 ? `我的学习 · ${learning.dueCount} 个到期` : "我的学习",
+        onClick: learning.onOpen,
+      });
+    }
+    if (onOpenNotebook) {
+      items.push({ key: "notebook", icon: <BookOutlined />, label: "笔记本", onClick: onOpenNotebook });
+    }
+    if (onOpenBank) {
+      items.push({ key: "bank", icon: <SolutionOutlined />, label: "真题", onClick: onOpenBank });
+    }
+    items.push({ key: "settings", icon: <SettingOutlined />, label: "设置", onClick: onOpenSettings });
+    return items;
   }
 
   // 抽屉收起（选会话、点遮罩、开新对话）时搜索也一起收起；下次打开不带着旧关键词。
@@ -503,47 +531,21 @@ export function ConversationPanel({
         )}
       </div>
 
-      <div className="sidebar-footer">
+      <div className="sidebar-footer" aria-busy={entrancesPending || undefined}>
         {profile && (
-          <button type="button" className="sidebar-profile" onClick={profile.onOpen}>
-            <span className="profile-avatar">{profile.initial}</span>
-            <span className="sidebar-profile-text">
+          <div className="sidebar-profile">
+            <Dropdown menu={{ items: footerMenu() }} trigger={["click"]} placement="topLeft">
+              <button type="button" className="sidebar-avatar-button" aria-label="打开账号菜单">
+                <span className="profile-avatar">{profile.initial}</span>
+              </button>
+            </Dropdown>
+            <button type="button" className="sidebar-profile-text" onClick={profile.onOpen}>
               <span className="sidebar-profile-title">{profile.title}</span>
               <span className="sidebar-profile-sub">{profile.subtitle}</span>
-            </span>
-          </button>
+            </button>
+            <DownOutlined className="sidebar-profile-chevron" aria-hidden />
+          </div>
         )}
-        {entrancesPending ? (
-          <SkeletonGroup label="正在加载入口" className="sidebar-footer-pending">
-            {FOOTER_SKELETON_WIDTHS.map((width) => (
-              <div className="sidebar-footer-ghost" key={width}>
-                <Skeleton width={width} />
-              </div>
-            ))}
-          </SkeletonGroup>
-        ) : (
-          <>
-            {learning && (
-              <Button type="text" block icon={<LineChartOutlined />} onClick={learning.onOpen}>
-                我的学习
-                <Badge count={learning.dueCount} overflowCount={99} size="small" className="learning-badge" />
-              </Button>
-            )}
-            {onOpenNotebook && (
-              <Button type="text" block icon={<BookOutlined />} onClick={onOpenNotebook}>
-                笔记本
-              </Button>
-            )}
-            {onOpenBank && (
-              <Button type="text" block icon={<SolutionOutlined />} onClick={onOpenBank}>
-                真题
-              </Button>
-            )}
-          </>
-        )}
-        <Button type="text" block icon={<SettingOutlined />} onClick={onOpenSettings}>
-          设置
-        </Button>
       </div>
     </div>
   );

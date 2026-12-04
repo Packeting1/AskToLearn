@@ -3,10 +3,9 @@ import {
   BulbOutlined,
   FileDoneOutlined,
   FormOutlined,
-  SettingOutlined,
   UnorderedListOutlined,
 } from "@ant-design/icons";
-import { Alert, App as AntApp, Button } from "antd";
+import { Alert, App as AntApp } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { LearningSummary } from "../hooks/useLearningSummary";
@@ -38,8 +37,6 @@ interface ProfilePageProps {
   onClose: () => void;
   /** 从设置里进来的：左上角是返回设置。 */
   onBack?: () => void;
-  /** 从侧栏进来的：右上角是去设置。 */
-  onOpenSettings?: () => void;
   onOpenLearning: (tab: LearningTab) => void;
   onOpenNotebook?: () => void;
   onOpenAnswers?: () => void;
@@ -60,7 +57,6 @@ export function ProfilePage({
   survey,
   onClose,
   onBack,
-  onOpenSettings,
   onOpenLearning,
   onOpenNotebook,
   onOpenAnswers,
@@ -164,16 +160,7 @@ export function ProfilePage({
   }
 
   return (
-    <Sheet
-      title="个人资料"
-      onClose={onClose}
-      onBack={onBack}
-      extra={
-        onOpenSettings && (
-          <Button type="text" icon={<SettingOutlined />} aria-label="设置" onClick={onOpenSettings} />
-        )
-      }
-    >
+    <Sheet title="个人资料" onClose={onClose} onBack={onBack}>
       <div className="profile-page">
         <header className="profile-hero">
           <span className="profile-avatar profile-avatar-large">{card.initial}</span>

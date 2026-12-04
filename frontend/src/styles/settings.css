@@ -618,6 +618,31 @@ button.settings-row:focus-visible {
   background: var(--fill);
 }
 
+.sidebar-avatar-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: inherit;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: 50%;
+}
+
+.sidebar-avatar-button:active {
+  background: var(--fill);
+}
+
+.sidebar-avatar-button:focus-visible,
+.sidebar-profile-text:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .sidebar-profile .profile-avatar {
   width: 32px;
   height: 32px;
@@ -629,6 +654,19 @@ button.settings-row:focus-visible {
   flex: 1;
   flex-direction: column;
   min-width: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  background: none;
+  border: 0;
+}
+
+.sidebar-profile-chevron {
+  flex: none;
+  font-size: 12px;
+  color: var(--muted);
 }
 
 .sidebar-profile-title {

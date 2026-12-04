@@ -29,6 +29,8 @@ interface QuickChatProps {
   sessionId: string;
   /** 打开后自动发出的提问。 */
   prompt: string;
+  /** 题目自带的题图：和提问一起交给模型，不能只发文字。 */
+  images?: File[];
   capabilities: Capabilities;
   autoRead: boolean;
   speechRate: number;
@@ -64,6 +66,7 @@ function visibleBox(): Box {
 export function QuickChat({
   sessionId,
   prompt,
+  images,
   capabilities,
   autoRead,
   speechRate,
@@ -255,6 +258,7 @@ export function QuickChat({
               onDetail={onDetail}
               showWelcome={false}
               autoSend={prompt}
+              autoSendFiles={images}
               getClientContext={getClientContext}
               onPersist={(_, messages) => {
                 latest.current = messages;

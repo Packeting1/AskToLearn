@@ -180,6 +180,22 @@ export function extraImages(question: Pick<BankQuestion, "stem" | "images">): st
   return question.images.filter((path) => !inline.has(path));
 }
 
+/** 这一页题干、选项、材料和附加图里出现的全部题库图片；去重后给「问问 AI」带着上传。 */
+export function pageImagePaths(page: Page): string[] {
+  const paths = new Set<string>();
+  const texts = [
+    page.section.material ?? "",
+    ...page.questions.flatMap((question) => [question.stem, ...question.options]),
+  ];
+  for (const text of texts) {
+    for (const path of assetPathsIn(text)) paths.add(path);
+  }
+  for (const question of page.questions) {
+    for (const path of extraImages(question)) paths.add(path);
+  }
+  return [...paths];
+}
+
 export interface QuestionQuery {
   subject?: Subject;
   year?: number;

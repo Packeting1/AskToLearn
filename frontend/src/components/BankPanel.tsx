@@ -41,8 +41,8 @@ type Tab = "practice" | "papers" | "exam" | "stats";
 interface BankPanelProps {
   open: boolean;
   onClose: () => void;
-  /** 新开一个快捷提问（浮在面板上）；examId 是成绩页来的，全屏时能回到这场考试。 */
-  onAsk: (text: string, examId?: string) => void;
+  /** 新开一个快捷提问（浮在面板上）；examId 是成绩页来的，images 是题目自带的题图。 */
+  onAsk: (text: string, examId?: string, images?: File[]) => void;
   /** 收藏到笔记本（没开学习存储时不传）。 */
   onBookmark?: (text: string) => void;
   /** 错题本里「再批一次」要直接打开某道题的批改。 */
@@ -435,7 +435,7 @@ export function BankPanel({
           vision={vision}
           onSubmit={attempt}
           onReset={reset}
-          onAsk={onAsk}
+          onAsk={(text, images) => onAsk(text, undefined, images)}
           onBookmark={onBookmark}
           marks={marks.marks}
           onMark={marks.toggle}
@@ -460,6 +460,9 @@ export function BankPanel({
   return (
     <Drawer
       open={open}
+      // 快捷提问是 portal 到 body 的另一层；抽屉的焦点陷阱会把输入框的焦点抢回关闭按钮，
+      // 所以这里关掉 trap。打开抽屉时 main 已经是 inert，Tab 不会跑到背景里。
+      focusable={{ trap: false }}
       onClose={() => {
         // 面板关了草稿和筛选面板也收起来，重开时不会自己弹出来；笔迹还留着。
         drawRequest.current?.abort();
@@ -501,7 +504,7 @@ export function BankPanel({
                   vision={vision}
                   onSubmit={attempt}
                   onReset={reset}
-                  onAsk={onAsk}
+                  onAsk={(text, images) => onAsk(text, undefined, images)}
                   onBookmark={onBookmark}
                   marks={marks.marks}
                   onMark={marks.toggle}

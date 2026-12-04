@@ -22,6 +22,7 @@ import {
   loadPage,
   markBlanks,
   matchedLabel,
+  pageImagePaths,
   pageMark,
   pagesOf,
   questionNote,
@@ -70,6 +71,29 @@ describe("题型与文案", () => {
     expect(isGrouped("comprehensive")).toBe(false);
     expect(isMultiple("multiple")).toBe(true);
     expect(isMultiple("single")).toBe(false);
+  });
+
+  it("这一页的题图去重：题干内嵌、附加图、材料图都算", () => {
+    const withImage = {
+      ...question,
+      stem: "看图 /bank/assets/cs408/2016/1.png 再答",
+      images: ["cs408/2016/1.png", "cs408/2016/2.png"],
+    };
+    expect(
+      pageImagePaths({
+        section: {
+          id: "s",
+          idx: 1,
+          title: "",
+          kind: "single",
+          score: null,
+          material: "材料 /bank/assets/cs408/2016/3.png",
+          instructions: null,
+          questions: [withImage],
+        },
+        questions: [withImage],
+      }),
+    ).toEqual(["cs408/2016/3.png", "cs408/2016/1.png", "cs408/2016/2.png"]);
   });
 
   it("建议用时按题型和分值给保守估计，作文最久、选择题最短", () => {

@@ -12,6 +12,19 @@ vi.mock("../lib/api", async (importOriginal) => {
   return { ...actual, fetchAssist: vi.fn() };
 });
 
+const assets = vi.hoisted(() => ({ bankAssetFiles: vi.fn() }));
+vi.mock("../lib/bankAssets", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/bankAssets")>();
+  return { ...actual, bankAssetFiles: assets.bankAssetFiles };
+});
+
+// 题图显示走的是另一个缓存；测试里不发真实请求。
+vi.mock("../hooks/useBankAssets", () => ({
+  useBankAssets: () => ({}),
+  useBankAsset: () => "data:image/gif;base64,R0lGODlhAQABAAAAACw=",
+  useBankMarkdown: (text: string) => text,
+}));
+
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 const assist = vi.mocked(fetchAssist);
@@ -72,7 +85,7 @@ function render(
   onSubmit: (question: BankQuestion, input: SubmitInput) => Promise<void> = async () => {},
   results: Record<string, Attempt> = {},
   active = false,
-  onAsk?: (text: string) => void,
+  onAsk?: (text: string, images?: File[]) => void,
 ) {
   const host = document.createElement("div");
   document.body.append(host);
@@ -92,7 +105,11 @@ function button(host: HTMLElement, label: string) {
 }
 
 /** 提交后父组件会把结果回传成 results；这里模拟同一次挂载下的 props 更新。 */
-function showResult(target: Page, results: Record<string, Attempt>, onAsk?: (text: string) => void) {
+function showResult(
+  target: Page,
+  results: Record<string, Attempt>,
+  onAsk?: (text: string, images?: File[]) => void,
+) {
   const root = roots[roots.length - 1];
   act(() => {
     root.render(
@@ -340,6 +357,29 @@ describe("教学按钮", () => {
     expect(text).toContain("第 21 题问的是什么？");
     expect(text).toContain("正确答案：A. 甲");
     expect(text).toContain("考点：阅读理解");
+  });
+
+  it("问问 AI 把这一页的题图一起交给提问", async () => {
+    const file = new File(["png"], "1.png", { type: "image/png" });
+    assets.bankAssetFiles.mockResolvedValue([file]);
+    assets.bankAssetFiles.mockClear();
+    const withImage: Page = {
+      ...singlePage,
+      questions: [
+        {
+          ...singleItem,
+          images: ["cs408/2016/1.png"],
+          stem: "看图：/bank/assets/cs408/2016/1.png 这道题选什么？",
+        },
+      ],
+    };
+    const onAsk = vi.fn();
+    const host = render(withImage, async () => {}, {}, false, onAsk);
+
+    await act(async () => button(host, "问问AI")?.click());
+
+    expect(assets.bankAssetFiles).toHaveBeenCalledWith(["cs408/2016/1.png"]);
+    expect(onAsk).toHaveBeenCalledWith(expect.stringContaining("请说明每道题为什么这么选"), [file]);
   });
 
   it("没有 onAsk 时不显示教学按钮", () => {

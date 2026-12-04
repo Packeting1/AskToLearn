@@ -114,6 +114,8 @@ interface ChatViewProps {
   initialFiles?: File[];
   /** 挂载后自动发出的第一条提问（复习入口）；只发一次。 */
   autoSend?: string;
+  /** 和 `autoSend` 一起发出去的图片（题目自带的题图）；只发一次。 */
+  autoSendFiles?: File[];
   /** 空会话欢迎页上的起手按钮，点击等于发送对应文字。 */
   starters?: Starter[];
   /** 欢迎页顶上的「今天计划」卡。 */
@@ -162,6 +164,7 @@ export function ChatView({
   onBusyChange,
   initialFiles,
   autoSend,
+  autoSendFiles,
   starters,
   todayPlan,
   brief,
@@ -566,13 +569,29 @@ export function ChatView({
   const autoSent = useRef(false);
   useEffect(() => {
     if (!autoSend) return;
+    let live = true;
     const timer = window.setTimeout(() => {
       if (autoSent.current) return;
       autoSent.current = true;
-      sendRef.current(autoSend);
+      void (async () => {
+        let images: FileUIPart[] = [];
+        if (autoSendFiles?.length) {
+          try {
+            images = await Promise.all(
+              autoSendFiles.slice(0, MAX_IMAGES).map((file) => prepareImage(file)),
+            );
+          } catch {
+            // 题图没压出来也要把题目文字发出去。
+          }
+        }
+        if (live) sendRef.current(autoSend, images);
+      })();
     });
-    return () => window.clearTimeout(timer);
-  }, [autoSend]);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [autoSend, autoSendFiles]);
 
   // 全屏画板里「问 AI」：带着画板图直接走 send 的完整流程（停朗读、跳过没答的题、解锁播放器）。
   const prefilledSend = useRef<number>(undefined);

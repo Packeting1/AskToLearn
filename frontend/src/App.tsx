@@ -229,7 +229,12 @@ function Workspace({
   const [notebookQuery, setNotebookQuery] = useState<string>();
   const [settingsFocus, setSettingsFocus] = useState<SettingsPage>();
   /** 快捷提问：试卷 / 真题里「问 AI」用，浮在当前界面右下角，关闭即毁、不进会话列表。 */
-  const [quickAsk, setQuickAsk] = useState<{ id: string; prompt: string; examId?: string }>();
+  const [quickAsk, setQuickAsk] = useState<{
+    id: string;
+    prompt: string;
+    examId?: string;
+    images?: File[];
+  }>();
   /** 从成绩页去了主对话之后留着的一颗「回试卷成绩」。 */
   const [examReturn, setExamReturn] = useState<string>();
   /** 正在 App 这一层打开的考试：从上面那颗按钮回来，不经过真题抽屉，也就不会先闪一下面板。 */
@@ -1188,9 +1193,9 @@ function Workspace({
         <BankPanel
           open={drawers.bank}
           onClose={() => dispatch({ type: "drawer:close", name: "bank" })}
-          onAsk={(text, examId) => {
+          onAsk={(text, examId, images) => {
             // 不离开当前界面：浮一个快捷提问，关掉就回到成绩页 / 这道题。
-            setQuickAsk({ id: newConversationId(), prompt: limitQuote(text), examId });
+            setQuickAsk({ id: newConversationId(), prompt: limitQuote(text), examId, images });
           }}
           onBookmark={capabilities.learning ? (text) => void bookmark(text) : undefined}
           target={bankTarget}
@@ -1384,6 +1389,7 @@ function Workspace({
           key={quickAsk.id}
           sessionId={quickAsk.id}
           prompt={quickAsk.prompt}
+          images={quickAsk.images}
           capabilities={capabilities}
           autoRead={preferences.autoRead}
           speechRate={preferences.speechRate}

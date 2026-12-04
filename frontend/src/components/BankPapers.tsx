@@ -24,7 +24,7 @@ interface Props {
   vision?: boolean;
   onSubmit: (question: BankQuestion, input: SubmitInput) => Promise<void>;
   onReset: (question: BankQuestion) => void;
-  onAsk?: (text: string) => void;
+  onAsk?: (text: string, images?: File[]) => void;
   onBookmark?: (text: string) => void;
   marks?: Record<string, MarkKind>;
   onMark?: (questionId: string, kind: MarkKind) => Promise<MarkKind | null>;

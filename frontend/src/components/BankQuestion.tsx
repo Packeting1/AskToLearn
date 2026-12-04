@@ -14,6 +14,7 @@ import { useSwipe } from "../hooks/useSwipe";
 import { useTeacherOptional } from "../hooks/useTeacher";
 
 import { fetchAssist } from "../lib/api";
+import { bankAssetFiles } from "../lib/bankAssets";
 import {
   type Attempt,
   type BankQuestion,
@@ -24,6 +25,7 @@ import {
   isChoice,
   isGrouped,
   isMultiple,
+  pageImagePaths,
   questionNote,
   questionTitle,
   suggestedMinutes,
@@ -64,7 +66,8 @@ interface QuestionPageProps {
   seed?: { questionId: string; text: string };
   /** 当前模型能不能看图。 */
   vision?: boolean;
-  onAsk?: (text: string) => void;
+  /** 把题目连同题图交给「问问 AI」；没有图片时第二个参数为空。 */
+  onAsk?: (text: string, images?: File[]) => void;
   onBookmark?: (text: string) => void;
   /** 已有的题目标记，按题存；没有就不显示标记按钮。 */
   marks?: Record<string, MarkKind>;
@@ -112,6 +115,7 @@ export function QuestionPage({
   const [texts, setTexts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [submitting, setSubmitting] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   // 防双击：state 更新是异步的，同一帧里的第二次点击读到的 busy 还是 false。
@@ -179,6 +183,23 @@ export function QuestionPage({
     const material = page.section.material?.trim();
     if (!material || !stem.includes("见材料")) return stem || material || "";
     return `${stem}\n\n材料：${material}`;
+  }
+
+  /** 「问问 AI」把题干和这一页的题图一起带上；题图取不到也照样把文字发出去。 */
+  async function askAI() {
+    if (!onAsk || asking) return;
+    setAsking(true);
+    setNotice(undefined);
+    try {
+      const paths = pageImagePaths(page);
+      const images = paths.length > 0 ? await bankAssetFiles(paths) : [];
+      if (paths.length > 0 && images.length === 0) {
+        setNotice("题图没能附上，AI 现在只看到文字。");
+      }
+      onAsk(askText(page, picked, results), images.length > 0 ? images : undefined);
+    } finally {
+      setAsking(false);
+    }
   }
 
   function askTeaching(question: BankQuestion, result: Attempt, kind: "why" | "variant" | "teach") {
@@ -533,7 +554,11 @@ export function QuestionPage({
               onClick={onBoard}
             />
           )}
-          {onAsk && <Button onClick={() => onAsk(askText(page, picked, results))}>问问 AI</Button>}
+          {onAsk && (
+            <Button loading={asking} onClick={() => void askAI()}>
+              问问 AI
+            </Button>
+          )}
           {onBookmark && (
             <Button onClick={() => onBookmark(questionNote(page, picked, results))}>存到笔记本</Button>
           )}

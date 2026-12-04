@@ -71,3 +71,24 @@ const request = backendFetch(getConfig);
 export const bankAssets = new AssetCache(async (path) =>
   (await ensureOk(await request(`/bank/assets/${path}`))).blob(),
 );
+
+/**
+ * 把题库图片取成可以随提问发出去的 File。只给「问问 AI」这类要上传的场景用；
+ * 显示仍然走 `bankAssets` 缓存，避免每次渲染都下载一遍。
+ */
+export async function bankAssetFiles(paths: string[], limit = 4): Promise<File[]> {
+  const unique = [...new Set(paths)].slice(0, limit);
+  const files = await Promise.all(
+    unique.map(async (path) => {
+      try {
+        const blob = await (await ensureOk(await request(`/bank/assets/${path}`))).blob();
+        const name = path.split("/").pop() || "题图";
+        return new File([blob], name, { type: blob.type || "image/png" });
+      } catch {
+        // 一张图没取到不能拦住整道题；AI 至少能看到题干。
+        return undefined;
+      }
+    }),
+  );
+  return files.filter((file): file is File => file !== undefined);
+}

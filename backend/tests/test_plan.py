@@ -77,6 +77,16 @@ def test_update_changes_only_the_given_fields(tmp_path: Path) -> None:
     assert store.update(99, done=True) is None
 
 
+def test_reuse_existing_plan_keeps_progress_and_allows_other_days(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    body = {"day": "2026-03-11", "text": "极限 · 复查条件", "reuse_existing": True}
+    first = client.post("/plan", json=body).json()
+    changed = client.patch(f"/plan/{first['id']}", json={"progress": 75}).json()
+    assert client.post("/plan", json=body).json() == changed
+    assert client.post("/plan", json={**body, "day": "2026-03-12"}).json()["id"] != first["id"]
+    assert client.post("/plan", json={**body, "reuse_existing": False}).json()["id"] != first["id"]
+
+
 def test_add_refuses_when_full(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(plan, "MAX_ITEMS", 2)
     store = _store(tmp_path)

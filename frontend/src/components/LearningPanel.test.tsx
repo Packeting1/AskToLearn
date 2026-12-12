@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Concept, LearningTab, LearningView } from "../lib/learning";
+import type { DrillSeed } from "../lib/drills";
 import { PLAN_PROMPT } from "../lib/learning";
 import type { Mistake, MistakeList } from "../lib/mistakes";
 import type { PlanView } from "../lib/plan";
@@ -53,6 +54,10 @@ function stubBackend() {
         return new Response(JSON.stringify({ detail }), { status: 422 });
       }
       if (method === "GET" && url === "/learning") return Response.json(view);
+      if (method === "GET" && url === "/learning/drills/focus") return Response.json({
+        resume: { id: "older", topic: "积分", reflect: true, number: 2, demo: false },
+        retry: [{ topic: "微分", reason: "猜对了" }],
+      });
       if (method === "GET" && url === "/learning/mistakes") return Response.json(mistakes);
       if (method === "GET" && url === "/plan") return Response.json(plan);
       if (method === "POST" && url.endsWith("/answer")) {
@@ -70,6 +75,7 @@ async function flush() {
 }
 
 interface Handlers {
+  onPractice?: (seed: DrillSeed) => void;
   onReview?: (names: string[]) => void;
   onAsk?: (text: string) => void;
   onChanged?: () => void;
@@ -91,6 +97,7 @@ function Harness({ handlers }: { handlers: Handlers }) {
       }}
       onClose={() => {}}
       onReview={handlers.onReview ?? (() => {})}
+      onPractice={handlers.onPractice}
       onAsk={handlers.onAsk ?? (() => {})}
       onOpenProfile={handlers.onOpenProfile ?? (() => {})}
       onChanged={handlers.onChanged ?? (() => {})}
@@ -246,7 +253,23 @@ describe("LearningPanel", () => {
       ["到期", ["洛必达法则"]],
       ["最近", ["极限的定义"]],
     ]);
-    expect(textOfBody()).toContain("记得约 82% · 已逾期");
+    expect(textOfBody()).toContain("预计回忆率 82% · 已逾期");
+  });
+
+  it("只答过一次且答错时避免展示 100% 记忆率，能点选考点、继续复盘和重新检验", async () => {
+    const onPractice = vi.fn();
+    view.weak = [concept("泰勒公式", { attempts: 1, correct: 0, streak: 0, retrievability: 1 })];
+    await mount({ onPractice });
+    await flush();
+    expect(textOfBody()).toContain("上次答错");
+    expect(textOfBody()).not.toContain("回忆率 100%");
+    expect(textOfBody()).toContain("已作答，接着复盘");
+    act(() => $(".practice-focus button")?.click());
+    expect(onPractice).toHaveBeenLastCalledWith({ topic: "积分", resumeId: "older" });
+    act(() => $(".practice-focus button:last-child")?.click());
+    expect(onPractice).toHaveBeenLastCalledWith({ topic: "微分", source: "上次猜对了，换题检验" });
+    act(() => byLabel("短练：泰勒公式")?.click());
+    expect(onPractice).toHaveBeenLastCalledWith({ topic: "泰勒公式", source: "学情中的知识点" });
   });
 
   it("到期数和开始复习按钮用后端给的总数", async () => {

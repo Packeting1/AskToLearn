@@ -52,10 +52,16 @@ class Answer(BaseModel):
     elapsed_ms: int = Field(ge=0, le=86_400_000)
     changes: int = Field(ge=0, le=10000)
     level: int = Field(ge=0, le=2)
+    confidence: Literal["guess", "unsure", "sure"] | None = None
 
     @property
     def supported(self) -> bool:
-        return bool(self.level or self.changes or self.elapsed_ms > SLOW_MS)
+        return bool(
+            self.level
+            or self.changes
+            or self.elapsed_ms > SLOW_MS
+            or self.confidence in ("guess", "unsure")
+        )
 
 
 class Round(BaseModel):
@@ -70,7 +76,7 @@ class Round(BaseModel):
             "question": quiz.question,
             "options": quiz.options,
             "hints": quiz.hints,
-            "attempt": self.attempt,
+            "attempt": self.attempt.model_dump(exclude_none=True) if self.attempt else None,
         }
         if self.attempt:
             data["correct"] = self.attempt.choice == quiz.answer
@@ -94,6 +100,7 @@ class Drill(BaseModel):
     rounds: list[Round]
     next_step: str = ""
     demo: bool = False
+    self_review: bool = False
 
     def visible(self) -> dict[str, object]:
         return {
@@ -116,6 +123,7 @@ class Drill(BaseModel):
                         "hints": quiz.hints[: attempt.level],
                         "changes": attempt.changes,
                         "elapsed_ms": attempt.elapsed_ms,
+                        "confidence": attempt.confidence,
                         "reasoning": item.reasoning if item.feedback else reasoning,
                     }
                 )

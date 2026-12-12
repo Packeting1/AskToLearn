@@ -240,12 +240,21 @@ class PlanStore:
         *,
         scope: str = "day",
         month: str | None = None,
+        reuse_existing: bool = False,
     ) -> PlanItem:
         if not text.strip():
             raise ValueError("计划内容不能为空")
         day, month = normalize_scope(day, scope, month)
         with contextlib.closing(self._db.connect()) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
+            if reuse_existing:
+                row = connection.execute(
+                    f"SELECT {_COLUMNS} FROM plan_items WHERE day=? AND text=? AND scope=?"
+                    " ORDER BY done, id LIMIT 1",
+                    (day, text, scope),
+                ).fetchone()
+                if row is not None:
+                    return _item(row)
             (count,) = connection.execute("SELECT COUNT(*) FROM plan_items").fetchone()
             if count >= MAX_ITEMS:
                 raise PlanFull

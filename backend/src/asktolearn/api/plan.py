@@ -38,6 +38,7 @@ class NewItem(BaseModel):
     text: Text
     scope: Scope = "day"
     month: Month | None = None
+    reuse_existing: bool = False
 
 
 class ItemPatch(BaseModel):
@@ -78,7 +79,13 @@ def get_plan(
 @router.post("")
 def add_item(body: NewItem, plan: Plan) -> PlanItem:
     try:
-        return plan.add(body.day, body.text, scope=body.scope, month=body.month)
+        return plan.add(
+            body.day,
+            body.text,
+            scope=body.scope,
+            month=body.month,
+            reuse_existing=body.reuse_existing,
+        )
     except PlanFull as error:
         raise HTTPException(status.HTTP_409_CONFLICT, "计划满了，先删一些") from error
     except ValueError as error:

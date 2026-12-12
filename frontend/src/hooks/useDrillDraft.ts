@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import type { Drill } from "../lib/drills";
+import { CONFIDENCE, type Confidence, type Drill } from "../lib/drills";
 
 interface Draft {
   choice?: number;
+  confidence?: Confidence;
   level: number;
   changes: number;
   elapsed: number;
@@ -12,6 +13,7 @@ function readDraft(key: string, options: number): Draft {
   try {
     const data: Draft = JSON.parse(localStorage.getItem(key) ?? "null");
     if (data && (data.choice === undefined || (Number.isInteger(data.choice) && data.choice >= 0 && data.choice < options)) &&
+        (data.confidence === undefined || Object.keys(CONFIDENCE).includes(data.confidence)) &&
         Number.isInteger(data.level) && data.level >= 0 && data.level <= 2 &&
         Number.isInteger(data.changes) && data.changes >= 0 && data.changes <= 10000 &&
         Number.isFinite(data.elapsed) && data.elapsed >= 0) return data;

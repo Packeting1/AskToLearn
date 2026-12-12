@@ -122,10 +122,30 @@ class LearningStore:
         with contextlib.closing(self._db.connect()) as connection, connection:
             yield connection
 
-    def drill_states(self, drill_id: str | None = None, *, offset: int = 0) -> list[str]:
+    def drill_focus(self) -> tuple[str | None, list[str]]:
+        with self._transaction() as connection:
+            pending = connection.execute(
+                "SELECT state FROM drills WHERE version < 4"
+                " AND json_extract(state, '$.next_step') = ''"
+                " ORDER BY rowid DESC LIMIT 1"
+            ).fetchone()
+            completed = connection.execute(
+                "SELECT state FROM drills WHERE json_extract(state, '$.demo') = 0"
+                " AND json_extract(state, '$.next_step') != '' ORDER BY rowid DESC LIMIT 20"
+            )
+            return pending[0] if pending else None, [row[0] for row in completed]
+
+    def drill_states(
+        self, drill_id: str | None = None, *, offset: int = 0, first: str | None = None
+    ) -> list[str]:
         with self._transaction() as connection:
             if drill_id:
                 rows = connection.execute("SELECT state FROM drills WHERE id=?", (drill_id,))
+            elif first:
+                rows = connection.execute(
+                    "SELECT state FROM drills ORDER BY (id=?) DESC, rowid DESC LIMIT 21 OFFSET ?",
+                    (first, offset),
+                )
             else:
                 rows = connection.execute(
                     "SELECT state FROM drills ORDER BY rowid DESC LIMIT 21 OFFSET ?", (offset,)

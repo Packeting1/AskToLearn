@@ -27,11 +27,12 @@ describe("Markdown", () => {
 
   // 高亮用的语法库是按需异步加载的：第一次渲染先显示纯文本，加载完再显示着色后的代码。
   it("代码块按语言高亮，别名（py）也认", async () => {
+    await import("./MarkdownHighlighter");
     await vi.waitFor(() => {
       // 关键字被单独包成了带颜色的 <span>。
       expect(render("```py\ndef f():\n    return 1\n```")).toContain(">return</span>");
-    });
-  });
+    }, { timeout: 10_000 });
+  }, 20_000);
 
   it("没写语言的代码块原样显示，不套高亮", () => {
     const html = render("```\n1 + 1 = 2\n```");
@@ -41,7 +42,8 @@ describe("Markdown", () => {
 
   it("mermaid 写到一半时当代码显示，不去画图", () => {
     const html = render("```mermaid\ngraph TD\n  A-->B", false);
-    expect(html).toContain("ant-codeHighlighter");
+    expect(html).toMatch(/<code\b/);
+    expect(html).toContain("graph");
     expect(html).not.toContain("ant-mermaid");
   });
 

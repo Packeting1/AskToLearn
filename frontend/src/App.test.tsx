@@ -141,6 +141,31 @@ afterEach(() => {
 });
 
 describe("浮层的开关", () => {
+  it("从常驻导航切换学习和笔记，返回对话时保留输入", async () => {
+    await mount({}, false);
+    const nav = document.querySelector("nav.workspace-nav");
+    const choose = (page: string) => nav?.querySelector<HTMLButtonElement>(`[data-page="${page}"]`);
+    const input = document.querySelector<HTMLTextAreaElement>(".chat-input textarea");
+    expect(input).not.toBeNull();
+
+    act(() => choose("learning")?.click());
+    expect(choose("learning")?.getAttribute("aria-current")).toBe("page");
+    expect(document.activeElement?.textContent).toBe("我的学习");
+    expect(document.querySelector("main")?.hasAttribute("inert")).toBe(true);
+    act(() => choose("notebook")?.click());
+    expect(choose("notebook")?.getAttribute("aria-current")).toBe("page");
+    expect(document.activeElement?.textContent).toBe("笔记本");
+
+    act(() => {
+      document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", {
+        key: "Escape", bubbles: true,
+      }));
+    });
+    expect(choose("chat")?.getAttribute("aria-current")).toBe("page");
+    expect(document.querySelector(".chat-input textarea")).toBe(input);
+    expect(document.activeElement).toBe(choose("notebook"));
+  });
+
   it("会话列表默认收起，点顶栏菜单才打开", async () => {
     await mount({}, false);
     expect(document.querySelector(".sidebar-inner")).toBeNull();

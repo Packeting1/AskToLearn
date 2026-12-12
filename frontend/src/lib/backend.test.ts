@@ -87,6 +87,17 @@ describe("backendFetch", () => {
     expect(new Headers(calls[0].init.headers).has("Authorization")).toBe(false);
   });
 
+  it("保留反向代理的路径前缀，并拒绝发送到配置目录以外", async () => {
+    const { impl, calls } = fakeFetch();
+    const fetcher = backendFetch(() => ({ baseUrl: "https://example.com/study", token: "t" }), impl);
+
+    await fetcher("/chat");
+    expect(calls[0].url).toBe("https://example.com/study/chat");
+    expect(() => fetcher("https://other.example/chat")).toThrow(TypeError);
+    expect(() => fetcher("../chat")).toThrow(TypeError);
+    expect(calls).toHaveLength(1);
+  });
+
   it("保留调用方已有的请求头", async () => {
     const { impl, calls } = fakeFetch();
 

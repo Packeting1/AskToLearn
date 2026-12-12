@@ -675,7 +675,12 @@ textarea,
 
 /* 窗口够宽时给浮在右边的画板让位（画板宽 380 + 右边距 12），免得盖住输入框。 */
 .main.board-docked {
-  padding-right: calc(392px + var(--safe-right));
+  --board-dock-width: calc(392px + var(--safe-right));
+  padding-right: var(--board-dock-width);
+}
+
+.main.board-docked > .topbar {
+  right: var(--board-dock-width);
 }
 
 /* 顶栏是浮在对话上面的一层玻璃：对话从它下面滚过，隐约透出来。 */
@@ -932,13 +937,6 @@ textarea,
   to {
     opacity: 1;
   }
-}
-
-/* content-visibility 让浏览器跳过排版和绘制，visibility 兜住还不支持它的 WebKit；inert 再挡焦点。 */
-.shell.board-fullscreen > .main,
-.shell.board-fullscreen > .sidebar {
-  content-visibility: hidden;
-  visibility: hidden;
 }
 
 .board-panel:focus {
@@ -1941,11 +1939,6 @@ textarea,
 }
 
 /* 我的学习 */
-.learning-drawer .ant-drawer-header {
-  padding-top: calc(12px + var(--safe-top));
-  padding-right: calc(16px + var(--safe-right));
-}
-
 /* 面板里的页签做成 iOS 的分段控件：一颗胶囊，选中的那颗带浅底，不要下划线。
    （DOM 仍是 antd 的 Tabs：键盘左右键、aria 都是它给的。）
    选择器写得比 antd 的 `.ant-tabs .ant-tabs-tab` 深一层：antd 的样式是运行时注入的，
@@ -1994,11 +1987,6 @@ textarea,
   }
 }
 
-.learning-drawer .ant-drawer-body {
-  padding-right: calc(16px + var(--safe-right));
-  padding-bottom: calc(16px + var(--safe-bottom));
-}
-
 /* 页签内容：淡入加一点点上移，不整页滑；display 从 none 变回来时动画自己重放。 */
 .learning-drawer .ant-tabs-tabpane-active {
   animation: tab-pane-in var(--dur-base) var(--ease-out);
@@ -2016,7 +2004,7 @@ textarea,
 }
 
 /* 页签条贴在抽屉顶部，内容滚上去时有一条细线分隔。 */
-.learning-drawer .ant-drawer-header[data-scrolled="true"] {
+.learning-drawer .study-panel-header[data-scrolled="true"] {
   box-shadow: 0 0.5px 0 var(--border);
 }
 

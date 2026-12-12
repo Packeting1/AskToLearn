@@ -1,7 +1,6 @@
-import { CodeHighlighter, type MermaidProps } from "@ant-design/x";
+import type { MermaidProps } from "@ant-design/x";
 import MarkdownRender, { setCustomComponents } from "markstream-react";
 import { Suspense, lazy, memo } from "react";
-import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism";
 import "markstream-react/index.css";
 import "katex/dist/katex.min.css";
 
@@ -9,6 +8,7 @@ import { useIsDark } from "../hooks/useDarkMode";
 
 // mermaid 很大，第一次遇到图表才加载。
 const Mermaid = lazy(() => import("@ant-design/x/es/mermaid"));
+const CodeHighlighter = lazy(() => import("./MarkdownHighlighter"));
 
 interface BlockProps {
   node: { language?: string; code: string; loading?: boolean };
@@ -18,14 +18,6 @@ interface BlockProps {
 const MERMAID_LIGHT: MermaidProps["config"] = { theme: "default" };
 const MERMAID_DARK: MermaidProps["config"] = { theme: "dark" };
 
-// 和 Ant Design X 自带的浅色主题一样，去掉 <pre> 的外边距。
-const HIGHLIGHT_DARK = {
-  style: {
-    ...oneDark,
-    'pre[class*="language-"]': { ...oneDark['pre[class*="language-"]'], margin: 0 },
-  },
-};
-
 /** 围栏后面的信息串（如 `python title="a.py"`）里，第一个词才是语言。 */
 function languageOf(node: BlockProps["node"]): string {
   return (node.language ?? "").trim().split(/\s+/)[0].split(":")[0].toLowerCase();
@@ -33,22 +25,12 @@ function languageOf(node: BlockProps["node"]): string {
 
 function CodeBlock({ node, isDark }: BlockProps) {
   const lang = languageOf(node);
-  if (!lang) {
-    return (
-      <pre className="code-plain">
-        <code>{node.code}</code>
-      </pre>
-    );
-  }
+  const plain = <pre className="code-plain"><code>{node.code}</code></pre>;
+  if (!lang) return plain;
   return (
-    <CodeHighlighter
-      lang={lang}
-      // 轻量模式按语言名加载语法，认不出 js、py 这类别名。
-      prismLightMode={false}
-      highlightProps={isDark ? HIGHLIGHT_DARK : undefined}
-    >
-      {node.code}
-    </CodeHighlighter>
+    <Suspense fallback={plain}>
+      <CodeHighlighter lang={lang} isDark={isDark}>{node.code}</CodeHighlighter>
+    </Suspense>
   );
 }
 

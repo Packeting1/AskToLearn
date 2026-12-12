@@ -2,11 +2,11 @@
 
 面向考研学生的 AI 学习软件：文字 / 语音 / 图片提问，流式回答，语音朗读；配套真题题库、模拟考试、学习计划、长期记忆与学情分析。
 
-> 开发约束与代码规范见 [`AGENTS.md`](AGENTS.md)，界面规范见 [`docs/DESIGN.md`](docs/DESIGN.md)，AI 交互扩展设计见 [`docs/AI-INTERACTION.md`](docs/AI-INTERACTION.md)。
+> 开发约束与代码规范见 [`AGENTS.md`](.agents/AGENTS.md)，界面规范见 [`docs/DESIGN.md`](docs/DESIGN.md)，AI 交互扩展设计见 [`docs/AI-INTERACTION.md`](docs/AI-INTERACTION.md)。
 
 ## 当前状态
 
-- 路线：先做 Windows 桌面端（Tauri 2），稳定后再做 iPad；iPad 端只填后端地址，不含任何厂商 / 模型配置。
+- 客户端优先适配 iPad 和分屏窗口，Windows 桌面端共用工作区布局。iPad 端只需配置后端地址和访问令牌。
 - 已完成：前后端脚手架；文字 / 图片提问 → 流式回答（markstream 渲染 Markdown、代码、LaTeX）；访问令牌；可配置后端地址；STT 语音输入、TTS 边生成边朗读（变速不变调、公式转中文）；联网搜索与网页抓取；按条思考强度；`/capabilities` 能力探测；配置页 `/admin`（保存即热更新）；长期记忆；长对话压缩；教学工具（出题卡、询问卡、看画板、沙箱可视化、思维导图、讲解细度）；作答记录、FSRS 掌握度、错题本、学生画像；题库（导入 / 校对 / 统计 / 判分 / 检索 / 语义检索）、主观题批改、模拟考试；笔记本、学习计划（日 / 月、进度、AI 评价）、问卷与学习分析、AI 建议卡、会话学科分组；界面已统一到 iOS 设计语言（antd 6 + `@ant-design/x` 2）。
 - 未完成：Harness 的 Guardrails 与 Planning、sidecar 打包（桌面端需手动先启动后端）、令牌安全存储（现在存前端 localStorage）。
 - 已决定：LLM 用 OpenCode Go 上的 `deepseek-v4.1-flash`（思考不关闭）；STT / TTS 用远程 OpenAI 兼容服务（mlx-audio：Qwen3-ASR / fish-audio-drama-3 克隆音色）；模型、厂商、密钥只在后端配置；默认离线模型 `test`（固定文本，用于调试界面）。
@@ -333,13 +333,13 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 回答操作栏：复制 / 重新生成 / 朗读 / 收藏；最后一条带“加入复习”。五个按钮统一 30×28 的圆角描边样式；收藏成功后仍可再点（后端按同会话同文字去重）。一键追问、追问建议（输入框上方一行）、就地编辑最后一条提问。
 - 只有正文（`.markdown`、用户提问、Word/PDF 文本层、输入框）可以长按选中；按钮、追问胶囊、会话标题和侧栏入口全局 `user-select: none`。触屏自绘选区也只允许从正文开始。
 - 流式输出时滚轮上滚、手指下拉或 `scrollTop` 变小会立即停止自动贴底；只有回到距底部 8px 内才恢复跟随，避免边生成边把用户拽回底部。
-- 侧栏底部只留头像行；个人资料 / 我的学习 / 笔记本 / 真题 / 设置收在头像弹出的菜单里。设置和个人资料面板的关闭按钮在左上角，个人资料不再在右上角放设置图标。
+- 常驻导航提供对话、学习、真题、笔记与设置。宽度达到 950px 时导航在左侧，其余窗口在底部。切换页面时保留主会话与输入，设置和个人资料仍使用独立面板。
 - 错误条：保留已生成正文，给“重试 / 关闭”；断网优先提示，恢复自动消失。
 - 贴底滚动用 `stickRef`：用户上翻不强制滚到底；离开底部显示“回到最新”，有新内容带条数 / 小圆点。
 
 ### 题库与考试界面
 
-- 入口：侧栏“真题”，`Drawer` 四个页签（练习 / 试卷 / 模拟考 / 规律），宽窗口可全屏。通用零件：`Loading`、`BottomSheet`、`ChipGroup`、`NumberStrip`。
+- 常驻导航中的「真题」包含练习、试卷、模拟考和规律四个页签。1100px 以下铺满工作区，宽窗口可切换为右侧面板。公用组件包括 `Loading`、`BottomSheet`、`ChipGroup` 和 `NumberStrip`。
 - 只读缓存 `lib/bankCache.ts`：5 分钟 TTL，同 key 并发共享；只缓存只读接口，作答 / 批改 / 考试 / 搜索不缓存；失败不缓存。
 - 练习：科目 + 搜索 + 年份 / 题型 / 考点筛选；有嵌入时走 `/bank/search`，否则 `/bank/questions?q=`；408 考点按章分组。
 - 试卷：按年取整卷拆成一页一题；完形 / Part B 成组作答，材料里的 `{{n}}` 标成空位。
@@ -348,7 +348,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 英语阅读宽屏两栏（容器查询 760px）、窄屏“去答题 / 看文章”切换。
 - 考场：全屏浮层、倒计时、800ms 防抖保存、切题 flush、软键盘时作答框排到顶部（`pointer: coarse`）。
 - 成绩页分页（总览 / 分析 / 失分题 / 观察），一次只渲染当前页；更多菜单：打印、导出 Word、再考、删除。
-- 快捷提问（`QuickChat`）：一次性小对话，不写历史；全屏时才进主界面。成绩页的“问 AI”带考试 id，可返回成绩。真题里“问问 AI”会把题干、选项、材料和附加题图一起取成 `File` 随第一条消息发出；题库抽屉关闭焦点陷阱，避免 portal 里的输入框刚聚焦就被抢回关闭按钮。
+- 快捷提问（`QuickChat`）：一次性小对话，不写历史；全屏时才进主界面。成绩页的“问 AI”带考试 id，可返回成绩。真题里“问问 AI”会把题干、选项、材料和附加题图一起取成 `File` 随第一条消息发出；快捷提问独立于真题面板，关闭后回到题目或成绩。
 - 导出 Word：浏览器 `<a download>`，Tauri 走保存对话框 + 写文件并核对大小；iOS 写入无效时退回应用文档目录。
 - 打印：`ExamPrint` 用 portal 生成隐藏视图，800ms 后 `requestPrint`；弹不出系统打印就提示并改为导出 Word。
 
@@ -375,7 +375,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
   - 软键盘（>120px）：`--vv-top=0`，`--vv-height = 可见高度 + 平移量`，`data-keyboard=open` 让 `--safe-bottom` 归零；不要跟着 `offsetTop` 往下挪（iOS 26 会推两次）。
   - 系统输入辅助条（只占底部几十像素）：不缩外壳，把这截写进 `--safe-bottom`，只让底部控件让开。
 - 整屏浮层用 `--vv-top-safe` / `--vv-height-safe`，不直接读 `--vv-top` / `--vv-height`（iPadOS 26 窗口按钮浮在左上角、不计安全区）。
-- 布局：会话侧栏始终默认收起，任何宽度都从左侧抽屉打开；输入框网格排成“文字一整行、工具和发送下一行”；毛玻璃只给控件层。所有 Modal / confirm 默认居中。
+- 会话历史从左侧抽屉打开。软键盘弹出时收起底部导航。950px 起画板可以停靠右侧，对话顶栏和输入区同时让位。窄窗口的画板全屏显示。
 - 触控：`pointer: coarse` 时 antd 控件 44 / 36，图标按钮 ≥40；画板整块不可选中。
 - 辅助功能：动态字体（`--type-scale`）、`prefers-reduced-motion` / `contrast` / `transparency` 回退；不在运行时切换 antd `motion` token。
 - iPad 打包：`.github/workflows/ios-ipa.yml` 在 macOS runner（固定 `macos-26`）上生成未签名 IPA，装机自己签名。`Info.ios.plist` 写麦克风 / 相机 / 相册用途并允许 HTTP。窗口控制样式在 `src-tauri/src/lib.rs` 用 `objc2` 改成 `unified`。
@@ -385,7 +385,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 
 - 回答气泡 `content-visibility: auto`，看不见的不排版；它和 markstream 根节点的覆盖是两回事。
 - 滚动监听用 rAF 合并；画板全量重画按笔画包围盒剔除视口外，边写边画走增量。
-- 生产包较大（单 chunk >1 MB），Mermaid 与高亮按需懒加载；桌面端影响不大。
+- Mermaid 和代码高亮组件首次遇到相应内容时加载，高亮资源尚未加载时直接显示代码文本。
 
 ## 安全与隐私
 

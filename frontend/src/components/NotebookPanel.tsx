@@ -1,4 +1,5 @@
-import { App as AntApp, Alert, Button, Drawer, Empty, Input, Popconfirm } from "antd";
+import { StudyPanel } from "./StudyPanel";
+import { App as AntApp, Alert, Button, Empty, Input, Popconfirm } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -219,11 +220,9 @@ export function NotebookPanel({
   );
 
   return (
-    <Drawer
+    <StudyPanel
       open={open}
       onClose={onClose}
-      placement="right"
-      size="min(480px, 100vw)"
       title="笔记本"
       className="learning-drawer notebook-drawer"
       extra={
@@ -346,6 +345,6 @@ export function NotebookPanel({
           )}
         </>
       )}
-    </Drawer>
+    </StudyPanel>
   );
 }

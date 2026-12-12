@@ -1,5 +1,5 @@
 import { FullscreenExitOutlined, FullscreenOutlined, ThunderboltOutlined } from "@ant-design/icons";
-import { Alert, Button, Drawer, Empty, Input, Switch, Tabs } from "antd";
+import { Alert, Button, Empty, Input, Switch, Tabs } from "antd";
 import { useEffect, useRef, useState } from "react";
 import "../styles/bank.css";
 import "../styles/bank-layout.css";
@@ -7,7 +7,7 @@ import "../styles/bank-exam.css";
 
 import { useBankSearch } from "../hooks/useBankSearch";
 import { useQuestionMarks } from "../hooks/useQuestionMarks";
-import { useWindowWidth } from "../hooks/useWindowWidth";
+import { useMediaQuery } from "../hooks/useMediaQuery";
 import type { BankFilters as ActionBankFilters } from "../lib/actions";
 import {
   type Attempt,
@@ -34,6 +34,7 @@ import { DraftBoard } from "./DraftBoard";
 import { QuestionPage, type SubmitInput } from "./BankQuestion";
 import { BankSearchList } from "./BankSearchList";
 import { BankStatsView } from "./BankStatsView";
+import { StudyPanel } from "./StudyPanel";
 import { LoadingBlock } from "./Loading";
 
 type Tab = "practice" | "papers" | "exam" | "stats";
@@ -68,9 +69,9 @@ interface BankPanelProps {
 }
 
 /** 和侧栏、画板的宽窗口分界一致：窄于它抽屉本来就铺满，不再给全屏按钮。 */
-const WIDE_MIN_WIDTH = 768;
+const SIDE_PANEL_QUERY = "(min-width: 1100px)";
 /** 窄于它（手机）筛选收成摘要行。 */
-const COMPACT_MAX_WIDTH = 560;
+const COMPACT_FILTER_QUERY = "(max-width: 559px)";
 
 /** 侧栏「真题」：练习（随机真题）、试卷（按年份整卷）、模拟考、规律（统计）。 */
 export function BankPanel({
@@ -125,14 +126,23 @@ export function BankPanel({
   /** 笔迹按草稿 key 留在这个面板里：收起草稿、翻页、换页签都不丢。 */
   const [drafts, setDrafts] = useState<Record<string, BoardStroke[]>>({});
   const [filterSheet, setFilterSheet] = useState(false);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    if (!open) {
+      setDrawing(false);
+      setFilterSheet(false);
+      setDraft(undefined);
+    }
+  }
   const [localMode, setLocalMode] = useState(() => getPreferences().bankMode);
   /** 切换摆法时在 a / b 之间轮换，让同一个淡入缩放动画每次都重新播。 */
   const [switches, setSwitches] = useState(0);
   const drawRequest = useRef<AbortController>(undefined);
+  useEffect(() => () => drawRequest.current?.abort(), [open, subject]);
 
-  const width = useWindowWidth();
-  const wide = width >= WIDE_MIN_WIDTH;
-  const compact = width < COMPACT_MAX_WIDTH;
+  const wide = useMediaQuery(SIDE_PANEL_QUERY);
+  const compact = useMediaQuery(COMPACT_FILTER_QUERY);
   const mode = effectiveBankMode(bankMode ?? localMode, wide);
   const search = useBankSearch(open && tab === "practice", subject, embedding);
   const marks = useQuestionMarks(open);
@@ -147,6 +157,8 @@ export function BankPanel({
 
   // 换科目要连筛选一起清掉，否则会拿上一科的题型、考点去查新科目。
   function changeSubject(value: Subject) {
+    drawRequest.current?.abort();
+    setDrawing(false);
     setSubject(value);
     setYear(undefined);
     setKind(undefined);
@@ -278,6 +290,7 @@ export function BankPanel({
   async function drawRecommended(signal: AbortSignal): Promise<BankQuestion | undefined> {
     const exclude = walk.pages[walk.at]?.questions.map((question) => question.id) ?? [];
     const result = await recommendQuestions({ subject, limit: 1, exclude }, signal);
+    if (signal.aborted) return undefined;
     if (result.questions.length === 0) {
       setNotice("这个科目还没有能挑的题，换个科目试试。");
       setWeakNote(undefined);
@@ -456,23 +469,11 @@ export function BankPanel({
     </div>
   );
 
-  const modeLabel = mode === "full" ? "退出全屏" : "全屏显示";
+  const modeLabel = mode === "full" ? "侧边显示" : "铺满工作区";
   return (
-    <Drawer
+    <StudyPanel
       open={open}
-      // 快捷提问是 portal 到 body 的另一层；抽屉的焦点陷阱会把输入框的焦点抢回关闭按钮，
-      // 所以这里关掉 trap。打开抽屉时 main 已经是 inert，Tab 不会跑到背景里。
-      focusable={{ trap: false }}
-      onClose={() => {
-        // 面板关了草稿和筛选面板也收起来，重开时不会自己弹出来；笔迹还留着。
-        drawRequest.current?.abort();
-        setDrawing(false);
-        setFilterSheet(false);
-        setDraft(undefined);
-        onClose();
-      }}
-      placement="right"
-      size={mode === "full" ? "100vw" : "min(560px, 100vw)"}
+      onClose={onClose}
       title="历年真题"
       className={`learning-drawer bank-drawer${mode === "full" ? " is-full" : ""}`}
       extra={
@@ -526,6 +527,6 @@ export function BankPanel({
           />
         )}
       </div>
-    </Drawer>
+    </StudyPanel>
   );
 }

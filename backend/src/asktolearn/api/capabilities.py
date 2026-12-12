@@ -38,7 +38,8 @@ class Capabilities(BaseModel):
 
 
 @router.get("/capabilities")
-async def capabilities(services: Annotated[Services, Depends(get_services)]) -> Capabilities:
+def capabilities(services: Annotated[Services, Depends(get_services)]) -> Capabilities:
+    # 题库探测会访问 SQLite，交给 FastAPI 的线程池以免阻塞正在流式输出的会话。
     return Capabilities(
         vision=services.settings.llm_vision,
         stt=services.stt is not None,

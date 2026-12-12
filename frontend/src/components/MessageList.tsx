@@ -56,7 +56,7 @@ interface MessageListProps {
   restoredToolIds?: ReadonlySet<string>;
   /** 空会话时显示欢迎语；子会话里换成一句提示。 */
   showWelcome?: boolean;
-  /** 挂载后滚到这条回答并短暂高亮；找不到就不动。 */
+  /** 搜索或打开笔记来源时滚到这条消息并短暂高亮；找不到就不动。 */
   scrollToMessageId?: string;
   /** 空会话时欢迎语下面的起手按钮。 */
   starters?: Starter[];
@@ -86,7 +86,7 @@ function UserContent({ message }: { message: UIMessage }) {
   const { quote, question } = splitQuote(textOf(message));
   const images = imagesOf(message);
   return (
-    <div className="question">
+    <div className="question" data-message-id={message.id}>
       {images.length > 0 && (
         <Image.PreviewGroup>
           <div className="question-images">
@@ -508,7 +508,7 @@ export function MessageList({
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!scrollToMessageId) return;
-    const target = [...(listRef.current?.querySelectorAll<HTMLElement>(".answer[data-message-id]") ?? [])].find(
+    const target = [...(listRef.current?.querySelectorAll<HTMLElement>(".answer[data-message-id], .question[data-message-id]") ?? [])].find(
       (element) => element.dataset.messageId === scrollToMessageId,
     );
     if (!target) return;

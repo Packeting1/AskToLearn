@@ -2143,8 +2143,54 @@ h4.learning-subhead {
 }
 
 /* 笔记本 */
+.notebook-drawer .study-panel-actions,
+.compare-picked {
+  display: flex;
+  gap: var(--space-1);
+  flex-wrap: wrap;
+}
+
+.notebook-drawer .study-panel-actions .ant-btn {
+  min-width: var(--row-min);
+  min-height: var(--row-min);
+  padding-inline: var(--space-2);
+}
+
+@media (max-width: 400px) {
+  .notebook-drawer .study-panel-header {
+    flex-wrap: wrap;
+  }
+
+  .notebook-drawer .study-panel-actions {
+    margin-inline-start: auto;
+  }
+}
+
+.compare-help {
+  margin-bottom: var(--space-3);
+  font-size: var(--text-footnote);
+  color: var(--muted);
+}
+
+.notebook-drawer :is(.ant-checkbox-wrapper, .inline-edit, .compare-picked button, .bookmark-more) {
+  min-height: var(--row-min);
+  align-items: center;
+}
+
+.bookmark-source, .bookmark-source > span, .bookmark .inline-edit, .bookmark .inline-edit > span {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
 .notebook-drawer .ant-input-search {
   margin-bottom: var(--space-2);
+}
+
+.notebook-drawer .ant-input-search :is(.ant-input-affix-wrapper, .ant-input-search-button),
+.bookmark-actions .ant-btn {
+  min-height: var(--row-min);
+  min-width: var(--row-min);
 }
 
 .bookmark-list {
@@ -2169,6 +2215,10 @@ h4.learning-subhead {
   gap: var(--space-1);
   padding: var(--space-3) 0;
   border-bottom: 0.5px solid var(--border);
+}
+
+.bookmark.is-selected {
+  background: var(--ant-color-primary-bg);
 }
 
 .bookmark-text {
@@ -2221,12 +2271,6 @@ h4.learning-subhead {
   display: flex;
   gap: 8px;
   align-items: center;
-}
-
-@media (pointer: coarse) {
-  .bookmark-actions .ant-btn {
-    min-height: 44px;
-  }
 }
 
 .answer {

@@ -17,6 +17,7 @@ export type SheetView =
 
 /** 正在打开的子会话；有值时右侧抽屉（或放大后的主区域）显示它。 */
 export interface ActiveChild {
+  scrollTo?: string;
   id: string;
   /** 继承的上下文（前 contextCount 条）加上自己的消息。 */
   messages: UIMessage[];

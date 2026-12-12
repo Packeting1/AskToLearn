@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Bookmark } from "../lib/notebook";
+import * as files from "../lib/saveFile";
 import { NotebookPanel } from "./NotebookPanel";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -24,6 +25,7 @@ let items: Bookmark[];
 let calls: { method: string; url: string; body?: unknown }[];
 /** 置为 true 后下一次 GET 失败一次，再自动恢复，用来测失败重试。 */
 let failNextPage = false;
+let failNote = false;
 
 function stubBackend() {
   vi.stubGlobal(
@@ -53,6 +55,11 @@ function stubBackend() {
         });
       }
       const removed = url.pathname.match(/^\/notebook\/(\d+)$/);
+      if (method === "PATCH" && removed) {
+        if (failNote) return new Response("{}", { status: 503 });
+        const target = items.find((entry) => entry.id === Number(removed[1]));
+        if (target) target.note = body.note;
+      }
       if (method === "DELETE" && removed) {
         items = items.filter((entry) => entry.id !== Number(removed[1]));
       }
@@ -67,7 +74,7 @@ async function flush(ms = 0) {
   });
 }
 
-const handlers = { onAsk: vi.fn(), onQuiz: vi.fn(), onOpenSource: vi.fn() };
+const handlers = { onCompare: vi.fn(), onAsk: vi.fn(), onQuiz: vi.fn(), onOpenSource: vi.fn() };
 
 async function mount() {
   const container = document.createElement("div");
@@ -108,6 +115,7 @@ const typeInto = (input: HTMLInputElement, value: string) =>
 
 beforeEach(() => {
   calls = [];
+  failNote = false;
   failNextPage = false;
   items = [
     item(1),
@@ -120,6 +128,7 @@ beforeEach(() => {
 afterEach(() => {
   document.body.replaceChildren();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("NotebookPanel", () => {
@@ -160,6 +169,23 @@ describe("NotebookPanel", () => {
     expect(calls.filter((c) => c.method === "GET")).toHaveLength(2);
   });
 
+  it("断网后保留本次备注，重试保存后解除提示", async () => {
+    await mount();
+    failNote = true;
+    act(() => byLabel("编辑备注：摘录1")?.click());
+    const input = byLabel("备注：摘录1") as HTMLInputElement;
+    typeInto(input, "保留思路");
+    await act(async () => input.blur());
+    await flush();
+    expect(bodyText()).toContain("备注尚未保存");
+    expect(bodyText()).toContain("保留思路");
+    failNote = false;
+    act(() => button("重试保存")?.click());
+    await flush();
+    expect(bodyText()).not.toContain("备注尚未保存");
+    expect(items[0].note).toBe("保留思路");
+  });
+
   it("删除和清空都要确认", async () => {
     await mount();
     act(() => byLabel("删除收藏：摘录1")?.click());
@@ -169,9 +195,12 @@ describe("NotebookPanel", () => {
     await flush();
     expect(calls).toContainEqual({ method: "DELETE", url: "/notebook/1", body: undefined });
 
-    act(() => button("清空")?.click());
+    act(() => byLabel("笔记本更多操作")?.click());
     await flush();
-    confirm();
+    act(() => document.querySelector<HTMLElement>(".ant-dropdown-menu-item")?.click());
+    await flush();
+    expect(calls.some((c) => c.url === "/notebook")).toBe(false);
+    act(() => document.querySelector<HTMLElement>(".ant-modal-confirm .ant-btn-primary")?.click());
     await flush();
     expect(calls).toContainEqual({ method: "DELETE", url: "/notebook", body: undefined });
   });
@@ -289,7 +318,34 @@ describe("NotebookPanel 的分页", () => {
     expect(bodyText()).not.toContain("加载更多失败");
   });
 
-  it("新增或删除后回到第一页，列表和总数一致", { timeout: 20000 }, async () => {
+  it("导出读取未加载的后续页，取消保存后允许再试", { timeout: 20000 }, async () => {
+    items = many();
+    const save = vi.spyOn(files, "saveFile").mockResolvedValue({ status: "cancelled" });
+    await mount();
+    await firstPage();
+    act(() => button("导出55条")?.click());
+    await until(() => save.mock.calls.length > 0);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(await save.mock.calls[0][0].text()).toContain("## 55 ·");
+    expect(bookmarks()).toBe(50);
+    expect(button("导出55条")?.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("跨搜索选择两段材料，学生确认预览才打开输入框", async () => {
+    await mount();
+    act(() => button("AI辨析")?.click());
+    act(() => byLabel("选择摘录：摘录2")?.click());
+    typeInto(byLabel("搜索笔记本") as HTMLInputElement, "摘录1");
+    await flush(400);
+    act(() => byLabel("选择摘录：摘录1")?.click());
+    expect(handlers.onCompare).not.toHaveBeenCalled();
+    act(() => button("预览提问·2/3")?.click());
+    expect(handlers.onCompare).toHaveBeenCalledWith(expect.stringContaining("材料 2\n> 摘录1"));
+    expect(handlers.onCompare.mock.calls[0][0]).toContain("材料 1\n> 摘录2");
+    expect(handlers.onCompare.mock.calls[0][0]).not.toContain("要背");
+  });
+
+  it("删除后保留已经加载的第二页，列表和总数一致", { timeout: 20000 }, async () => {
     items = many();
     await mount();
     await firstPage();
@@ -301,7 +357,7 @@ describe("NotebookPanel 的分页", () => {
     confirm();
     await until(() => bodyText().includes("共 54 条"));
 
-    expect(bookmarks()).toBe(50);
-    expect(bodyText()).toContain("共 54 条，已显示 50 条");
+    expect(bookmarks()).toBe(54);
+    expect(byLabel("编辑备注：摘录1")).not.toBeNull();
   });
 });

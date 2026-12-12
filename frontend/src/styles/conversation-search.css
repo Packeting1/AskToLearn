@@ -80,7 +80,23 @@
   background: color-mix(in srgb, var(--ant-color-primary) 14%, transparent);
 }
 
+.draft-row {
+  display: flex;
+  align-items: center;
+}
+
+.draft-row .search-hit {
+  min-width: 0;
+}
+
+.draft-row .ant-btn-icon-only,
+.conversation-list section .ant-btn {
+  min-width: var(--row-min);
+  min-height: var(--row-min);
+}
+
 .search-hit-title {
+  max-width: 100%;
   overflow: hidden;
   font-size: var(--text-subheadline);
   text-overflow: ellipsis;

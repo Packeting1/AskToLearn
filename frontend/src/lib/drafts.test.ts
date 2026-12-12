@@ -5,6 +5,8 @@ import {
   DRAFT_TTL_MS,
   MAX_DRAFTS,
   createDraftWriter,
+  discardDrafts,
+  listDrafts,
   loadDraft,
   pruneDrafts,
   saveDraft,
@@ -76,6 +78,22 @@ describe("草稿的读写", () => {
 });
 
 describe("createDraftWriter", () => {
+  it("删除会话后，切换页面时未写完的草稿不会复活", () => {
+    const storage = memoryStorage();
+    const writer = createDraftWriter(500, storage);
+    writer.write("new", "这个怎么理解", true, "摘录");
+    writer.flush();
+    expect(listDrafts(storage)[0]).toMatchObject({ id: "new", standalone: true, quote: "摘录" });
+    writer.write("old", "还在编辑");
+    discardDrafts(["old"], storage);
+    writer.flush();
+    expect(listDrafts(storage).map((draft) => draft.id)).toEqual(["new"]);
+    writer.write("new", "追加问题", true);
+    discardDrafts(undefined, storage);
+    writer.flush();
+    expect(listDrafts(storage)).toEqual([]);
+  });
+
   it("停手之后才写一次，只写最后一版", () => {
     vi.useFakeTimers();
     const storage = memoryStorage();

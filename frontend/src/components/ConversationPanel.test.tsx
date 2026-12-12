@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { saveDraft } from "../lib/drafts";
 import { COLLAPSED_STORAGE_KEY } from "../lib/conversationGroups";
 import type { ConversationSubject, ConversationSummary, SearchHit } from "../lib/history";
 import { ConversationPanel } from "./ConversationPanel";
@@ -74,6 +75,18 @@ const header = (container: HTMLElement, label: string) =>
   );
 const rows = (container: HTMLElement) => [...container.querySelectorAll(".ant-conversations-item")];
 const rowText = (container: HTMLElement) => rows(container).map((row) => row.textContent);
+
+it("重新展开时只列出其他新对话的未发送草稿，点开还原引用", () => {
+  const onResumeDraft = vi.fn();
+  const { container, update } = panel({ open: false, onResumeDraft });
+  saveDraft("new", "我想追问", Date.now(), localStorage, true, "引用原文");
+  saveDraft("a", "当前会话", Date.now(), localStorage, true);
+  saveDraft("child", "子会话");
+  update({ open: true });
+  expect(container.querySelectorAll(".draft-row")).toHaveLength(1);
+  act(() => container.querySelector<HTMLButtonElement>(".draft-row .search-hit")?.click());
+  expect(onResumeDraft).toHaveBeenCalledWith("new", "引用原文");
+});
 
 const SAMPLES: ConversationSummary[] = [
   summary("m1", 9, { subject: "math2", topic: "极限" }),
@@ -410,7 +423,8 @@ describe("ConversationPanel 的搜索", () => {
     vi.useFakeTimers();
     const onSelect = vi.fn();
     const onSearch = vi.fn(async () => [
-      hit("t", { title: "泰勒公式", snippet: "…用泰勒公式展开…", pinned: 3 }),
+      hit("t", { title: "泰勒公式", snippet: "…用泰勒公式展开…", pinned: 3,
+        target: { conversationId: "t", messageId: "q1" } }),
     ]);
     const { container } = panel({ items: SAMPLES, onSearch, onSelect });
 
@@ -427,7 +441,25 @@ describe("ConversationPanel 的搜索", () => {
     expect(container.querySelector(".search-hit .pin-mark")).not.toBeNull();
 
     act(() => container.querySelector<HTMLButtonElement>(".search-hit")?.click());
-    expect(onSelect).toHaveBeenCalledWith("t");
+    expect(onSelect).toHaveBeenCalledWith("t", "q1");
+  });
+
+  it("selects the conversation that owns a matched child message", async () => {
+    vi.useFakeTimers();
+    const onSearch = vi.fn(async () => [
+      hit("parent", {
+        target: { conversationId: "child", messageId: "child-message" },
+        snippet: "matched message",
+      }),
+    ]);
+    const onSelect = vi.fn();
+    const { container } = panel({ onSearch, onSelect });
+
+    await typeQuery(container, "match");
+    await settle();
+    act(() => container.querySelector<HTMLButtonElement>(".search-hit")?.click());
+
+    expect(onSelect).toHaveBeenCalledWith("child", "child-message");
   });
 
   it("搜索失败给重试，重试后显示结果", async () => {

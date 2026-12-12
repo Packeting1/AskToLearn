@@ -87,6 +87,7 @@ describe("打开和关闭浮层", () => {
       learning: true,
       notebook: false,
       bank: false,
+      library: false,
     });
 
     const bank = reduceOverlays(learning, { type: "drawer:open", name: "bank" });
@@ -99,6 +100,7 @@ describe("打开和关闭浮层", () => {
       learning: false,
       notebook: false,
       bank: false,
+      library: false,
     });
 
     const learningAgain = reduceOverlays(settings, { type: "drawer:open", name: "learning" });
@@ -113,7 +115,7 @@ describe("打开和关闭浮层", () => {
   it("换会话收起侧栏抽屉、子会话、画板、阅读器，右侧的抽屉和面板不动", () => {
     const open: OverlaysState = {
       ...initialOverlays(),
-      drawers: { sidebar: true, learning: false, notebook: true, bank: false },
+      drawers: { sidebar: true, learning: false, notebook: true, bank: false, library: false },
       board: true,
       child,
       childExpanded: true,
@@ -132,6 +134,7 @@ describe("打开和关闭浮层", () => {
       learning: false,
       notebook: true,
       bank: false,
+      library: false,
     });
   });
 

@@ -93,7 +93,7 @@ function viewed(heights: Record<number, number>) {
   );
 }
 
-async function open(pages: number, cropMode = false, onPage?: (page: number) => void) {
+async function open(pages: number, cropMode = false, onPage?: (page: number) => void, page?: number) {
   pdfjs.getDocument.mockReturnValue({
     promise: Promise.resolve(fakeDocument(pages)),
     destroy: pdfjs.destroy,
@@ -107,6 +107,7 @@ async function open(pages: number, cropMode = false, onPage?: (page: number) => 
         onCrop={() => {}}
         onError={onError}
         onPage={onPage}
+        jump={page ? { page } : undefined}
       />,
     ),
   );
@@ -114,6 +115,16 @@ async function open(pages: number, cropMode = false, onPage?: (page: number) => 
   await settled(() => expect(host.querySelectorAll(".pdf-page")).toHaveLength(pages));
   await settled(() => expect(intersection.elements).toHaveLength(pages));
 }
+
+it("占位尺寸就绪后定位到保存的 PDF 页", async () => {
+  const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
+  try {
+    await open(5, false, undefined, 4);
+    expect(scroll.mock.contexts[0]).toBe(host.querySelector('.pdf-page[data-page="4"]'));
+  } finally {
+    scroll.mockRestore();
+  }
+});
 
 beforeEach(() => {
   pdfjs.tasks.length = 0;

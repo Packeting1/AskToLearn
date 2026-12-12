@@ -1,6 +1,6 @@
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask, TextLayer } from "pdfjs-dist";
 import { Button } from "antd";
-import { type RefObject, memo, useEffect, useRef, useState } from "react";
+import { type RefObject, memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { type CropRect, cropPdfPage } from "../lib/fileViewer";
 import { canvasRatio, fitScale, loadPdfjs, pdfDataUrls } from "../lib/pdf";
@@ -146,6 +146,8 @@ interface PdfPagesProps {
   onRetry?: () => void;
   /** 当前露出最多的那一页（从 1 数起）；只在页码变了才调用。 */
   onPage?: (page: number) => void;
+  jump?: { page: number };
+  onPageCount?: (count: number) => void;
 }
 
 interface Loaded {
@@ -170,6 +172,8 @@ export function PdfPages({
   onError,
   onRetry,
   onPage,
+  jump,
+  onPageCount,
 }: PdfPagesProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState<Loaded>();
@@ -177,10 +181,10 @@ export function PdfPages({
   const [attempt, setAttempt] = useState(0);
   const [width, setWidth] = useState(0);
   const [near, setNear] = useState<ReadonlySet<number>>(() => new Set());
-  const latest = useRef({ onCrop, onError, onRetry, onPage });
+  const latest = useRef({ onCrop, onError, onRetry, onPage, onPageCount });
   useEffect(() => {
-    latest.current = { onCrop, onError, onRetry, onPage };
-  });
+    latest.current = { onCrop, onError, onRetry, onPage, onPageCount };
+  }, [onCrop, onError, onRetry, onPage, onPageCount]);
   const [onCropped] = useState(() => (image: File | undefined) => latest.current.onCrop(image));
 
   useEffect(() => {
@@ -218,7 +222,10 @@ export function PdfPages({
           return { width, height };
         }),
       );
-      if (active) setLoaded({ doc, sizes });
+      if (active) {
+        setLoaded({ doc, sizes });
+        latest.current.onPageCount?.(doc.numPages);
+      }
     })().catch((error: unknown) => {
       if (!active) return;
       setFailed(true);
@@ -229,6 +236,17 @@ export function PdfPages({
       freeDocument(loading);
     };
   }, [file, attempt]);
+
+  const lastJump = useRef<typeof jump>(undefined);
+  const visiblePage = useRef(1);
+  useLayoutEffect(() => {
+    if (!loaded || !width || !jump) return;
+    const target = jump === lastJump.current ? visiblePage.current : jump.page;
+    lastJump.current = jump;
+    const page = Math.min(loaded.sizes.length, Math.max(1, target));
+    hostRef.current?.querySelector<HTMLElement>(`.pdf-page[data-page="${page}"]`)
+      ?.scrollIntoView({ block: "start" });
+  }, [loaded, width, jump]);
 
   const ready = loaded !== undefined && width > 0;
   useEffect(() => {
@@ -273,6 +291,7 @@ export function PdfPages({
         }
         if (best !== undefined && best !== reported) {
           reported = best;
+          visiblePage.current = best;
           latest.current.onPage?.(best);
         }
       },

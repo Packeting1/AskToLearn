@@ -12,6 +12,7 @@ export interface ViewInputs {
   learningOpen?: boolean;
   learningTab?: string;
   notebookOpen?: boolean;
+  libraryOpen?: boolean;
 }
 
 /**
@@ -34,5 +35,6 @@ export function currentView(input: ViewInputs): ViewState {
     return { screen: "learning", ...(input.learningTab ? { tab: input.learningTab } : {}) };
   }
   if (input.notebookOpen) return { screen: "notebook" };
+  if (input.libraryOpen) return { screen: "reader", tab: "library" };
   return { screen: "chat" };
 }

@@ -25,6 +25,7 @@ interface Props {
   onSubmit: (question: BankQuestion, input: SubmitInput) => Promise<void>;
   onReset: (question: BankQuestion) => void;
   onAsk?: (text: string, images?: File[]) => void;
+  onPractice?: (topic: string) => void;
   onBookmark?: (text: string) => void;
   marks?: Record<string, MarkKind>;
   onMark?: (questionId: string, kind: MarkKind) => Promise<MarkKind | null>;
@@ -40,6 +41,7 @@ export function BankPapers({
   onSubmit,
   onReset,
   onAsk,
+  onPractice,
   onBookmark,
   marks,
   onMark,
@@ -130,6 +132,7 @@ export function BankPapers({
           onSubmit={onSubmit}
           onReset={onReset}
           onAsk={onAsk}
+          onPractice={onPractice}
           onBookmark={onBookmark}
           marks={marks}
           onMark={onMark}

@@ -1,4 +1,5 @@
 import { StudyPanel } from "./StudyPanel";
+import { type DrillSeed, recommendDrill } from "../lib/drills";
 import { RightOutlined } from "@ant-design/icons";
 import { Alert, App as AntApp, Button, Empty, Progress, Tabs } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -27,8 +28,9 @@ interface LearningPanelProps {
   tab: LearningTab;
   onTabChange: (tab: LearningTab) => void;
   onClose: () => void;
-  /** 带着到期的知识点名开一个新对话。 */
+  /** 未提供短练入口时沿用对话复习。 */
   onReview: (dueNames: string[]) => void;
+  onPractice?: (seed: DrillSeed) => void;
   /** 带着这句话开一个新对话并直接发送。 */
   onAsk: (text: string) => void;
   /** 学情页签里那一行"AI 了解到的你"：去个人资料看、改。 */
@@ -153,6 +155,7 @@ export function LearningPanel({
   onTabChange,
   onClose,
   onReview,
+  onPractice,
   onAsk,
   onOpenProfile,
   onRegrade,
@@ -224,8 +227,11 @@ export function LearningPanel({
       title="我的学习"
       className="learning-drawer"
       extra={
-        <Button type="primary" disabled={dueCount === 0} onClick={() => onReview(dueNames)}>
-          开始复习{dueCount > 0 && ` (${dueCount})`}
+        <Button type="primary" disabled={!data} onClick={() => {
+          if (data && onPractice) onPractice(recommendDrill(data.view, data.mistakes, data.plan));
+          else onReview(dueNames);
+        }}>
+          {dueCount ? `开始复习 (${dueCount})` : "AI 短练"}
         </Button>
       }
     >
@@ -303,6 +309,7 @@ export function LearningPanel({
                 label: `错题本${data.mistakes.open_total > 0 ? ` (${data.mistakes.open_total})` : ""}`,
                 children: (
                   <MistakeReview
+                    onPractice={onPractice}
                     mistakes={data.mistakes.mistakes}
                     change={change}
                     onAsk={onAsk}

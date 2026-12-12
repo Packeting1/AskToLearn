@@ -20,6 +20,7 @@ export interface PendingSelection {
   quote: string;
   /** 选中的是助手回答里的文字时，所属消息的 id；子引用要挂在这条消息上。 */
   messageId?: string;
+  pdfPage?: number;
   /** 操作条的位置（视口坐标，居中于选区上方）。 */
   top: number;
   left: number;
@@ -60,10 +61,14 @@ function readSelection(container: HTMLElement | null): PendingSelection | undefi
   const node = range.commonAncestorContainer;
   const element = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
   const answer = element?.closest(".answer[data-message-id]") as HTMLElement | null;
+  const start = range.startContainer;
+  const page = (start instanceof Element ? start : start.parentElement)
+    ?.closest<HTMLElement>(".pdf-page[data-page]")?.dataset.page;
 
   return {
     quote,
     messageId: answer?.dataset.messageId,
+    ...(page ? { pdfPage: Number(page) } : {}),
     docked: isTouchDevice(),
     top: Math.max(8, rect.top - 46),
     left: Math.min(

@@ -7,6 +7,7 @@ import {
   deleteBookmark,
   fetchNotebookPage,
   fileSource,
+  fileSourceLocation,
   isFileSource,
   quizPrompt,
   saveBookmarkNote,
@@ -77,6 +78,9 @@ describe("笔记本接口", () => {
 
   it("文件来源能和会话来源区分，考题带引用块", () => {
     expect(isFileSource(fileSource("abc", "真题.pdf"))).toBe(true);
+    expect(fileSourceLocation(fileSource("abc", "真题.pdf", 23))).toEqual({ id: "abc", page: 23 });
+    expect(fileSourceLocation(fileSource("abc", "真题.pdf"))).toEqual({ id: "abc" });
+    expect(fileSourceLocation(SOURCE)).toBeUndefined();
     expect(isFileSource(SOURCE)).toBe(false);
     expect(quizPrompt("第一行\n第二行")).toBe("> 第一行\n> 第二行\n\n围绕这段内容出一道题。");
   });

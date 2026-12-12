@@ -1,5 +1,6 @@
 import {
   BookOutlined,
+  FolderOpenOutlined,
   LineChartOutlined,
   MessageOutlined,
   SettingOutlined,
@@ -7,7 +8,7 @@ import {
 } from "@ant-design/icons";
 import type { Ref } from "react";
 
-export type WorkspacePage = "chat" | "learning" | "bank" | "notebook";
+export type WorkspacePage = "chat" | "learning" | "bank" | "notebook" | "library";
 
 interface WorkspaceNavProps {
   page: WorkspacePage;
@@ -24,6 +25,7 @@ const PAGES = [
   { id: "learning", label: "学习", Icon: LineChartOutlined },
   { id: "bank", label: "真题", Icon: SolutionOutlined },
   { id: "notebook", label: "笔记", Icon: BookOutlined },
+  { id: "library", label: "资料", Icon: FolderOpenOutlined },
 ] as const;
 
 export function WorkspaceNav({
@@ -32,7 +34,7 @@ export function WorkspaceNav({
   return (
     <nav ref={navRef} className="workspace-nav" aria-label="学习导航" inert={inert}>
       {PAGES.map(({ id, label, Icon }) => {
-        const available = id === "chat" || enabled[id === "bank" ? "bank" : "learning"];
+        const available = id === "chat" || id === "library" || enabled[id === "bank" ? "bank" : "learning"];
         if (!available) return null;
         const count = id === "learning" ? dueCount : 0;
         return (

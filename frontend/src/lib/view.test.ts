@@ -15,6 +15,8 @@ describe("currentView", () => {
   });
 
   it("阅读器、考试各自成一层", () => {
+    expect(currentView({ libraryOpen: true })).toEqual({ screen: "reader", tab: "library" });
+    expect(currentView({ libraryOpen: true, reader: true })).toEqual({ screen: "reader" });
     expect(currentView({ reader: true, examId: "e1" })).toEqual({ screen: "reader" });
     expect(currentView({ examId: "e1" })).toEqual({ screen: "exam", exam_id: "e1" });
   });

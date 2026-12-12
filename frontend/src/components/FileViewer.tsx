@@ -1,6 +1,8 @@
 ﻿import {
   CloseOutlined,
   FileTextOutlined,
+  LeftOutlined,
+  RightOutlined,
   ScissorOutlined,
   ZoomInOutlined,
   ZoomOutOutlined,
@@ -11,6 +13,7 @@ import { useEffect, useRef, useState } from "react";
 import { useSelectionQuote } from "../hooks/useSelectionQuote";
 import { cropImage, fileKind, stripUnsafeLinks } from "../lib/fileViewer";
 import type { ConversationSummary } from "../lib/history";
+import type { ReadingPosition } from "../lib/readingLibrary";
 import {
   INITIAL_VISUAL_ZOOM,
   type PinchSample,
@@ -46,10 +49,13 @@ interface FileViewerProps {
   /** 框选一块（扫描页或图片）后开子会话。 */
   onQuoteImage: (file: File) => void;
   /** 收藏选中的文字；后端不支持笔记本时不传。 */
-  onBookmark?: (text: string) => void;
+  onBookmark?: (text: string, page?: number) => void;
+  onPractice?: (text: string, page?: number) => void;
   onClose: () => void;
   /** PDF 里当前主要可见的页码。 */
   onPage?: (page: number) => void;
+  initialPosition?: ReadingPosition;
+  onPosition?: (position: ReadingPosition) => void;
 }
 
 /**
@@ -63,8 +69,11 @@ export function FileViewer({
   onQuoteText,
   onQuoteImage,
   onBookmark,
+  onPractice,
   onClose,
   onPage,
+  initialPosition,
+  onPosition,
 }: FileViewerProps) {
   const kind = fileKind(file.name);
   const legacyDoc = kind === "word" && file.name.toLowerCase().endsWith(".doc");
@@ -77,12 +86,63 @@ export function FileViewer({
   const [imageState, setImageState] = useState<"loading" | "ready" | "failed">("loading");
   const [stage, setStage] = useState<VisualSize>(ZERO_SIZE);
   const [zoom, setZoom] = useState<VisualZoom>(INITIAL_VISUAL_ZOOM);
+  const [pdfPage, setPdfPage] = useState(
+    initialPosition?.kind === "pdf" ? Math.max(1, initialPosition.page) : 1,
+  );
+  const [pdfPageCount, setPdfPageCount] = useState(0);
+  const [jump, setJump] = useState({ page: pdfPage });
+  const [editingPage, setEditingPage] = useState<string>();
   const imageRef = useRef<HTMLImageElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   /** 按下的指针，坐标相对图片中心；单指平移、双指捏合。 */
   const pointers = useRef(new Map<number, VisualFocus>());
   const pinch = useRef<PinchSample | null>(null);
   const stageRect = useRef<DOMRect | null>(null);
+
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (kind !== "word" || !element || !html) return;
+    let progress = initialPosition?.kind === "word" ? initialPosition.progress : 0;
+    let saved = progress;
+    let timer: number | undefined;
+    const flush = () => {
+      window.clearTimeout(timer);
+      if (saved !== progress) onPosition?.({ kind: "word", progress });
+      saved = progress;
+    };
+    const restore = () => {
+      element.scrollTop = (element.scrollHeight - element.clientHeight) * progress;
+    };
+    restore();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(restore);
+    observer?.observe(element.querySelector(".reader-word")!);
+    const report = () => {
+      const max = element.scrollHeight - element.clientHeight;
+      if (max <= 0) return;
+      progress = Math.min(1, Math.max(0, element.scrollTop / max));
+      window.clearTimeout(timer);
+      timer = window.setTimeout(flush, 300);
+    };
+    element.addEventListener("scroll", report, { passive: true });
+    window.addEventListener("pagehide", flush);
+    return () => {
+      observer?.disconnect();
+      element.removeEventListener("scroll", report);
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, [kind, html, initialPosition, onPosition]);
+
+  function goToPage(page: number) {
+    setEditingPage(undefined);
+    if (Number.isInteger(page) && page > 0) setJump({ page: Math.min(page, pdfPageCount) });
+  }
+
+  function reportPdfPage(page: number) {
+    setPdfPage(page);
+    onPage?.(page);
+    onPosition?.({ kind: "pdf", page });
+  }
 
   // 打开就把焦点交给阅读器，Tab / 读屏不会还停在后面的对话上；关闭后 useOverlays 会把焦点还给入口。
   useEffect(() => {
@@ -299,6 +359,43 @@ export function FileViewer({
               onClick={toggleImageZoom}
             />
           )}
+          {kind === "pdf" && pdfPageCount > 0 && (
+            <Flex align="center" gap={2} className="reader-pagination">
+              <Button
+                type="text"
+                size="small"
+                icon={<LeftOutlined />}
+                aria-label="上一页"
+                disabled={pdfPage <= 1}
+                onClick={() => goToPage(pdfPage - 1)}
+              />
+              <input
+                inputMode="numeric"
+                enterKeyHint="go"
+                value={editingPage ?? pdfPage}
+                aria-label="当前页码"
+                onFocus={(event) => event.currentTarget.select()}
+                onChange={(event) => setEditingPage(event.target.value.replace(/\D/g, ""))}
+                onBlur={() => goToPage(Number(editingPage))}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") event.currentTarget.blur();
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    setEditingPage(undefined);
+                  }
+                }}
+              />
+              <span>/ {pdfPageCount}</span>
+              <Button
+                type="text"
+                size="small"
+                icon={<RightOutlined />}
+                aria-label="下一页"
+                disabled={pdfPage >= pdfPageCount}
+                onClick={() => goToPage(pdfPage + 1)}
+              />
+            </Flex>
+          )}
           {canCrop && (
             <Tooltip title="拉一个框，把这块裁出来问">
               <Button
@@ -330,7 +427,9 @@ export function FileViewer({
               scrollRef={scrollRef}
               cropMode={cropMode}
               onCrop={takeCrop}
-              onPage={onPage}
+              onPage={reportPdfPage}
+              jump={jump}
+              onPageCount={setPdfPageCount}
               onError={(text) => setNotice(`打不开这个 PDF：${text}`)}
               onRetry={() => setNotice(undefined)}
             />
@@ -423,7 +522,8 @@ export function FileViewer({
           pending={pending}
           dismiss={dismiss}
           onBranch={onQuoteText}
-          onBookmark={onBookmark}
+          onBookmark={onBookmark && ((text) => onBookmark(text, pending.pdfPage))}
+          onPractice={onPractice && ((text) => onPractice(text, pending.pdfPage))}
           branchLabel="子会话"
         />
       )}

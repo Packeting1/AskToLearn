@@ -19,6 +19,7 @@ from asktolearn.api import (
     capabilities,
     chat,
     classify,
+    drills,
     health,
     learning,
     memory,
@@ -84,6 +85,7 @@ def create_app(
     app.include_router(speech.router)
     app.include_router(memory.router)
     app.include_router(learning.router)
+    app.include_router(drills.router)
     app.include_router(analysis.router)
     app.include_router(notebook.router)
     app.include_router(plan.router)

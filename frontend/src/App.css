@@ -3053,3 +3053,21 @@ h4.learning-subhead {
     backdrop-filter: none;
   }
 }
+
+.deferred-view-loading {
+  position: fixed;
+  inset: 0;
+  z-index: 1300;
+  display: grid;
+  padding: var(--space-6);
+  place-items: center;
+  background: rgb(0 0 0 / 18%);
+  backdrop-filter: blur(4px);
+}
+
+.deferred-view-loading-card {
+  min-width: 176px;
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  box-shadow: var(--shadow-panel);
+}

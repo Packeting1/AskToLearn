@@ -149,10 +149,12 @@ describe("浮层的开关", () => {
     expect(input).not.toBeNull();
 
     act(() => choose("learning")?.click());
+    await waitFor(() => document.activeElement?.textContent === "\u6211\u7684\u5b66\u4e60");
     expect(choose("learning")?.getAttribute("aria-current")).toBe("page");
     expect(document.activeElement?.textContent).toBe("我的学习");
     expect(document.querySelector("main")?.hasAttribute("inert")).toBe(true);
     act(() => choose("notebook")?.click());
+    await waitFor(() => document.activeElement?.textContent === "\u7b14\u8bb0\u672c");
     expect(choose("notebook")?.getAttribute("aria-current")).toBe("page");
     expect(document.activeElement?.textContent).toBe("笔记本");
 
@@ -182,6 +184,7 @@ describe("浮层的开关", () => {
 
     const settings = await accountMenuItem("设置");
     act(() => settings?.click());
+    await waitFor(() => sheetTitle() === "\u8bbe\u7f6e");
     await flush();
     expect(sheetTitle()).toBe("设置");
 
@@ -194,14 +197,17 @@ describe("浮层的开关", () => {
     await mount();
     const settings = await accountMenuItem("设置");
     act(() => settings?.click());
+    await waitFor(() => sheetTitle() === "\u8bbe\u7f6e");
     await flush();
     expect(sheetTitle()).toBe("设置");
 
     // 从设置里点「AI 的记忆」进个人资料：来路记成设置，返回时还会回到设置。
     act(() => row("AI 的记忆")?.click());
+    await waitFor(() => sheetTitle() === "\u4e2a\u4eba\u8d44\u6599");
     expect(sheetTitle()).toBe("个人资料");
 
     act(() => row("答题记录")?.click());
+    await waitFor(() => sheetTitle() === "\u7b54\u9898\u8bb0\u5f55");
     expect(sheetTitle()).toBe("答题记录");
 
     act(() => document.querySelector<HTMLButtonElement>('[aria-label="返回"]')?.click());
@@ -219,9 +225,11 @@ describe("浮层的开关", () => {
 
   it("问卷自己弹出来时按 Esc 只关问卷，不关下面的画板", async () => {
     await mount({ survey: { status: "none", updated_at: null, sections: [], answers: {} } });
+    await waitFor(() => document.querySelector(".survey-panel") !== null);
     expect(document.querySelector(".survey-panel")).not.toBeNull();
 
     act(() => document.querySelector<HTMLButtonElement>('button[aria-label="画板"]')?.click());
+    await waitFor(() => document.querySelector(".board-panel") !== null);
     expect(document.querySelector(".board-panel")).not.toBeNull();
 
     escape();
@@ -235,6 +243,7 @@ describe("浮层的开关", () => {
     await mount();
     const opener = document.querySelector<HTMLButtonElement>('button[aria-label="画板"]');
     act(() => opener?.click());
+    await waitFor(() => document.querySelector(".board-panel") !== null);
     expect(document.querySelector(".board-panel")).not.toBeNull();
 
     // 先让焦点离开任何控件（画板里点过东西、抽屉关掉后都会落到 body）。
@@ -250,6 +259,7 @@ describe("浮层的开关", () => {
     await mount();
 
     act(() => document.querySelector<HTMLButtonElement>('button[aria-label="画板"]')?.click());
+    await waitFor(() => document.querySelector(".board-panel.board-full") !== null);
     expect(document.querySelector(".board-panel.board-full")).not.toBeNull();
 
     escape();

@@ -18,8 +18,9 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from asktolearn.agents.context import TutorAgent
 from asktolearn.agents.tutor import build_tutor_agent
 from asktolearn.config import Settings
-from asktolearn.services.learning import LearningStore
+from asktolearn.services.learning import LearningStore, QuizSnapshot
 from asktolearn.services.memory import MemoryStore
+from asktolearn.services.notebook import NotebookStore
 
 
 def _stores(tmp_path: Path) -> tuple[MemoryStore, LearningStore]:
@@ -55,6 +56,78 @@ def _run(agent: TutorAgent, tool: str, args: dict[str, Any]) -> list[Any]:
     with agent.override(model=_calling(tool, args, results)):
         agent.run_sync("你好")
     return results
+
+
+def test_answer_history_reports_each_choice_and_elapsed_time_without_a_bank(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "memory.db"
+    memory = MemoryStore(path)
+    learning = LearningStore(path)
+    learning.record_quiz(
+        "rwnd-1",
+        "rwnd",
+        False,
+        elapsed_ms=8200,
+        snapshot=QuizSnapshot(
+            "窗口大小怎么算？", ["发送窗口", "接收窗口", "拥塞窗口"], 1, 0, "rwnd"
+        ),
+    )
+    learning.record_quiz(
+        "rwnd-2",
+        "rwnd",
+        False,
+        elapsed_ms=6100,
+        snapshot=QuizSnapshot(
+            "rwnd 由谁通告？", ["发送方", "接收方"], 1, 0, "rwnd"
+        ),
+    )
+    agent = build_tutor_agent(
+        Settings(llm_model="mock", memory_enabled=True), memory, learning
+    )
+
+    result = _run(agent, "answer_history", {"concept": "rwnd"})
+
+    assert "记录中共 2 次作答，其中答错 2 次" in result[0]
+    assert "答错" in result[0]
+    assert "A「发送窗口」" in result[0]
+    assert "用时 8.2 秒" in result[0]
+    assert "用时 6.1 秒" in result[0]
+
+
+def test_search_notebook_returns_the_saved_original_and_annotation(tmp_path: Path) -> None:
+    path = tmp_path / "memory.db"
+    memory = MemoryStore(path)
+    notebook = NotebookStore(path)
+    notebook.add("rwnd 是接收方通告的可用窗口。", "复习时注意和 cwnd 区分", title="流量控制")
+    agent = build_tutor_agent(
+        Settings(llm_model="mock", memory_enabled=True),
+        memory,
+        LearningStore(path),
+        notebook=notebook,
+    )
+
+    result = _run(agent, "search_notebook", {"query": "rwnd"})
+
+    assert "收藏 #1" in result[0]
+    assert "流量控制" in result[0]
+    assert "复习时注意和 cwnd 区分" in result[0]
+    assert "rwnd 是接收方通告的可用窗口。" in result[0]
+
+
+def test_answer_history_is_available_without_an_imported_question_bank(tmp_path: Path) -> None:
+    memory, learning = _stores(tmp_path)
+    agent = build_tutor_agent(Settings(llm_model="mock", memory_enabled=True), memory, learning)
+    names: list[set[str]] = []
+
+    def reply(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        names.append({tool.name for tool in info.function_tools})
+        return ModelResponse(parts=[TextPart("好")])
+
+    with agent.override(model=FunctionModel(reply)):
+        agent.run_sync("你好")
+
+    assert "answer_history" in names[0]
 
 
 def test_remember_stores_the_kind(tmp_path: Path) -> None:

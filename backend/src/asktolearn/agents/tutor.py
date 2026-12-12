@@ -19,6 +19,7 @@ from asktolearn.bank.store import BankStore
 from asktolearn.config import OFFLINE_MODEL, Settings, ThinkingLevel
 from asktolearn.services.learning import LearningStore, build_learning_instructions
 from asktolearn.services.memory import MemoryStore
+from asktolearn.services.notebook import NotebookStore
 from asktolearn.services.plan import PlanStore, build_plan_instructions, today_of
 from asktolearn.services.survey import SurveyStore, build_survey_instructions
 
@@ -123,6 +124,7 @@ def build_tutor_agent(
     survey: SurveyStore | None = None,
     bank: BankStore | None = None,
     embedder: Embedder | None = None,
+    notebook: NotebookStore | None = None,
 ) -> TutorAgent:
     """`memory` 为 None（记忆没开启）时不注入记忆，也不注册 remember、forget 和 set_profile。
 
@@ -175,6 +177,7 @@ def build_tutor_agent(
         vision=settings.llm_vision,
         memory=memory,
         learning=learning,
+        notebook=notebook,
         plan=plan,
         bank=bank,
         embedder=embedder,

@@ -138,6 +138,7 @@ def build_services(
             settings,
             memory=memory,
             learning=learning,
+            notebook=notebook,
             plan=plan,
             survey=survey,
             bank=bank if bank_ready else None,

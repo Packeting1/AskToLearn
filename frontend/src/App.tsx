@@ -9,30 +9,17 @@ import {
 } from "@ant-design/icons";
 import { App as AntApp, Badge, Button, ConfigProvider, Drawer, theme } from "antd";
 import type { UIMessage } from "ai";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
 import "./styles/workspace.css";
 
-import { BankPanel } from "./components/BankPanel";
-import { BoardPanel } from "./components/BoardPanel";
 import { ConversationPanel } from "./components/ConversationPanel";
+import { LoadingBlock } from "./components/Loading";
 import { ChatView } from "./components/ChatView";
-import { DrillPractice } from "./components/DrillPractice";
-import { StudyPanel } from "./components/StudyPanel";
-import { FileViewer } from "./components/FileViewer";
-import { LearningPanel } from "./components/LearningPanel";
-import { NotebookPanel } from "./components/NotebookPanel";
-import { ProfilePage } from "./components/ProfilePage";
-import { QuickChat } from "./components/QuickChat";
-import { ReadingLibrary } from "./components/ReadingLibrary";
 import { ReviewButton } from "./components/ReviewButton";
 import { TeacherNotice } from "./components/TeacherNotice";
 import { WorkspaceNav, type WorkspacePage } from "./components/WorkspaceNav";
-import { AnswerHistory } from "./components/profile/AnswerHistory";
-import { ExamHistory } from "./components/profile/ExamHistory";
-import { ExamSession } from "./components/exam/ExamSession";
-import { type SettingsPage, SettingsView } from "./components/SettingsView";
-import { SurveyFlow } from "./components/survey/SurveyFlow";
+import type { SettingsPage } from "./components/SettingsView";
 import type { TeacherBrief } from "./components/TodayBrief";
 import { useCapabilities } from "./hooks/useCapabilities";
 import { DarkModeContext, useDarkMode } from "./hooks/useDarkMode";
@@ -112,6 +99,36 @@ import { limitQuote } from "./lib/quote";
 import { localDate } from "./lib/plan";
 import { SURVEY_PROMPT, shouldAutoOpen } from "./lib/survey";
 import { dailyWrap, shouldWrap } from "./lib/wrap";
+
+const BankPanel = lazy(() => import("./components/BankPanel").then(({ BankPanel }) => ({ default: BankPanel })));
+const BoardPanel = lazy(() => import("./components/BoardPanel").then(({ BoardPanel }) => ({ default: BoardPanel })));
+const DrillPractice = lazy(() => import("./components/DrillPractice").then(({ DrillPractice }) => ({ default: DrillPractice })));
+const StudyPanel = lazy(() => import("./components/StudyPanel").then(({ StudyPanel }) => ({ default: StudyPanel })));
+const FileViewer = lazy(() => import("./components/FileViewer").then(({ FileViewer }) => ({ default: FileViewer })));
+const LearningPanel = lazy(() => import("./components/LearningPanel").then(({ LearningPanel }) => ({ default: LearningPanel })));
+const NotebookPanel = lazy(() => import("./components/NotebookPanel").then(({ NotebookPanel }) => ({ default: NotebookPanel })));
+const ProfilePage = lazy(() => import("./components/ProfilePage").then(({ ProfilePage }) => ({ default: ProfilePage })));
+const QuickChat = lazy(() => import("./components/QuickChat").then(({ QuickChat }) => ({ default: QuickChat })));
+const ReadingLibrary = lazy(() => import("./components/ReadingLibrary").then(({ ReadingLibrary }) => ({ default: ReadingLibrary })));
+const AnswerHistory = lazy(() => import("./components/profile/AnswerHistory").then(({ AnswerHistory }) => ({ default: AnswerHistory })));
+const ExamHistory = lazy(() => import("./components/profile/ExamHistory").then(({ ExamHistory }) => ({ default: ExamHistory })));
+const ExamSession = lazy(() => import("./components/exam/ExamSession").then(({ ExamSession }) => ({ default: ExamSession })));
+const SettingsView = lazy(() => import("./components/SettingsView").then(({ SettingsView }) => ({ default: SettingsView })));
+const SurveyFlow = lazy(() => import("./components/survey/SurveyFlow").then(({ SurveyFlow }) => ({ default: SurveyFlow })));
+
+function DeferredViewLoading() {
+  return (
+    <div className="deferred-view-loading">
+      <LoadingBlock className="deferred-view-loading-card" label="\u6b63\u5728\u6253\u5f00\u754c\u9762\u2026" />
+    </div>
+  );
+}
+
+function useVisited(active: boolean) {
+  const [visited, setVisited] = useState(active);
+  if (active && !visited) setVisited(true);
+  return active || visited;
+}
 
 const HEALTH_INTERVAL_MS = 15_000;
 /** 窗口至少这么宽才常驻侧栏；iPad 竖屏、台前调度的小窗口走抽屉。 */
@@ -365,6 +382,10 @@ function Workspace({
   const readerKey = reader?.key;
   const readerInfo = fileInfo?.key === readerKey ? fileInfo : undefined;
   const readingLibrary = useReadingLibrary(drawers.library);
+  const showNotebook = useVisited(capabilities.learning && drawers.notebook);
+  const showBank = useVisited(capabilities.bank && drawers.bank);
+  const showLearning = useVisited(capabilities.learning && drawers.learning);
+  const showLibrary = useVisited(drawers.library);
   /** 全屏画板：主区域和侧栏保持挂载但不可见、不可聚焦。 */
   const boardFull = boardOpen && boardMode === "full";
   const surveyVisible = surveyOpen || autoSurvey;
@@ -1282,8 +1303,8 @@ function Workspace({
         />
       </main>
 
-      {capabilities.learning && (
-        <NotebookPanel
+      {showNotebook && (
+        <Suspense fallback={<DeferredViewLoading />}><NotebookPanel
           open={drawers.notebook}
           onClose={() => dispatch({ type: "drawer:close", name: "notebook" })}
           onAsk={(text) => {
@@ -1300,11 +1321,11 @@ function Workspace({
           hasConversation={hasConversation}
           requestedQuery={notebookQuery}
           onQueryUsed={clearNotebookQuery}
-        />
+        /></Suspense>
       )}
 
-      {capabilities.bank && (
-        <BankPanel
+      {showBank && (
+        <Suspense fallback={<DeferredViewLoading />}><BankPanel
           onPractice={capabilities.learning ? (topic) => openPractice({ topic, source: "真题考点" }) : undefined}
           open={drawers.bank}
           onClose={() => dispatch({ type: "drawer:close", name: "bank" })}
@@ -1325,11 +1346,11 @@ function Workspace({
           bankMode={preferences.bankMode}
           onBankMode={(next) => onPreferences(updatePreferences({ ...getPreferences(), bankMode: next }))}
           onContext={setBankContext}
-        />
+        /></Suspense>
       )}
 
       {capabilities.learning && drawers.learning && practice && (
-        <StudyPanel open title="我的学习" className="learning-drawer"
+        <Suspense fallback={<DeferredViewLoading />}><StudyPanel open title="我的学习" className="learning-drawer"
           onClose={() => setPractice(undefined)}>
           <DrillPractice key={config.baseUrl} seed={practice} onChanged={refreshLearning}
             onExcerptUsed={(topic) => setPractice({ topic })}
@@ -1340,10 +1361,10 @@ function Workspace({
               const names = topic ? [topic, ...summary.dueNames.filter((n) => n !== topic)] : summary.dueNames;
               startNew(practice.excerpt ? quizPrompt(practice.excerpt) : names.length ? reviewPrompt(names) : "请根据最近的学习记录考我，一次一道。");
             }} />
-        </StudyPanel>
+        </StudyPanel></Suspense>
       )}
-      {capabilities.learning && (
-        <LearningPanel
+      {showLearning && (
+        <Suspense fallback={<DeferredViewLoading />}><LearningPanel
           open={drawers.learning && !practice}
           tab={learningTab}
           onTabChange={setLearningTab}
@@ -1362,10 +1383,10 @@ function Workspace({
           onChanged={refreshLearning}
           focusDate={planDate}
           onFocusUsed={clearPlanDate}
-        />
+        /></Suspense>
       )}
 
-      <ReadingLibrary
+      {showLibrary && <Suspense fallback={<DeferredViewLoading />}><ReadingLibrary
         open={drawers.library}
         items={readingLibrary.items}
         failed={readingLibrary.failed}
@@ -1376,12 +1397,12 @@ function Workspace({
         onRead={(item) => void readFromLibrary(item.id)}
         onPin={(item) => void changeReadingFile(item, "pin")}
         onRemove={(item) => changeReadingFile(item, "remove")}
-      />
+      /></Suspense>}
 
       </div>
 
       {boardOpen && (
-        <BoardPanel
+        <Suspense fallback={<DeferredViewLoading />}><BoardPanel
           key={session.id}
           strokes={boardStrokes}
           sessions={boardSessions}
@@ -1405,11 +1426,11 @@ function Workspace({
           getReference={getReference}
           onAskAI={onAskAI}
           onClose={closeBoard}
-        />
+        /></Suspense>
       )}
 
       {reader && (
-        <FileViewer
+        <Suspense fallback={<DeferredViewLoading />}><FileViewer
           key={reader.key}
           file={reader.file}
           sessions={readerInfo?.sessions ?? []}
@@ -1423,7 +1444,7 @@ function Workspace({
           onPage={(page) => setReaderPage({ key: readerKey, page })}
           initialPosition={reader.position}
           onPosition={saveReadingPosition}
-        />
+        /></Suspense>
       )}
 
       {/* 桌面端和 iPad 上，<input type=file> 都会弹系统自己的文件选择框，不用额外插件。 */}
@@ -1479,7 +1500,7 @@ function Workspace({
       </Drawer>
 
       {sheet?.view === "settings" && (
-        <SettingsView
+        <Suspense fallback={<DeferredViewLoading />}><SettingsView
           config={config}
           preferences={preferences}
           capabilities={capabilities}
@@ -1530,11 +1551,11 @@ function Workspace({
           onClearHistory={() => void clearHistory()}
           focus={settingsFocus}
           onFocusUsed={clearSettingsFocus}
-        />
+        /></Suspense>
       )}
 
       {sheet?.view === "profile" && (
-        <ProfilePage
+        <Suspense fallback={<DeferredViewLoading />}><ProfilePage
           capabilities={capabilities}
           summary={summary}
           focus={sheet.focus}
@@ -1570,11 +1591,11 @@ function Workspace({
               : undefined
           }
           onChanged={refreshLearning}
-        />
+        /></Suspense>
       )}
 
       {sheet?.view === "answers" && (
-        <AnswerHistory
+        <Suspense fallback={<DeferredViewLoading />}><AnswerHistory
           onClose={() => dispatch({ type: "sheet:close" })}
           onBack={() => dispatch({ type: "sheet:back" })}
           onAsk={(text) => {
@@ -1583,17 +1604,17 @@ function Workspace({
             // 指令要进输入框，不能塞进引用槽：否则会被当成「解释这段内容」，模型直接讲答案。
             setPrefill({ id: Date.now(), text, files: [] });
           }}
-        />
+        /></Suspense>
       )}
 
       {sheet?.view === "exams" && (
-        <ExamHistory
+        <Suspense fallback={<DeferredViewLoading />}><ExamHistory
           onClose={() => dispatch({ type: "sheet:close" })}
           onBack={() => dispatch({ type: "sheet:back" })}
           onAsk={(text, examId) => {
             setQuickAsk({ id: newConversationId(), prompt: limitQuote(text), examId });
           }}
-        />
+        /></Suspense>
       )}
 
       {/* 从成绩页去了主对话：留一颗按钮，点一下直接回到那场考试的成绩页，
@@ -1613,18 +1634,18 @@ function Workspace({
         )}
 
       {reopenExam && (
-        <ExamSession
+        <Suspense fallback={<DeferredViewLoading />}><ExamSession
           key={reopenExam}
           examId={reopenExam}
           onClose={() => setReopenExam(undefined)}
           onAsk={(text) =>
             setQuickAsk({ id: newConversationId(), prompt: limitQuote(text), examId: reopenExam })
           }
-        />
+        /></Suspense>
       )}
 
       {quickAsk && (
-        <QuickChat
+        <Suspense fallback={<DeferredViewLoading />}><QuickChat
           key={quickAsk.id}
           sessionId={quickAsk.id}
           prompt={quickAsk.prompt}
@@ -1643,10 +1664,10 @@ function Workspace({
           getClientContext={contextFor(false)}
           onClose={() => setQuickAsk(undefined)}
           onFullscreen={continueQuick}
-        />
+        /></Suspense>
       )}
 
-      {surveyVisible && <SurveyFlow onClose={closeSurvey} onAskAI={askAfterSurvey} />}
+      {surveyVisible && <Suspense fallback={<DeferredViewLoading />}><SurveyFlow onClose={closeSurvey} onAskAI={askAfterSurvey} /></Suspense>}
       </div>
     </TeacherProvider>
   );

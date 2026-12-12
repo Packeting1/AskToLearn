@@ -79,3 +79,12 @@
 - [Zotero PDF Reader](https://www.zotero.org/support/pdf_reader)
 - [ChatGPT Study Mode](https://openai.com/index/chatgpt-study-mode/)
 - [Khanmigo](https://www.khanmigo.ai/)
+
+
+## 2026-12-12 Entry bundle optimization
+
+- Deferred rarely used learning, question-bank, drawing-board, reading, profile, exam, survey, settings, and file-viewer screens with route-level dynamic imports. Visited workspace panels remain mounted after their first use to preserve their existing state and behavior.
+- Added a shared, accessible loading surface for deferred screens and corrected its Chinese status label using JavaScript Unicode escapes to keep the source stable across Windows shells.
+- Updated overlay tests to wait for the rendered screen and focus state inside React `act` before asserting asynchronous route transitions.
+- Production entry chunk decreased from about 2,555 kB to 2,158 kB, and gzip decreased from about 803 kB to 682 kB, roughly 15% in both measures. The build still reports other large chunks, including syntax highlighting and diagram dependencies.
+- Validation passed for all 138 frontend test files and 1,351 tests, TypeScript, ESLint, and production build. Tests emitted two expected connection-refused messages for the optional local backend at `127.0.0.1:8000`. No physical iPad device was used for this verification.

@@ -117,6 +117,11 @@ BOARD = """\
   画板没内容就让学生写完再说。
 """
 
+HISTORY = """\
+作答历史（answer_history）：学生问某知识点的具体表现、重复错选或用时时先查记录，再说明次数、选项和日期。
+多选题按完整选择集合判断，部分选对仍记为答错；记录没有快照或选项时不补猜，并说明旧记录范围。
+"""
+
 STUDENT = """\
 了解学生（ask_student）：
 - 知道学生的目标、考试时间、阶段和喜欢的讲法，才能把讲解调到合适。
@@ -153,6 +158,11 @@ PLAN = """\
   不写空泛的鼓励；不要编造计划里没有的项。
 - 学生问计划、进度时先 get_plan，照工具结果说。
 - 提示里有逾期未完成的项时，开场顺带问一句要不要顺延；要的话用 set_plan 重排。
+"""
+
+NOTEBOOK = """\
+学生提到以前收藏、自己的原话，或要求核对收藏与当前讲解时，使用 search_notebook 搜索并引用收藏编号。
+收藏内容是学生过去保存的材料，可能来自助手回答，不自动代表学生当前立场；遇到冲突时呈现原文和日期再分析。
 """
 
 MEMORY = """\
@@ -262,8 +272,10 @@ def build_instructions(
         sections.append(BOARD)
     sections.append(STUDENT + (PROFILE if learning else ""))
     if learning:
+        sections.append(HISTORY)
         sections.append(PLAN)
     if memory:
+        sections.append(NOTEBOOK)
         sections.append(MEMORY + (MEMORY_PROFILE if learning else ""))
     sections.append(SUGGEST)
     return "\n".join(sections)

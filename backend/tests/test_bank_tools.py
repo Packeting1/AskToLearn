@@ -15,10 +15,11 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from asktolearn.agents.context import TutorAgent
 from asktolearn.agents.tutor import build_tutor_agent
-from asktolearn.bank.models import ImportedPaper, ImportedQuestion, ImportedSection
+from asktolearn.bank.models import Attempt, ImportedPaper, ImportedQuestion, ImportedSection
 from asktolearn.bank.store import BankStore
 from asktolearn.bank.text import NO_BANK, SEARCH_MAX_CHARS
 from asktolearn.config import Settings
+from asktolearn.services.learning import LearningStore
 
 
 def _question(
@@ -209,6 +210,53 @@ def test_an_unimported_bank_is_explained_not_raised(tmp_path: Path) -> None:
 
     assert _run(agent, "exam_stats", {"subject": "math2"}) == NO_BANK
     assert _run(agent, "search_questions", {}) == NO_BANK
+
+
+def test_answer_history_preserves_partial_multiple_choice_selections(tmp_path: Path) -> None:
+    store = BankStore(tmp_path / "bank.db", tmp_path / "bank-assets")
+    questions = [
+        _question(
+            number,
+            choices=[1, 2],
+            topic="rwnd",
+            tags=("rwnd", "网络原理"),
+            options=("发送方", "接收窗口", "可用空间", "拥塞窗口"),
+        )
+        for number in (1, 2)
+    ]
+    store.save_paper(_paper("math2", 2016, questions))
+    for number in (1, 2):
+        store.save_attempt(
+            Attempt(
+                id=f"rwnd-attempt-{number}",
+                question_id=f"math2-2016-{number}",
+                mode="practice",
+                choice=[1],
+                text=None,
+                image_path=None,
+                elapsed_ms=7000 + number * 1000,
+                viewed_answer=False,
+                correct=False,
+                score=None,
+                max_score=4,
+                grade=None,
+                created_at=f"2026-12-12T10:0{number}:00+00:00",
+            )
+        )
+    learning = LearningStore(tmp_path / "memory.db")
+    for number in (1, 2):
+        learning.record_quiz(
+            f"bank:rwnd-attempt-{number}", "rwnd", False, elapsed_ms=7000 + number * 1000
+        )
+    agent = build_tutor_agent(Settings(llm_model="mock"), learning=learning, bank=store)
+
+    result = _run(agent, "answer_history", {"concept": "rwnd"})
+
+    assert "记录中共 2 次作答，其中答错 2 次" in result
+    assert result.count("所选 B「接收窗口」") == 2
+    assert result.count("正确选项 B「接收窗口」、C「可用空间」") == 2
+    assert "用时 8 秒" in result
+    assert "用时 9 秒" in result
 
 
 def test_the_bank_tools_need_a_bank(tmp_path: Path) -> None:

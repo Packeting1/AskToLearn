@@ -44,6 +44,7 @@ interface BankPanelProps {
   onClose: () => void;
   /** 新开一个快捷提问（浮在面板上）；examId 是成绩页来的，images 是题目自带的题图。 */
   onAsk: (text: string, examId?: string, images?: File[]) => void;
+  onPractice?: (topic: string) => void;
   /** 收藏到笔记本（没开学习存储时不传）。 */
   onBookmark?: (text: string) => void;
   /** 错题本里「再批一次」要直接打开某道题的批改。 */
@@ -78,6 +79,7 @@ export function BankPanel({
   open,
   onClose,
   onAsk,
+  onPractice,
   onBookmark,
   target,
   onTargetUsed,
@@ -449,6 +451,7 @@ export function BankPanel({
           onSubmit={attempt}
           onReset={reset}
           onAsk={(text, images) => onAsk(text, undefined, images)}
+          onPractice={onPractice}
           onBookmark={onBookmark}
           marks={marks.marks}
           onMark={marks.toggle}
@@ -506,6 +509,7 @@ export function BankPanel({
                   onSubmit={attempt}
                   onReset={reset}
                   onAsk={(text, images) => onAsk(text, undefined, images)}
+                  onPractice={onPractice}
                   onBookmark={onBookmark}
                   marks={marks.marks}
                   onMark={marks.toggle}

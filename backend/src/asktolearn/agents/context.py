@@ -23,9 +23,7 @@ class FileState(BaseModel):
 class ViewState(BaseModel):
     """学生此刻在哪个面板；题号和考试号只是标识，不包含题目内容。"""
 
-    screen: Literal[
-        "chat", "bank", "learning", "notebook", "profile", "settings", "reader", "exam"
-    ]
+    screen: Literal["chat", "bank", "learning", "notebook", "profile", "settings", "reader", "exam"]
     tab: str | None = Field(default=None, max_length=20)
     question_id: str | None = Field(default=None, max_length=80)
     exam_id: str | None = Field(default=None, max_length=80)
@@ -125,10 +123,7 @@ def _view_line(context: ClientContext) -> str | None:
     view = context.view
     quiz = context.quiz
     has_quiz = quiz is not None and (
-        quiz.concept is not None
-        or quiz.answered
-        or quiz.result is not None
-        or quiz.attempts > 0
+        quiz.concept is not None or quiz.answered or quiz.result is not None or quiz.attempts > 0
     )
     if view is None and not has_quiz:
         return None
@@ -146,9 +141,7 @@ def _view_line(context: ClientContext) -> str | None:
         if quiz.concept:
             line += f"（考点：{quiz.concept}）"
         if quiz.result == "wrong":
-            line += (
-                f"，这题已经答错 {quiz.attempts} 次" if quiz.attempts > 0 else "，这题答错了"
-            )
+            line += f"，这题已经答错 {quiz.attempts} 次" if quiz.attempts > 0 else "，这题答错了"
         elif quiz.result == "correct":
             line += "，这题答对了"
         elif quiz.result == "skipped":

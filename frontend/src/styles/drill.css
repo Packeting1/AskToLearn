@@ -1,0 +1,79 @@
+.drill,
+.drill-question,
+.drill-start,
+.drill-options,
+.drill-evidence {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.drill {
+  color: var(--label);
+  font-size: var(--text-body);
+  line-height: 1.55;
+  padding-bottom: var(--space-4);
+}
+
+.drill :is(h2, h3, p) { margin: 0; }
+.drill h2 { font-size: var(--text-title2); outline: none; }
+.drill h3 { font-size: var(--text-headline); }
+.drill small { display: block; color: var(--muted); font-size: var(--text-subheadline); }
+.drill :is(input, textarea) { font-size: var(--text-body); }
+.drill :is(button, input), .learning-drawer .study-panel-actions button {
+  min-height: var(--row-min);
+  min-width: var(--row-min);
+}
+
+.drill-hint,
+.drill blockquote {
+  margin: 0;
+  padding: var(--space-3);
+  background: var(--quote);
+  border-radius: var(--radius-md);
+}
+
+.drill blockquote { white-space: pre-wrap; max-height: 25dvh; overflow: auto; }
+.drill-actions,
+.drill-history > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.drill-actions { flex-wrap: wrap; }
+.drill-actions > .ant-btn-primary { margin-left: auto; }
+.drill-start, .drill-evidence { padding-block: var(--space-3); border-bottom: 0.5px solid var(--border); }
+.drill-history > div { border-top: 0.5px solid var(--border); }
+.drill-history > div > button:first-child,
+.drill-options button {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  font: inherit;
+  text-align: start;
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.drill-history > div > button:first-child { justify-content: space-between; border: 0; padding-inline: 0; }
+.drill-options button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  border-color: var(--accent);
+}
+
+.drill summary { cursor: pointer; line-height: var(--row-min); color: var(--accent); }
+.drill-options b, .drill-history .anticon-right { color: var(--accent); }
+.drill :is(button, summary):active { background: var(--fill); }
+.drill :is(button, summary):focus-visible { outline: 2px solid var(--accent); }
+@media (hover: hover) and (pointer: fine) {
+  .drill-options button:hover { border-color: var(--accent); }
+}

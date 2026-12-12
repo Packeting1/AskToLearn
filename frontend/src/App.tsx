@@ -17,11 +17,14 @@ import { BankPanel } from "./components/BankPanel";
 import { BoardPanel } from "./components/BoardPanel";
 import { ConversationPanel } from "./components/ConversationPanel";
 import { ChatView } from "./components/ChatView";
+import { DrillPractice } from "./components/DrillPractice";
+import { StudyPanel } from "./components/StudyPanel";
 import { FileViewer } from "./components/FileViewer";
 import { LearningPanel } from "./components/LearningPanel";
 import { NotebookPanel } from "./components/NotebookPanel";
 import { ProfilePage } from "./components/ProfilePage";
 import { QuickChat } from "./components/QuickChat";
+import { ReadingLibrary } from "./components/ReadingLibrary";
 import { ReviewButton } from "./components/ReviewButton";
 import { TeacherNotice } from "./components/TeacherNotice";
 import { WorkspaceNav, type WorkspacePage } from "./components/WorkspaceNav";
@@ -39,6 +42,7 @@ import { useHistory } from "./hooks/useHistory";
 import { useLearningSummary } from "./hooks/useLearningSummary";
 import { useMediaQuery } from "./hooks/useMediaQuery";
 import { type ActiveChild, sheetBack, useOverlays } from "./hooks/useOverlays";
+import { useReadingLibrary } from "./hooks/useReadingLibrary";
 import { useStableCallback } from "./hooks/useStableCallback";
 import { TeacherProvider } from "./hooks/useTeacher";
 import { useSurveyStatus } from "./hooks/useSurveyStatus";
@@ -80,6 +84,7 @@ import {
 import { classifyConversation } from "./lib/classify";
 import type { BoardSnapshot } from "./lib/clientTools";
 import { fileId } from "./lib/fileId";
+import type { DrillSeed } from "./lib/drills";
 import { type ChildAnchor, type ConversationSummary, newConversationId } from "./lib/history";
 import { toBase64 } from "./lib/images";
 import { generateAnalysis } from "./lib/insights";
@@ -92,7 +97,8 @@ import {
   starters,
 } from "./lib/learning";
 import { textOf } from "./lib/messages";
-import { type BookmarkSource, addBookmark, fileSource, quizPrompt } from "./lib/notebook";
+import { type BookmarkSource, addBookmark, fileSource, fileSourceLocation, quizPrompt } from "./lib/notebook";
+import type { ReadingDocument, ReadingPosition } from "./lib/readingLibrary";
 import {
   type BoardMode,
   type Preferences,
@@ -135,6 +141,8 @@ function lastPlaceLabel(place: CoachPlace): string {
   }
   if (place.screen === "learning" && place.tab === "plan") return "学习计划";
   if (place.screen === "learning" && place.tab === "mistakes") return "错题本";
+  if (place.screen === "learning" && place.tab === "drill") return "AI 短练";
+  if (place.screen === "reader" && place.tab === "library") return "学习资料";
   return screen;
 }
 
@@ -228,6 +236,7 @@ function Workspace({
 
   /** 「我的学习」当前页签；个人资料里的错题本入口直接落到错题本。 */
   const [learningTab, setLearningTab] = useState<LearningTab>("learning");
+  const [practice, setPractice] = useState<DrillSeed>();
   const [bankContext, setBankContext] = useState<{ tab: string; questionId?: string }>();
   /** 错题本「再批一次」：打开题库并预填这道题的作答。 */
   const [bankTarget, setBankTarget] = useState<{ questionId: string; text: string }>();
@@ -282,7 +291,8 @@ function Workspace({
   /** 顶栏里「整理」按钮的落脚处，由当前主会话的 ChatView 往里放。 */
   const [organizeSlot, setOrganizeSlot] = useState<HTMLElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const fileButtonRef = useRef<HTMLButtonElement>(null);
+  const [importingFile, setImportingFile] = useState(false);
+  const fileButtonRef = useRef<HTMLElement | null>(null);
   const boardButtonRef = useRef<HTMLButtonElement>(null);
   const workspaceNavRef = useRef<HTMLElement>(null);
   const boardStoreRef = useRef<Promise<BoardStore> | null>(null);
@@ -353,6 +363,7 @@ function Workspace({
   const readerFile = reader?.file;
   const readerKey = reader?.key;
   const readerInfo = fileInfo?.key === readerKey ? fileInfo : undefined;
+  const readingLibrary = useReadingLibrary(drawers.library);
   /** 全屏画板：主区域和侧栏保持挂载但不可见、不可聚焦。 */
   const boardFull = boardOpen && boardMode === "full";
   const surveyVisible = surveyOpen || autoSurvey;
@@ -362,7 +373,9 @@ function Workspace({
       ? "learning"
       : drawers.notebook && capabilities.learning
         ? "notebook"
-        : "chat";
+        : drawers.library
+          ? "library"
+          : "chat";
 
   const previousPage = useRef<WorkspacePage>("chat");
   useLayoutEffect(() => {
@@ -402,15 +415,19 @@ function Workspace({
   useEffect(() => {
     if (!readerFile || readerKey === undefined) return;
     let active = true;
-    void fileId(readerFile)
-      .then(async (id) => ({ key: readerKey, id, sessions: await loadByFile(id) }))
+    void (reader?.id ? Promise.resolve(reader.id) : fileId(readerFile))
+      .then(async (id) => {
+        const sessions = await loadByFile(id);
+        if (id.includes(".")) sessions.push(...await loadByFile(id.split(".")[0]));
+        return { key: readerKey, id, sessions };
+      })
       .then((info) => {
         if (active) setFileInfo(info);
-      });
+      }).catch(() => { if (active) void message.warning("无法读取关联对话"); });
     return () => {
       active = false;
     };
-  }, [readerFile, readerKey, loadByFile]);
+  }, [readerFile, readerKey, reader?.id, loadByFile, message]);
 
   // 一个会话一块画板，换会话就换成那一块；旧会话还没落盘的笔迹先写完再读新的。
   useEffect(() => {
@@ -533,16 +550,89 @@ function Workspace({
     // 内容标识是异步算的，图快一点选完就问时还没算好，这里现算一次。
     const anchor: ChildAnchor = {
       kind: "file",
-      fileId: readerInfo?.id ?? (await fileId(file)),
+      fileId: reader?.id ?? readerInfo?.id ?? (await fileId(file)),
       name: file.name,
     };
     startDraft({ messages: [], contextCount: 0, anchor, ...extra });
   }
 
   /** 打开文件时收起画板：两块浮层同时出现会挡住内容（状态机里 reader:open 已经这么做）。 */
-  function openReader(picked: File) {
+  function openReader(picked: File, options: { id?: string; position?: ReadingPosition } = {}) {
     boardSaver.current?.flush();
-    dispatch({ type: "reader:open", file: picked });
+    dispatch({ type: "reader:open", file: picked, ...options });
+  }
+
+  function rememberOpener() {
+    fileButtonRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
+
+  async function readFromLibrary(id: string, page?: number) {
+    rememberOpener();
+    try {
+      const store = await readingLibrary.store();
+      let item = await store.get(id);
+      if (!item && !id.includes(".")) {
+        const matches = (await store.list()).filter((doc) => doc.id.startsWith(`${id}.`));
+        if (matches.length > 1) {
+          void message.info("这条旧摘录对应多个版本，请在资料中选择原文件");
+          return;
+        }
+        item = matches[0];
+      }
+      const file = item && await store.read(item);
+      if (!item || !file) {
+        void message.warning("本机缺少这份资料，重新导入后可回到原页");
+        return;
+      }
+      await store.opened(item.id);
+      void readingLibrary.reload();
+      openReader(file, { id: item.id, position: page ? { kind: "pdf", page } : item.position });
+    } catch {
+      void message.error("读取本机资料失败，请重试");
+    }
+  }
+
+  async function importReadingFile(file: File) {
+    if (!file.size) {
+      void message.error("文件是空的，请选择其他资料");
+      return;
+    }
+    setImportingFile(true);
+    try {
+      const store = await readingLibrary.store();
+      const item = await store.add(file);
+      await store.opened(item.id);
+      void readingLibrary.reload();
+      openReader(file, { id: item.id, position: item.position });
+    } catch {
+      void message.warning("未能存入本机资料库，本次仅临时打开");
+      openReader(file);
+    } finally {
+      setImportingFile(false);
+    }
+  }
+
+  const { savePosition } = readingLibrary;
+  const saveReadingPosition = useCallback((position: ReadingPosition) => {
+    if (reader?.id) void savePosition(reader.id, position).catch(() => {
+      void message.warning({ key: "reading-save", content: "阅读进度未保存，请检查本机空间" });
+    });
+  }, [reader?.id, savePosition, message]);
+
+  function pickFile() {
+    rememberOpener();
+    fileInputRef.current?.click();
+  }
+
+  async function changeReadingFile(item: ReadingDocument, action: "pin" | "remove") {
+    try {
+      const store = await readingLibrary.store();
+      if (action === "pin") await store.pin(item.id, !item.pinned);
+      else await store.remove(item.id);
+      await readingLibrary.reload();
+    } catch {
+      void message.error("未能修改本机资料，请重试");
+    }
   }
 
   /** 模型要看画板时导出整块画板；空画板返回 undefined。 */
@@ -578,8 +668,9 @@ function Workspace({
       bankTab: bankContext?.tab,
       bankQuestionId: bankContext?.questionId,
       learningOpen: drawers.learning,
-      learningTab,
+      learningTab: practice ? "drill" : learningTab,
       notebookOpen: drawers.notebook,
+      libraryOpen: drawers.library,
     });
 
   /** 学习摘要里能安全给模型看的聚合数字；不传掌握度明细。 */
@@ -642,6 +733,21 @@ function Workspace({
     dispatch({ type: "views:reset" });
   }
 
+  function openPractice(seed: DrillSeed) {
+    resetViews();
+    setPractice(seed);
+    setLearningTab("learning");
+    dispatch({ type: "drawer:open", name: "learning" });
+  }
+
+  function practiceExcerpt(text: string, source?: BookmarkSource | null) {
+    const page = source && fileSourceLocation(source)?.page;
+    openPractice({
+      excerpt: Array.from(text).slice(0, 4000).join(""),
+      source: source ? `《${source.title.slice(0, 100)}》${page ? ` · 第 ${page} 页` : ""}` : "笔记摘录",
+    });
+  }
+
   /** 学生接受了 AI 的建议：只调界面上已有的入口，功能不可用时说一句、不报错。 */
   function runAction(action: UiAction | Suggestion): boolean {
     const suggestion = typeof action === "string" ? undefined : action;
@@ -650,6 +756,11 @@ function Workspace({
     if (plan.kind === "unavailable") {
       void message.info(plan.message);
       return false;
+    }
+    if (name === "start_review") {
+      const topic = suggestion?.concepts?.[0] ?? summary.dueNames[0] ?? summary.weakTopics[0];
+      openPractice({ topic, source: topic ? "本次复习考点" : undefined });
+      return true;
     }
     if (plan.kind === "conversation") {
       startNew(plan.prompt);
@@ -675,6 +786,7 @@ function Workspace({
     resetViews();
     if (plan.kind === "drawer") {
       if (plan.name === "learning") {
+        setPractice(undefined);
         if (plan.tab) setLearningTab(plan.tab);
         setPlanDate(plan.date);
       }
@@ -773,6 +885,8 @@ function Workspace({
 
   /** 来源会话在本机时切过去并滚到那条消息；子会话（BTW）照常开抽屉。 */
   async function openSource(source: BookmarkSource) {
+    const location = fileSourceLocation(source);
+    if (location) return readFromLibrary(location.id, location.page);
     const stored = await history.load(source.conversation_id);
     if (!stored) return;
     dispatch({ type: "drawer:close", name: "notebook" });
@@ -785,10 +899,11 @@ function Workspace({
   }
 
   /** 读文件时的选区没有会话可回，来源记成这份文件。 */
-  async function bookmarkFromFile(text: string) {
+  async function bookmarkFromFile(text: string, selectedPage?: number) {
     if (!readerFile) return;
-    const id = readerInfo?.id ?? (await fileId(readerFile));
-    await bookmark(text, fileSource(id, readerFile.name));
+    const id = reader?.id ?? readerInfo?.id ?? (await fileId(readerFile));
+    const page = readerPage && readerPage.key === readerKey ? readerPage.page : undefined;
+    await bookmark(text, fileSource(id, readerFile.name, selectedPage ?? page));
   }
 
   async function openConversation(id: string) {
@@ -902,7 +1017,10 @@ function Workspace({
       if (workspacePage !== "chat") dispatch({ type: "drawer:close", name: workspacePage });
       return;
     }
-    if (page === workspacePage) return;
+    if (page === workspacePage) {
+      if (page === "learning") setPractice(undefined);
+      return;
+    }
     boardSaver.current?.flush();
     if (page === "notebook") {
       setSession((current) => ({ ...current, scrollTo: undefined }));
@@ -1037,10 +1155,10 @@ function Workspace({
           <span ref={setOrganizeSlot} className="topbar-slot" />
           <Button
             type="text"
-            ref={fileButtonRef}
+            loading={importingFile}
             icon={<FileTextOutlined />}
             aria-label="打开文件"
-            onClick={() => fileInputRef.current?.click()}
+            onClick={pickFile}
           >
             文件
           </Button>
@@ -1146,10 +1264,7 @@ function Workspace({
             dispatch({ type: "drawer:close", name: "notebook" });
             startNew(undefined, limitQuote(text));
           }}
-          onQuiz={(text) => {
-            dispatch({ type: "drawer:close", name: "notebook" });
-            startNew(quizPrompt(text));
-          }}
+          onQuiz={practiceExcerpt}
           onOpenSource={(source) => void openSource(source)}
           hasConversation={hasConversation}
           requestedQuery={notebookQuery}
@@ -1159,6 +1274,7 @@ function Workspace({
 
       {capabilities.bank && (
         <BankPanel
+          onPractice={capabilities.learning ? (topic) => openPractice({ topic, source: "真题考点" }) : undefined}
           open={drawers.bank}
           onClose={() => dispatch({ type: "drawer:close", name: "bank" })}
           onAsk={(text, examId, images) => {
@@ -1181,16 +1297,28 @@ function Workspace({
         />
       )}
 
+      {capabilities.learning && drawers.learning && practice && (
+        <StudyPanel open title="我的学习" className="learning-drawer"
+          onClose={() => setPractice(undefined)}>
+          <DrillPractice key={config.baseUrl} seed={practice} onChanged={refreshLearning}
+            onExcerptUsed={(topic) => setPractice({ topic })}
+            onBack={() => setPractice(undefined)}
+            onChat={(topic) => {
+              setPractice(undefined);
+              dispatch({ type: "drawer:close", name: "learning" });
+              const names = topic ? [topic, ...summary.dueNames.filter((n) => n !== topic)] : summary.dueNames;
+              startNew(practice.excerpt ? quizPrompt(practice.excerpt) : names.length ? reviewPrompt(names) : "请根据最近的学习记录考我，一次一道。");
+            }} />
+        </StudyPanel>
+      )}
       {capabilities.learning && (
         <LearningPanel
-          open={drawers.learning}
+          open={drawers.learning && !practice}
           tab={learningTab}
           onTabChange={setLearningTab}
           onClose={() => dispatch({ type: "drawer:close", name: "learning" })}
-          onReview={(names) => {
-            dispatch({ type: "drawer:close", name: "learning" });
-            startNew(reviewPrompt(names));
-          }}
+          onReview={(names) => openPractice({ topic: names[0] })}
+          onPractice={openPractice}
           onAsk={(text) => {
             dispatch({ type: "drawer:close", name: "learning" });
             startNew(text);
@@ -1205,6 +1333,19 @@ function Workspace({
           onFocusUsed={clearPlanDate}
         />
       )}
+
+      <ReadingLibrary
+        open={drawers.library}
+        items={readingLibrary.items}
+        failed={readingLibrary.failed}
+        importing={importingFile}
+        onRetry={() => void readingLibrary.reload()}
+        onClose={() => dispatch({ type: "drawer:close", name: "library" })}
+        onPick={pickFile}
+        onRead={(item) => void readFromLibrary(item.id)}
+        onPin={(item) => void changeReadingFile(item, "pin")}
+        onRemove={(item) => changeReadingFile(item, "remove")}
+      />
 
       </div>
 
@@ -1244,9 +1385,13 @@ function Workspace({
           onOpenChild={(id) => void openChild(id)}
           onQuoteText={(text) => void askFromFile({ quote: text })}
           onQuoteImage={(cropped) => void askFromFile({ files: [cropped] })}
-          onBookmark={capabilities.learning ? (text) => void bookmarkFromFile(text) : undefined}
+          onPractice={capabilities.learning ? (text, page) =>
+            practiceExcerpt(text, fileSource(reader.id ?? "", reader.file.name, page)) : undefined}
+          onBookmark={capabilities.learning ? (text, page) => void bookmarkFromFile(text, page) : undefined}
           onClose={() => dispatch({ type: "reader:close" })}
           onPage={(page) => setReaderPage({ key: readerKey, page })}
+          initialPosition={reader.position}
+          onPosition={saveReadingPosition}
         />
       )}
 
@@ -1255,12 +1400,12 @@ function Workspace({
         ref={fileInputRef}
         type="file"
         hidden
-        accept=".pdf,.docx,.doc,.png,.jpg,.jpeg,.webp,.gif,.bmp,.avif"
+        accept=".pdf,.docx,.png,.jpg,.jpeg,.webp,.gif,.bmp,.avif"
         onChange={(event) => {
           const picked = event.target.files?.[0];
           // 清掉 value，同一个文件连着选两次也会触发 change。
           event.target.value = "";
-          if (picked) openReader(picked);
+          if (picked) void importReadingFile(picked);
         }}
       />
 
@@ -1324,6 +1469,7 @@ function Workspace({
               : undefined
           }
           onSaveConfig={(next) => {
+            setPractice(undefined);
             setConfig(updateConfig(next));
             // 首次启动填完地址就直接回到对话，不用再点一次关闭。
             if (firstRun) {
@@ -1339,6 +1485,7 @@ function Workspace({
           onOpenLearning={
             capabilities.learning
               ? () => {
+                  setPractice(undefined);
                   setLearningTab("learning");
                   dispatch({ type: "drawer:open", name: "learning" });
                 }
@@ -1372,6 +1519,7 @@ function Workspace({
           onClose={() => dispatch({ type: "sheet:close" })}
           onBack={sheetUp ? () => dispatch({ type: "sheet:back" }) : undefined}
           onOpenLearning={(tab) => {
+            setPractice(undefined);
             setLearningTab(tab);
             dispatch({ type: "drawer:open", name: "learning" });
           }}

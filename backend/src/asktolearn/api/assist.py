@@ -58,9 +58,7 @@ class AssistRequest(BaseModel):
     ]
     level: int = Field(default=1, ge=1, le=3)
     question: str | None = Field(default=None, max_length=2000)
-    options: list[Annotated[str, Field(max_length=300)]] = Field(
-        default_factory=list, max_length=8
-    )
+    options: list[Annotated[str, Field(max_length=300)]] = Field(default_factory=list, max_length=8)
     concept: str | None = Field(default=None, max_length=30)
     elapsed_ms: int | None = Field(default=None, ge=0)
     excerpt: str | None = Field(default=None, max_length=1000)
@@ -116,9 +114,7 @@ async def assist(
             services.tutor_agent.model,
             instructions=ASSIST_INSTRUCTIONS,
             prompt=_build_prompt(body),
-            model_settings=quick_model_settings(
-                services.settings, session_id_for("assist")
-            ),
+            model_settings=quick_model_settings(services.settings, session_id_for("assist")),
             max_wait=ASSIST_TIMEOUT,
         )
     except Exception as error:  # 提示是锦上添花：超时、模型出错都当作没有提示

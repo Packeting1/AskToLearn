@@ -68,6 +68,7 @@ interface QuestionPageProps {
   vision?: boolean;
   /** 把题目连同题图交给「问问 AI」；没有图片时第二个参数为空。 */
   onAsk?: (text: string, images?: File[]) => void;
+  onPractice?: (topic: string) => void;
   onBookmark?: (text: string) => void;
   /** 已有的题目标记，按题存；没有就不显示标记按钮。 */
   marks?: Record<string, MarkKind>;
@@ -93,6 +94,7 @@ export function QuestionPage({
   seed,
   vision,
   onAsk,
+  onPractice,
   onBookmark,
   marks,
   onMark,
@@ -485,6 +487,9 @@ export function QuestionPage({
             {choice && result && <AnswerReview result={result} />}
             {choice && result && result.correct !== null && onAsk && (
               <div className="bank-tools">
+                {onPractice && (question.topic || result.concept) && (
+                  <Button type="text" size="small" onClick={() => onPractice(question.topic || result.concept || "")}>AI 短练</Button>
+                )}
                 {result.correct ? (
                   <Button type="text" size="small" onClick={() => askTeaching(question, result, "teach")}>
                     我讲讲

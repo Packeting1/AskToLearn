@@ -1,0 +1,95 @@
+// @vitest-environment happy-dom
+import { act, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vitest";
+import { type Drill, type DrillSeed, recentDrills, sendDrill } from "../lib/drills";
+import { DrillPractice } from "./DrillPractice";
+
+vi.mock("../lib/drills", async (original) => ({
+  ...await original<typeof import("../lib/drills")>(), recentDrills: vi.fn(), sendDrill: vi.fn(),
+}));
+vi.mock("./Markdown", () => ({ Markdown: ({ children }: { children: string }) => <span>{children}</span> }));
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+const round = { question: "增长率？", options: ["20%", "25%"], hints: ["考虑基数", "使用原值"], attempt: null };
+const drill: Drill = {
+  id: "d1", version: 0, started: "2026-12-12", demo: false, source: "讲义", topic: "百分比",
+  rounds: [round], next_step: "",
+};
+const changed = vi.fn();
+
+function Harness() {
+  const [seed, setSeed] = useState<DrillSeed>({ excerpt: "讲义原文", source: "讲义" });
+  return <DrillPractice seed={seed} onChanged={changed} onChat={vi.fn()} onBack={vi.fn()}
+    onExcerptUsed={(topic) => setSeed({ topic })} />;
+}
+
+async function click(text: string) {
+  const button = [...document.querySelectorAll("button")].find((b) => b.textContent.includes(text));
+  if (!button || button.disabled) throw new Error(`按钮不可用 ${text}`);
+  await act(async () => button.click());
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+it("暂停保留选择和思路，计时排除后台，反馈失败可重试，摘录不会随下次练习重发", async () => {
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  let now = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  const answered = { ...round, attempt: { choice: 1, level: 1, changes: 1, elapsed_ms: 2000 }, correct: true };
+  const feedback = { ...answered, feedback: { pattern: "思路正确", feedback: "保留分母" }, answer: 1 };
+  vi.mocked(recentDrills).mockResolvedValue({ items: [], offline: false, has_more: false });
+  vi.mocked(sendDrill).mockResolvedValueOnce(drill)
+    .mockResolvedValueOnce({ ...drill, version: 1, rounds: [answered] })
+    .mockRejectedValueOnce(new Error("连接中断"))
+    .mockResolvedValueOnce({ ...drill, version: 2, rounds: [feedback, { ...round, question: "迁移题" }] });
+  try {
+    await act(async () => root.render(<Harness />));
+    expect(sendDrill).not.toHaveBeenCalled();
+    await click("开始两题短练");
+    await click("20%");
+    await click("25%");
+    await click("给我提示");
+    now = 1000;
+    hidden.mockReturnValue(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    now += 50000;
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await click("暂停练习");
+    expect(document.body.textContent).not.toContain("讲义原文");
+    now += 50000;
+    await click("百分比");
+    expect(document.querySelector('[aria-pressed="true"]')?.textContent).toContain("25%");
+    expect(document.body.textContent).toContain("考虑基数");
+    now += 1000;
+    await click("提交答案");
+    expect(sendDrill).toHaveBeenLastCalledWith("/d1/1/answer", answered.attempt, expect.anything());
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem("drill/d1/1")).toBeNull();
+    const input = () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="我的解题思路"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(input(), "用原值");
+      input().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("暂停练习");
+    await click("百分比");
+    expect(input().value).toBe("用原值");
+    expect(sendDrill).toHaveBeenCalledTimes(2);
+    await click("看反馈，练迁移");
+    expect(input().value).toBe("用原值");
+    await click("看反馈，练迁移");
+    expect(sendDrill).toHaveBeenLastCalledWith("/d1/1/reflect", { reasoning: "用原值" }, expect.anything());
+    expect(sessionStorage.getItem("drill/d1/1")).toBeNull();
+    expect(document.body.textContent).toContain("迁移题");
+    expect(document.querySelector('[aria-pressed="true"]')).toBeNull();
+  } finally {
+    act(() => root.unmount());
+  }
+});

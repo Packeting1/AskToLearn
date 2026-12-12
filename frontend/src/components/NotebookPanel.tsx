@@ -10,6 +10,7 @@ import {
   deleteBookmark,
   fetchNotebookPage,
   isFileSource,
+  fileSourceLocation,
   saveBookmarkNote,
 } from "../lib/notebook";
 import { DeleteButton, InlineEdit } from "./LearningControls";
@@ -25,8 +26,8 @@ interface NotebookPanelProps {
   onClose: () => void;
   /** 新开对话，把摘录当引用放进输入框。 */
   onAsk: (text: string) => void;
-  /** 新开对话并让 AI 围绕摘录出一道题。 */
-  onQuiz: (text: string) => void;
+  /** 在短练开始前展示本次将使用的摘录与来源。 */
+  onQuiz: (text: string, source?: BookmarkSource | null) => void;
   /** 切到来源会话并滚到那条消息。 */
   onOpenSource: (source: BookmarkSource) => void;
   /** 本机有没有这个会话；没有的来源只显示、不能跳。 */
@@ -46,11 +47,11 @@ function Source({
   onOpen: (source: BookmarkSource) => void;
 }) {
   const label = `来自《${source.title}》`;
-  if (isFileSource(source)) return <span className="bookmark-source">{label}</span>;
-  if (local) {
+  const file = fileSourceLocation(source);
+  if (local || file) {
     return (
       <Button type="link" className="bookmark-source" onClick={() => onOpen(source)}>
-        {label}
+        {label}{file?.page && ` · 第 ${file.page} 页`}
       </Button>
     );
   }
@@ -321,7 +322,7 @@ export function NotebookPanel({
                       <Button size="small" onClick={() => onAsk(item.text)}>
                         问问 AI
                       </Button>
-                      <Button size="small" onClick={() => onQuiz(item.text)}>
+                      <Button size="small" onClick={() => onQuiz(item.text, item.source)}>
                         考我这个
                       </Button>
                       <DeleteButton

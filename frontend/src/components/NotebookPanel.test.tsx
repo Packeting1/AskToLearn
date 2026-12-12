@@ -182,7 +182,16 @@ describe("NotebookPanel", () => {
     act(() => button("考我这个")?.click());
     // 新的在前，第一个按钮对应最新那条。
     expect(handlers.onAsk).toHaveBeenCalledWith("摘录2");
-    expect(handlers.onQuiz).toHaveBeenCalledWith("摘录2");
+    expect(handlers.onQuiz).toHaveBeenCalledWith("摘录2", items[1].source);
+  });
+
+  it("文件摘录显示页码，保留回到本机原页的入口", async () => {
+    const source = { conversation_id: "file:abc", message_id: "page:4", title: "讲义.pdf" };
+    items = [item(1, { source })];
+    await mount();
+    expect(bodyText()).toContain("第 4 页");
+    act(() => document.querySelector<HTMLButtonElement>(".bookmark-source")?.click());
+    expect(handlers.onOpenSource).toHaveBeenCalledWith(source);
   });
 
   it("本机有的来源可以点回去，没有的置灰且不能点", async () => {

@@ -35,13 +35,25 @@ export interface BookmarkPage {
 const FILE_PREFIX = "file:";
 const backendRequest = backendFetch(getConfig);
 
-/** 文件里的选区没有对应的会话：来源记成文件，不能跳回。 */
-export function fileSource(fileId: string, name: string): BookmarkSource {
-  return { conversation_id: FILE_PREFIX + fileId, message_id: null, title: name };
+/** 复用来源锚点字段，兼容没有页码的旧文件摘录。 */
+export function fileSource(fileId: string, name: string, page?: number): BookmarkSource {
+  return {
+    conversation_id: FILE_PREFIX + fileId,
+    message_id: page === undefined ? null : `page:${page}`,
+    title: Array.from(name).slice(0, 100).join(""),
+  };
 }
 
 export function isFileSource(source: BookmarkSource): boolean {
   return source.conversation_id.startsWith(FILE_PREFIX);
+}
+
+export function fileSourceLocation(source: BookmarkSource): { id: string; page?: number } | undefined {
+  if (!isFileSource(source)) return undefined;
+  const id = source.conversation_id.slice(FILE_PREFIX.length);
+  const match = /^page:([1-9]\d*)$/.exec(source.message_id ?? "");
+  const page = match ? Number(match[1]) : undefined;
+  return { id, page: Number.isSafeInteger(page) ? page : undefined };
 }
 
 /** 分页取一页，新的在前。老后端没有 `total` / `has_more`，这里按一页内推算。 */

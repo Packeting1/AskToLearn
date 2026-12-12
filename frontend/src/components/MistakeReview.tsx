@@ -17,6 +17,7 @@ import { Markdown } from "./Markdown";
 const LETTERS = "ABCDE";
 
 interface MistakeReviewProps {
+  onPractice?: (seed: { topic: string; source: string }) => void;
   mistakes: Mistake[];
   change: (action: () => Promise<unknown>) => Promise<void>;
   onAsk: (text: string) => void;
@@ -29,11 +30,13 @@ function MistakeCard({
   onAnswered,
   change,
   onAsk,
+  onPractice,
   onRegrade,
 }: {
   mistake: Mistake;
   onAnswered: (id: string) => void;
   change: MistakeReviewProps["change"];
+  onPractice?: MistakeReviewProps["onPractice"];
   onAsk: (text: string) => void;
   onRegrade?: MistakeReviewProps["onRegrade"];
 }) {
@@ -148,6 +151,7 @@ function MistakeCard({
             再批一次
           </Button>
         )}
+        {onPractice && <Button size="small" onClick={() => onPractice({ topic: mistake.concept, source: "错题本" })}>AI 短练</Button>}
         <Button size="small" onClick={() => onAsk(mistakePrompt(mistake))}>
           问问 AI
         </Button>
@@ -183,7 +187,7 @@ function ConceptMistakes({
 }
 
 /** 错题本：未攻克在前；刚在这里做过的题留在原位，免得答对后解析一闪就没了。 */
-export function MistakeReview({ mistakes, change, onAsk, onRegrade }: MistakeReviewProps) {
+export function MistakeReview({ mistakes, change, onAsk, onPractice, onRegrade }: MistakeReviewProps) {
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const isOpen = (mistake: Mistake) => mistake.resolved_at === null || touched.has(mistake.id);
   const open = mistakes.filter(isOpen);
@@ -191,6 +195,7 @@ export function MistakeReview({ mistakes, change, onAsk, onRegrade }: MistakeRev
   const shared = {
     change,
     onAsk,
+    onPractice,
     onRegrade,
     onAnswered: (id: string) => setTouched((current) => new Set(current).add(id)),
   };

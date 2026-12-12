@@ -7,6 +7,7 @@
 ## 当前状态
 
 - 客户端优先适配 iPad 和分屏窗口，Windows 桌面端共用工作区布局。iPad 端只需配置后端地址和访问令牌。
+- 在「资料」导入 PDF、DOCX 或图片，可从笔记回到摘录所在的 PDF 页。打开「学习 → AI 短练」，或选中讲义文字，按回忆、解释、迁移的顺序练两题。改动和验证记录见[产品改进跟踪](docs/PRODUCT-PROGRESS.md)。
 - 已完成：前后端脚手架；文字 / 图片提问 → 流式回答（markstream 渲染 Markdown、代码、LaTeX）；访问令牌；可配置后端地址；STT 语音输入、TTS 边生成边朗读（变速不变调、公式转中文）；联网搜索与网页抓取；按条思考强度；`/capabilities` 能力探测；配置页 `/admin`（保存即热更新）；长期记忆；长对话压缩；教学工具（出题卡、询问卡、看画板、沙箱可视化、思维导图、讲解细度）；作答记录、FSRS 掌握度、错题本、学生画像；题库（导入 / 校对 / 统计 / 判分 / 检索 / 语义检索）、主观题批改、模拟考试；笔记本、学习计划（日 / 月、进度、AI 评价）、问卷与学习分析、AI 建议卡、会话学科分组；界面已统一到 iOS 设计语言（antd 6 + `@ant-design/x` 2）。
 - 未完成：Harness 的 Guardrails 与 Planning、sidecar 打包（桌面端需手动先启动后端）、令牌安全存储（现在存前端 localStorage）。
 - 已决定：LLM 用 OpenCode Go 上的 `deepseek-v4.1-flash`（思考不关闭）；STT / TTS 用远程 OpenAI 兼容服务（mlx-audio：Qwen3-ASR / fish-audio-drama-3 克隆音色）；模型、厂商、密钥只在后端配置；默认离线模型 `test`（固定文本，用于调试界面）。
@@ -52,6 +53,7 @@ FastAPI 后端
 - `/stt`、`/tts`：语音转写 / 合成（TTS 请求带 `stream: true`，前端增量解码多个完整 WAV 分块）。
 - `/memory`：长期记忆增删改查（关闭时 501）。
 - `/learning`：掌握度、错题本、画像、作答记录、学习分析。
+- `/learning/drills` 提供两题短练、作答、复盘和历史报告，依赖学习存储。
 - `/notebook`、`/plan`、`/survey`：笔记本、学习计划、问卷。
 - `/bank`：`papers`、`questions`、`topics`、`stats`、`review`、`attempts`、`grade`、`rubrics`、`marks`、`recommend`、`search`、`embeddings/*`、`assets/*`、`report`。
 - `/bank/exams`：组卷、考场、保存作答、行为上报、交卷、批改、成绩、观察、导出 Word。
@@ -207,8 +209,18 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
   - `quiz_results`：按 `tool_call_id` 幂等，保留最近 2000 条，带题目快照。
   - `mistakes`：错题本，保留最近 500 条；主观题错题 `options=[]`、`answer` / `choice` 是 `{"text": ...}`。
   - `profile`：固定画像键（goal、exam_date、stage、subjects、study_hours、level、style），值 ≤200 字。
+  - `drills` 按练习 ID 保存阶段、题目、作答、思路和报告。版本号用于防止重复提交。
 - FSRS-5（`services/fsrs.py`）：答错 Again、答对且 >90 秒 Hard、其余 Good；间隔 1~365 天，目标保持率 0.9。
 - `build_learning_instructions()` 注入画像、薄弱点、到期项，有长度上限，读失败只丢这一项。
+
+### AI 短练
+
+从「我的学习」进入时，优先推荐到期且仍有错题的考点，再依次查看到期项、未攻克错题、薄弱项、逾期日计划和最近练过的考点。可以改为自选考点，也能从首页复习、错题、已作答的真题、笔记和文件选区进入。想用原先的对话复习，可点「在对话里逐个复习」。
+
+1. `POST /learning/drills` 按考点或摘录生成第一道自编单选题。按考点出题时，取同考点最近四条作答及相关短练的原始思路。离线模型可用 `demo: true` 体验固定的百分比练习，示例只保存练习进度和报告。
+2. `POST /learning/drills/{id}/{number}/answer` 提交最终选择、提示级别、改答次数和作答用时。服务端判分，在同一事务里更新短练进度、作答记录、FSRS 和错题本。用过提示、改过答案或耗时超过 90 秒时，正确作答记为 Hard。
+3. `POST /learning/drills/{id}/{number}/reflect` 提交思路，可留空。首题返回反馈和换情境的迁移题，第二题返回报告与下一次建议。反馈生成失败可在原题重试。`number` 从 1 开始，重发已处理阶段会返回当前状态。
+4. `GET /learning/drills?offset=0` 按创建时间从新到旧列出记录，每页 20 条。`DELETE /learning/drills/{id}` 移除短练与报告，保留已计入学情的作答和错题。
 
 ### 学习计划
 
@@ -333,7 +345,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 回答操作栏：复制 / 重新生成 / 朗读 / 收藏；最后一条带“加入复习”。五个按钮统一 30×28 的圆角描边样式；收藏成功后仍可再点（后端按同会话同文字去重）。一键追问、追问建议（输入框上方一行）、就地编辑最后一条提问。
 - 只有正文（`.markdown`、用户提问、Word/PDF 文本层、输入框）可以长按选中；按钮、追问胶囊、会话标题和侧栏入口全局 `user-select: none`。触屏自绘选区也只允许从正文开始。
 - 流式输出时滚轮上滚、手指下拉或 `scrollTop` 变小会立即停止自动贴底；只有回到距底部 8px 内才恢复跟随，避免边生成边把用户拽回底部。
-- 常驻导航提供对话、学习、真题、笔记与设置。宽度达到 950px 时导航在左侧，其余窗口在底部。切换页面时保留主会话与输入，设置和个人资料仍使用独立面板。
+- 常驻导航提供对话、学习、真题、笔记、资料与设置。宽度达到 950px 时导航在左侧，其余窗口在底部。切换页面时保留主会话与输入，设置和个人资料仍使用独立面板。
 - 错误条：保留已生成正文，给“重试 / 关闭”；断网优先提示，恢复自动消失。
 - 贴底滚动用 `stickRef`：用户上翻不强制滚到底；离开底部显示“回到最新”，有新内容带条数 / 小圆点。
 
@@ -354,6 +366,8 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 
 ### 画板、阅读器、选区
 
+- 「资料」和顶栏「文件」共用本机 IndexedDB 资料库。文件与索引分开保存，支持搜索、置顶、移除和继续阅读。按文件内容去重，改名后重复导入沿用首次保存的名称和进度。保存失败时仍可临时阅读。
+- PDF 可上下翻页、输入页码跳转和恢复页码。DOCX 按滚动比例恢复。收藏 PDF 文字会记录选区起始页，点击笔记来源即可跳回。换设备或移除文件后，需重新导入同一份文件才能回跳。
 - 画板：笔迹坐标以画板宽度为单位，存独立 IndexedDB（一个会话一块），带版本迁移；支持竖向滚动、全屏、橡皮、框选、撤销 / 重做（栈不存盘）、压力（仅触控笔）。
 - 指针手势规则在 `lib/boardGesture.ts` 的纯 reducer；iPad 上笔尖快速离屏换笔画丢事件是 WebKit 217430，靠 `useStylusGuard` 在画布上给笔的 `touchstart` / `touchmove` 做非 passive `preventDefault`；reducer 的晚到 / 缺 up 规则保留作防御。
 - 画板按钮用 `usePress`“按下就生效”（iPad 上第一次点击常被吞）；`pointerup` 执行、后续 `click` 丢掉。
@@ -389,6 +403,8 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 
 ## 安全与隐私
 
+- 导入的原文件只留在当前设备。清除站点数据可能丢失资料和进度，请保留原件。收藏会将选段与来源写入后端笔记本。按摘录短练会先预览，确认开始后将最多 4000 字和来源发送给后端与配置的模型。生成报告后清空短练中的原始选段，题目、思路和报告仍会保留，可能包含原文片段。
+- 未提交的选择、改答次数、提示级别与用时保存在本机。未提交的思路只保留在当前标签页的 `sessionStorage` 中，提交或删除成功后清理相应草稿。
 - API Key 只在后端（环境变量、`config.json`、系统凭据）；`.env` 与 `backend/data/` 已 gitignore。
 - 日志默认不记提问 / 回答全文。用户内容只发给配置内的服务。
 - 题库素材接口要令牌，先拒绝绝对路径和 `..`，再限制在素材目录内。

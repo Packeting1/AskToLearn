@@ -19,6 +19,7 @@ import uuid
 from collections.abc import Generator
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from asktolearn.services import concepts, fsrs, mistakes, profile_store
 from asktolearn.services.answers import (
@@ -57,6 +58,9 @@ from asktolearn.services.profile_store import (
     parse_date,
 )
 
+if TYPE_CHECKING:
+    from asktolearn.services.drills import Drill
+
 __all__ = [
     "INSIGHT_DAYS",
     "INSIGHT_MIN_ATTEMPTS",
@@ -92,7 +96,16 @@ __all__ = [
 ]
 
 # 一张表一个模块管，但库和连接只有一个：建表和迁移照旧在第一次连接时一次做完。
-_SCHEMA = concepts.SCHEMA + mistakes.SCHEMA + profile_store.SCHEMA
+_SCHEMA = (
+    concepts.SCHEMA
+    + mistakes.SCHEMA
+    + profile_store.SCHEMA
+    + """
+CREATE TABLE IF NOT EXISTS drills (
+    id TEXT PRIMARY KEY, version INTEGER NOT NULL, state TEXT NOT NULL
+);
+"""
+)
 
 
 class LearningStore:
@@ -108,6 +121,55 @@ class LearningStore:
         """一个事务里可以同时写知识点、作答记录和错题本；出错整段回滚。"""
         with contextlib.closing(self._db.connect()) as connection, connection:
             yield connection
+
+    def drill_states(self, drill_id: str | None = None, *, offset: int = 0) -> list[str]:
+        with self._transaction() as connection:
+            if drill_id:
+                rows = connection.execute("SELECT state FROM drills WHERE id=?", (drill_id,))
+            else:
+                rows = connection.execute(
+                    "SELECT state FROM drills ORDER BY rowid DESC LIMIT 21 OFFSET ?", (offset,)
+                )
+            return [row[0] for row in rows]
+
+    def delete_drill(self, drill_id: str) -> None:
+        with self._transaction() as connection:
+            connection.execute("DELETE FROM drills WHERE id=?", (drill_id,))
+
+    def save_drill(self, drill: "Drill") -> bool:
+        # 同一题在两台设备上提交时，只有先得到写锁的版本可以同时更新进度、FSRS 和错题。
+        with self._transaction() as connection:
+            state = drill.model_dump_json()
+            if not drill.version:
+                connection.execute("INSERT INTO drills VALUES (?, 0, ?)", (drill.id, state))
+                return True
+            if not connection.execute(
+                "UPDATE drills SET state=?, version=? WHERE id=? AND version=?",
+                (state, drill.version, drill.id, drill.version - 1),
+            ).rowcount:
+                return False
+            current = drill.rounds[-1]
+            attempt = current.attempt
+            if drill.demo or not attempt or current.feedback:
+                return True
+            quiz = current.exercise
+            snapshot = QuizSnapshot(
+                quiz.question, quiz.options, quiz.answer, attempt.choice, quiz.explanation
+            )
+            correct = attempt.choice == quiz.answer
+            key = f"drill-{drill.id}-{len(drill.rounds)}"
+            self._record_quiz(
+                connection,
+                key,
+                drill.topic,
+                correct,
+                attempt.elapsed_ms,
+                datetime.now(UTC),
+                snapshot,
+                fsrs.Rating.HARD if correct and attempt.supported else None,
+                None,
+            )
+            return True
 
     # ---- 掌握度 ----
 
@@ -130,27 +192,47 @@ class LearningStore:
         `rating` 给批改用：按得分率定档，客户端报的耗时反而是空的。
         `text_mistake` 是主观题的错题（没有选项，学生答案是文字），同样只在答错时给。
         """
-        name, display = concept_names(concept)
-        moment = at or datetime.now(UTC)
         with self._transaction() as connection:
-            inserted = self._concepts.insert_result(
-                connection, tool_call_id, name, correct, elapsed_ms, moment, snapshot
+            return self._record_quiz(
+                connection,
+                tool_call_id,
+                concept,
+                correct,
+                elapsed_ms,
+                at or datetime.now(UTC),
+                snapshot,
+                rating,
+                text_mistake,
             )
-            if not inserted:
-                return False
-            # 主观题错题只在没做对时写：得分 0.5–0.8 算「勉强会」，不该出现在错题本里。
-            if not correct and (snapshot is not None or text_mistake is not None):
-                self._mistakes.add(
-                    connection,
-                    tool_call_id,
-                    display,
-                    snapshot=snapshot,
-                    text_mistake=text_mistake,
-                    at=moment,
-                )
-            self._concepts.apply_review(
-                connection, name, display, correct, elapsed_ms, moment, rating
+
+    def _record_quiz(
+        self,
+        connection: sqlite3.Connection,
+        tool_call_id: str,
+        concept: str,
+        correct: bool,
+        elapsed_ms: int | None,
+        moment: datetime,
+        snapshot: QuizSnapshot | None,
+        rating: fsrs.Rating | None,
+        text_mistake: TextMistake | None,
+    ) -> bool:
+        name, display = concept_names(concept)
+        if not self._concepts.insert_result(
+            connection, tool_call_id, name, correct, elapsed_ms, moment, snapshot
+        ):
+            return False
+        # 主观题得分 0.5–0.8 算「勉强会」，不该出现在错题本里。
+        if not correct and (snapshot is not None or text_mistake is not None):
+            self._mistakes.add(
+                connection,
+                tool_call_id,
+                display,
+                snapshot=snapshot,
+                text_mistake=text_mistake,
+                at=moment,
             )
+        self._concepts.apply_review(connection, name, display, correct, elapsed_ms, moment, rating)
         return True
 
     def due(self, limit: int, now: datetime | None = None) -> list[Concept]:

@@ -263,7 +263,8 @@ describe("LearningPanel", () => {
     expect(textOfBody()).toContain("做几道题，这里就会出现你的掌握情况");
     expect($(".learning-stats")).toBeNull();
     expect(textOfBody()).not.toContain("距考试还有");
-    expect($<HTMLButtonElement>(".study-panel-actions button")?.disabled).toBe(true);
+    expect($<HTMLButtonElement>(".study-panel-actions button")?.disabled).toBe(false);
+    expect($(".study-panel-actions button")?.textContent).toContain("AI 短练");
   });
 
   it("删除知识点要确认，确认后发 DELETE 并刷新、通知外面", async () => {

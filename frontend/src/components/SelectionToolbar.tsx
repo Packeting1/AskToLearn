@@ -24,6 +24,7 @@ interface SelectionToolbarProps {
   onQuote?: (text: string) => void;
   onBranch?: (text: string) => void;
   onBookmark?: (text: string) => void;
+  onPractice?: (text: string) => void;
   branchLabel?: string;
 }
 
@@ -37,6 +38,7 @@ export function SelectionToolbar({
   onQuote,
   onBranch,
   onBookmark,
+  onPractice,
   branchLabel = "子引用",
 }: SelectionToolbarProps) {
   const { message } = AntApp.useApp();
@@ -99,6 +101,7 @@ export function SelectionToolbar({
           收藏
         </Button>
       )}
+      {onPractice && <Button type="text" size="small" onClick={act(onPractice)}>考我这个</Button>}
       {onBranch && (
         <Button type="text" size="small" icon={<BranchesOutlined />} onClick={act(onBranch)}>
           {branchLabel}

@@ -42,9 +42,7 @@ PrepareMessages = Callable[[list[UIMessage]], Awaitable[list[UIMessage]]]
 class _ChatEventStream(VercelAIEventStream[Any, TutorOutput]):
     """自编题的 tool input 在发给前端前洗一次牌，避免正确答案总在第一个。"""
 
-    async def handle_function_tool_call(
-        self, event: FunctionToolCallEvent
-    ) -> AsyncIterator[Any]:
+    async def handle_function_tool_call(self, event: FunctionToolCallEvent) -> AsyncIterator[Any]:
         if event.part.tool_name == ASK_QUESTION:
             shuffled = shuffled_quiz_args(event.part.args)
             if shuffled is not None:

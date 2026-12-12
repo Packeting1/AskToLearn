@@ -20,6 +20,14 @@ def _build(**flags: bool) -> str:
     )
 
 
+def test_drills_use_separate_instructions_for_each_stage() -> None:
+    assert "两级提示" in prompts.DRILL_QUESTION
+    assert "只考摘录" in prompts.DRILL_TRANSFER
+    assert "证据不足" in prompts.DRILL_TRANSFER
+    assert "两次都有依据" in prompts.DRILL_REPORT
+    assert prompts.DRILL_QUESTION not in _build(learning=True)
+
+
 def test_the_basic_sections_are_always_there() -> None:
     text = _build()
 

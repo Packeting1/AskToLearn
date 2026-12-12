@@ -2,6 +2,7 @@ import type { UIMessage } from "ai";
 import { type RefObject, useEffect, useReducer, useRef } from "react";
 
 import type { ChildAnchor } from "../lib/history";
+import type { ReadingPosition } from "../lib/readingLibrary";
 
 /** 个人资料是从哪儿进来的；答题记录 / 试卷历史返回时要原样带回。 */
 export type ProfileFocus = "memory" | "analysis";
@@ -30,12 +31,14 @@ export interface ActiveChild {
 }
 
 /** 侧栏那种抽屉：一次只留一个，打开新的就收起窄窗口里的侧栏。 */
-export type DrawerName = "sidebar" | "learning" | "notebook" | "bank";
+export type DrawerName = "sidebar" | "learning" | "notebook" | "bank" | "library";
 
 export interface ReaderState {
   file: File;
   /** 每打开一次加一：重新打开同一个文件也要当成新的一份。 */
   key: number;
+  id?: string;
+  position?: ReadingPosition;
 }
 
 export interface OverlaysState {
@@ -46,6 +49,7 @@ export interface OverlaysState {
   /** 子会话放大到主区域显示。 */
   childExpanded: boolean;
   reader?: ReaderState;
+  readerRevision: number;
   /** 画板（侧滑手写板）是否展开，笔迹按会话分开存。 */
   board: boolean;
   drawers: Record<DrawerName, boolean>;
@@ -56,6 +60,7 @@ const DRAWERS_CLOSED: Record<DrawerName, boolean> = {
   learning: false,
   notebook: false,
   bank: false,
+  library: false,
 };
 
 export function initialOverlays(initial: Partial<OverlaysState> = {}): OverlaysState {
@@ -65,6 +70,7 @@ export function initialOverlays(initial: Partial<OverlaysState> = {}): OverlaysS
     child: undefined,
     childExpanded: false,
     reader: undefined,
+    readerRevision: 0,
     board: false,
     ...initial,
     drawers: { ...DRAWERS_CLOSED, ...initial.drawers },
@@ -85,7 +91,7 @@ export type OverlayAction =
   | { type: "child:expand"; expanded: boolean }
   | { type: "child:messages"; id: string; messages: UIMessage[] }
   | { type: "child:close" }
-  | { type: "reader:open"; file: File }
+  | ({ type: "reader:open" } & Omit<ReaderState, "key">)
   | { type: "reader:close" }
   | { type: "board:open" }
   | { type: "board:close" }
@@ -150,7 +156,13 @@ export function reduceOverlays(state: OverlaysState, action: OverlayAction): Ove
       return {
         ...state,
         board: false,
-        reader: { file: action.file, key: (state.reader?.key ?? 0) + 1 },
+        readerRevision: state.readerRevision + 1,
+        reader: {
+          file: action.file,
+          key: state.readerRevision + 1,
+          ...(action.id ? { id: action.id } : {}),
+          ...(action.position ? { position: action.position } : {}),
+        },
       };
     case "reader:close":
       return { ...state, reader: undefined };
@@ -287,7 +299,8 @@ export function useOverlays(options: OverlaysOptions = {}) {
     const target = focusReturn(previous.current, state);
     previous.current = state;
     if (!target || document.activeElement !== document.body) return;
-    (target === "file" ? fileOpener : boardOpener)?.current?.focus();
+    const opener = (target === "file" ? fileOpener : boardOpener)?.current;
+    if (opener?.isConnected && !opener.closest("[hidden], [inert]")) opener.focus();
   }, [state, fileOpener, boardOpener]);
 
   return {

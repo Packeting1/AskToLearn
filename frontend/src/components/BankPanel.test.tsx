@@ -159,6 +159,17 @@ async function type(text: string) {
 }
 
 beforeEach(() => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    get matches() {
+      if (query === "(min-width: 1100px)") return window.innerWidth >= 1100;
+      if (query === "(max-width: 559px)") return window.innerWidth <= 559;
+      return false;
+    },
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+  }));
   calls = [];
   markState = {};
   puts = [];
@@ -195,17 +206,19 @@ describe("BankPanel 的全屏显示", () => {
   const toggle = () => document.querySelector<HTMLButtonElement>(".bank-mode-toggle");
 
   it("宽窗口有切换按钮，点一下把偏好换成另一种", async () => {
+    vi.stubGlobal("innerWidth", 1280);
     const onBankMode = await renderMode("side");
     expect(document.querySelector(".bank-drawer.is-full")).toBeNull();
-    expect(toggle()?.getAttribute("aria-label")).toBe("全屏显示");
+    expect(toggle()?.getAttribute("aria-label")).toBe("铺满工作区");
     act(() => toggle()?.click());
     expect(onBankMode).toHaveBeenCalledWith("full");
   });
 
-  it("全屏时按钮变成「退出全屏」，点一下回到侧边", async () => {
+  it("铺满工作区时可切回侧边", async () => {
+    vi.stubGlobal("innerWidth", 1280);
     const onBankMode = await renderMode("full");
     expect(document.querySelector(".bank-drawer.is-full")).not.toBeNull();
-    expect(toggle()?.getAttribute("aria-label")).toBe("退出全屏");
+    expect(toggle()?.getAttribute("aria-label")).toBe("侧边显示");
     act(() => toggle()?.click());
     expect(onBankMode).toHaveBeenCalledWith("side");
   });

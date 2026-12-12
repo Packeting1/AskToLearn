@@ -22,7 +22,7 @@ import { useEffect, useRef, useState } from "react";
 
 import pkg from "../../package.json";
 import { useWindowWidth } from "../hooks/useWindowWidth";
-import { type Capabilities, fetchCapabilities } from "../lib/api";
+import { type Capabilities, readCapabilities } from "../lib/api";
 import { type BackendConfig, backendFetch, checkHealth, normalizeBaseUrl } from "../lib/backend";
 import {
   DETAIL_OPTIONS,
@@ -146,6 +146,9 @@ function addressErrorOf(value: string): string | undefined {
     const parsed = new URL(normalizeBaseUrl(value));
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       return "地址要以 http:// 或 https:// 开头";
+    }
+    if (parsed.search || parsed.hash || parsed.username || parsed.password) {
+      return "地址只填写服务器和路径，访问令牌请填在下方";
     }
     return undefined;
   } catch {
@@ -277,7 +280,10 @@ export function SettingsView({
         setResult({ ok: false, text: "连不上这个地址，检查地址、网络和后端是否在运行" });
         return;
       }
-      const found = await fetchCapabilities(backendFetch(() => target));
+      const found = await readCapabilities(
+        backendFetch(() => target),
+        AbortSignal.timeout(5_000),
+      );
       const features = [
         found.vision && "图片提问",
         found.stt && "语音输入",

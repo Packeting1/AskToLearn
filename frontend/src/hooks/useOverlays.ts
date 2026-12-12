@@ -163,6 +163,7 @@ export function reduceOverlays(state: OverlaysState, action: OverlayAction): Ove
       return {
         ...state,
         sheet: undefined,
+        ...(action.name === "sidebar" ? {} : { board: false, reader: undefined }),
         drawers: { ...DRAWERS_CLOSED, [action.name]: true },
       };
     case "drawer:close":

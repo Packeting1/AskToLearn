@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 /**
  * antd 抽屉里页签共用同一个滚动容器：切页签时记下旧页签的位置、恢复新页签的位置，
  * 并在内容滚动后给抽屉头加一条细线（`data-scrolled`）。
- * 返回的 `anchor` 要放在抽屉内容里，用它找到所在的 `.ant-drawer-body`。
+ * 返回的 `anchor` 要放在抽屉内容里，用它找到所在的 `.study-panel-body`。
  */
 export function useDrawerTabScroll<T extends string>(tab: T, active: boolean) {
   const anchor = useRef<HTMLDivElement>(null);
@@ -11,14 +11,14 @@ export function useDrawerTabScroll<T extends string>(tab: T, active: boolean) {
   const current = useRef(tab);
 
   const body = useCallback(
-    () => anchor.current?.closest<HTMLElement>(".ant-drawer-body") ?? null,
+    () => anchor.current?.closest<HTMLElement>(".study-panel-body") ?? null,
     [],
   );
 
   useEffect(() => {
     const element = active ? body() : null;
     if (!element) return;
-    const header = element.parentElement?.querySelector<HTMLElement>(".ant-drawer-header");
+    const header = element.parentElement?.querySelector<HTMLElement>(".study-panel-header");
     const mark = () => {
       if (header) header.dataset.scrolled = String(element.scrollTop > 0);
     };

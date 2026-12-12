@@ -10,18 +10,13 @@
 
 /* 全屏时内容限宽居中：两侧的留白也算进内边距，贴底条仍然铺满整个窗口宽。 */
 .learning-drawer.bank-drawer.is-full {
-  --bank-pad-x: max(var(--space-4), calc((100vw - 820px) / 2));
+  --bank-pad-x: max(var(--space-4), calc((100cqw - 820px) / 2));
 }
 
-.learning-drawer.bank-drawer .ant-drawer-body {
+.learning-drawer.bank-drawer .study-panel-body {
   display: flex;
   flex-direction: column;
   padding: var(--space-3) var(--bank-pad-r) 0 var(--bank-pad-x);
-}
-
-/* 摆法改变时只改宽度，不让宽度动画：antd 默认会给内容容器加 transition: all。 */
-.learning-drawer.bank-drawer .ant-drawer-content-wrapper:not([class*="motion"]) {
-  transition: none !important;
 }
 
 .bank-mode-toggle {

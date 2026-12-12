@@ -63,6 +63,15 @@ export function updateConfig(config: BackendConfig): BackendConfig {
 
 export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
+function resolveBackendUrl(baseUrl: string, path: string): URL {
+  const base = new URL(`${baseUrl.replace(/\/+$/, "")}/`);
+  const url = new URL(path.replace(/^\/(?!\/)/, ""), base);
+  if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) {
+    throw new TypeError("请求地址不在已配置的后端目录内");
+  }
+  return url;
+}
+
 /**
  * 把相对路径请求发往当前配置的后端，并附带访问令牌。
  * 每次调用都读取最新配置，所以在设置里改地址后不需要重建聊天会话。
@@ -76,7 +85,7 @@ export function backendFetch(
       throw new TypeError("backendFetch 只接受路径字符串或 URL");
     }
     const { baseUrl, token } = readConfig();
-    const url = new URL(String(input), `${baseUrl}/`).toString();
+    const url = resolveBackendUrl(baseUrl, String(input)).toString();
     const headers = new Headers(init?.headers);
     if (token) headers.set("Authorization", `Bearer ${token}`);
     return fetchImpl(url, { ...init, headers });
@@ -91,14 +100,19 @@ export async function checkHealth(
   signal?: AbortSignal,
 ): Promise<boolean> {
   const request = new AbortController();
+  if (signal?.aborted) return false;
   const timer = setTimeout(() => request.abort(), HEALTH_TIMEOUT_MS);
-  signal?.addEventListener("abort", () => request.abort(), { once: true });
+  const cancel = () => request.abort();
+  signal?.addEventListener("abort", cancel, { once: true });
   try {
-    const response = await fetch(`${config.baseUrl}/health`, { signal: request.signal });
+    const response = await fetch(resolveBackendUrl(config.baseUrl, "/health").toString(), {
+      signal: request.signal,
+    });
     return response.ok;
   } catch {
     return false;
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", cancel);
   }
 }

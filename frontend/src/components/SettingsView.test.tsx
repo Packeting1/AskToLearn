@@ -338,6 +338,16 @@ describe("设置里的连接和个人资料", () => {
     );
   });
 
+  it("健康检查可用但访问令牌无效时显示鉴权错误", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith("/health")) return new Response("ok");
+      return Response.json({ detail: "访问令牌无效" }, { status: 401 });
+    }));
+    mount();
+    act(() => button("测试连接")?.click());
+    await vi.waitFor(() => expect(text()).toContain("连接失败：访问令牌无效"));
+  });
+
   it("点资料卡进个人资料页", () => {
     const handlers = mount();
     act(() => document.querySelector<HTMLButtonElement>(".profile-card")?.click());

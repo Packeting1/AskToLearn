@@ -103,8 +103,6 @@ export function BankFilters(props: Props) {
             onChange={(value) => props.onTopic(value)}
             options={topicGroups(chapters)}
           />
-        </div>
-        <div className="bank-filter-row">
           <Select<MarkKind>
             allowClear
             placeholder="标记"

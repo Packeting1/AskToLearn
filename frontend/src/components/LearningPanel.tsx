@@ -1,5 +1,6 @@
+import { StudyPanel } from "./StudyPanel";
 import { RightOutlined } from "@ant-design/icons";
-import { Alert, App as AntApp, Button, Drawer, Empty, Progress, Tabs } from "antd";
+import { Alert, App as AntApp, Button, Empty, Progress, Tabs } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -217,11 +218,9 @@ export function LearningPanel({
   const removeConcept = (name: string) => void change(() => deleteConcept(name));
 
   return (
-    <Drawer
+    <StudyPanel
       open={open}
       onClose={onClose}
-      placement="right"
-      size="min(480px, 100vw)"
       title="我的学习"
       className="learning-drawer"
       extra={
@@ -328,6 +327,6 @@ export function LearningPanel({
           />
         </>
       )}
-    </Drawer>
+    </StudyPanel>
   );
 }

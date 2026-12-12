@@ -401,13 +401,27 @@ export function ChatView({
     const chat = input?.parentElement;
     const scroller = scrollRef.current;
     if (!input || !chat || !scroller) return;
+    let frame: number | undefined;
+    let previousHeight = 0;
     const observer = new ResizeObserver(() => {
-      chat.style.setProperty("--input-h", `${input.offsetHeight}px`);
-      schedulePin();
+      if (frame !== undefined) return;
+      // 等观察器完成本轮通知后再调整消息区，避免一次布局里反复触发尺寸检查。
+      frame = requestAnimationFrame(() => {
+        frame = undefined;
+        const height = input.offsetHeight;
+        if (height > 0 && height !== previousHeight) {
+          previousHeight = height;
+          chat.style.setProperty("--input-h", `${height}px`);
+        }
+        schedulePin();
+      });
     });
     observer.observe(input);
     observer.observe(scroller);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
   }, [schedulePin]);
 
   // 贴底时跟着新内容滚动；用户往上翻看时不打断。rAF 合并，流式增量不会每帧读布局。

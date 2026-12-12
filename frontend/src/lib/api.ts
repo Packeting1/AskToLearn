@@ -70,28 +70,35 @@ export async function fetchCapabilities(
   signal?: AbortSignal,
 ): Promise<Capabilities> {
   try {
-    const response = await request("/capabilities", { signal });
-    if (!response.ok) return NO_CAPABILITIES;
-    const body = (await response.json()) as Record<string, unknown>;
-    return {
-      vision: body.vision === true,
-      stt: body.stt === true,
-      tts: body.tts === true,
-      thinking: body.thinking === true,
-      quiz: body.quiz === true,
-      visual: body.visual === true,
-      boardView: body.board_view === true,
-      askStudent: body.ask_student === true,
-      learning: body.learning === true,
-      boardGlance: body.board_glance === true,
-      bank: body.bank === true,
-      embedding: body.embedding === true,
-      suggest: body.suggest === true,
-      assist: body.assist === true,
-    };
+    return await readCapabilities(request, signal);
   } catch {
     return NO_CAPABILITIES;
   }
+}
+
+/** 设置页需要区分服务可达、鉴权失败和功能未启用。 */
+export async function readCapabilities(
+  request: FetchLike,
+  signal?: AbortSignal,
+): Promise<Capabilities> {
+  const response = await ensureOk(await request("/capabilities", { signal }));
+  const body = (await response.json()) as Record<string, unknown>;
+  return {
+    vision: body.vision === true,
+    stt: body.stt === true,
+    tts: body.tts === true,
+    thinking: body.thinking === true,
+    quiz: body.quiz === true,
+    visual: body.visual === true,
+    boardView: body.board_view === true,
+    askStudent: body.ask_student === true,
+    learning: body.learning === true,
+    boardGlance: body.board_glance === true,
+    bank: body.bank === true,
+    embedding: body.embedding === true,
+    suggest: body.suggest === true,
+    assist: body.assist === true,
+  };
 }
 
 export async function transcribe(

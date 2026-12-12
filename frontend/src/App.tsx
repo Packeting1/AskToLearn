@@ -5,11 +5,13 @@ import {
   FileTextOutlined,
   HighlightOutlined,
   MenuOutlined,
+  PlusOutlined,
 } from "@ant-design/icons";
 import { App as AntApp, Badge, Button, ConfigProvider, Drawer, theme } from "antd";
 import type { UIMessage } from "ai";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
+import "./styles/workspace.css";
 
 import { BankPanel } from "./components/BankPanel";
 import { BoardPanel } from "./components/BoardPanel";
@@ -22,6 +24,7 @@ import { ProfilePage } from "./components/ProfilePage";
 import { QuickChat } from "./components/QuickChat";
 import { ReviewButton } from "./components/ReviewButton";
 import { TeacherNotice } from "./components/TeacherNotice";
+import { WorkspaceNav, type WorkspacePage } from "./components/WorkspaceNav";
 import { AnswerHistory } from "./components/profile/AnswerHistory";
 import { ExamHistory } from "./components/profile/ExamHistory";
 import { ExamSession } from "./components/exam/ExamSession";
@@ -107,7 +110,7 @@ const HEALTH_INTERVAL_MS = 15_000;
 /** 窗口至少这么宽才常驻侧栏；iPad 竖屏、台前调度的小窗口走抽屉。 */
 const SIDEBAR_QUERY = "(min-width: 768px)";
 /** 侧栏 280 + 画板 392 之后，对话区还剩 400 左右才并排；再窄画板就浮在对话上面。 */
-const BOARD_DOCK_QUERY = "(min-width: 1100px)";
+const BOARD_DOCK_QUERY = "(min-width: 950px)";
 
 const FONT_FAMILY =
   '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif';
@@ -152,16 +155,23 @@ function useBackendOnline(config: BackendConfig): boolean | undefined {
 
   useEffect(() => {
     const controller = new AbortController();
+    let running = false;
     const check = () => {
-      void checkHealth(config, controller.signal).then((ok) => {
-        if (!controller.signal.aborted) setChecked({ config, ok });
-      });
+      if (document.visibilityState === "hidden" || running) return;
+      running = true;
+      void checkHealth(config, controller.signal)
+        .then((ok) => {
+          if (!controller.signal.aborted) setChecked({ config, ok });
+        })
+        .finally(() => { running = false; });
     };
     check();
     const timer = setInterval(check, HEALTH_INTERVAL_MS);
+    document.addEventListener("visibilitychange", check);
     return () => {
       controller.abort();
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
     };
   }, [config]);
 
@@ -274,6 +284,7 @@ function Workspace({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const fileButtonRef = useRef<HTMLButtonElement>(null);
   const boardButtonRef = useRef<HTMLButtonElement>(null);
+  const workspaceNavRef = useRef<HTMLElement>(null);
   const boardStoreRef = useRef<Promise<BoardStore> | null>(null);
   const boardStore = useCallback(() => {
     boardStoreRef.current ??= openBoardStore();
@@ -306,7 +317,7 @@ function Workspace({
   const wide = useMediaQuery(SIDEBAR_QUERY);
   const dockBoard = useMediaQuery(BOARD_DOCK_QUERY);
   // 窄窗口里侧边本来就铺满，直接按全屏摆；不改写偏好，回到宽窗口还是原来的模式。
-  const boardMode: BoardMode = effectiveBoardMode(preferences.boardMode, wide);
+  const boardMode: BoardMode = effectiveBoardMode(preferences.boardMode, dockBoard);
 
   const setBoardMode = useCallback(
     (next: BoardMode) => {
@@ -324,7 +335,7 @@ function Workspace({
   const overlays = useOverlays({
     initial: firstRun ? { sheet: { view: "settings" } } : undefined,
     surveyAutoOpen: autoSurvey,
-    boardFull: wide && preferences.boardMode === "full",
+    boardFull: dockBoard && preferences.boardMode === "full",
     onBoardSide: restoreBoardSide,
     fileOpener: fileButtonRef,
     boardOpener: boardButtonRef,
@@ -345,6 +356,23 @@ function Workspace({
   /** 全屏画板：主区域和侧栏保持挂载但不可见、不可聚焦。 */
   const boardFull = boardOpen && boardMode === "full";
   const surveyVisible = surveyOpen || autoSurvey;
+  const workspacePage: WorkspacePage = drawers.bank && capabilities.bank
+    ? "bank"
+    : drawers.learning && capabilities.learning
+      ? "learning"
+      : drawers.notebook && capabilities.learning
+        ? "notebook"
+        : "chat";
+
+  const previousPage = useRef<WorkspacePage>("chat");
+  useLayoutEffect(() => {
+    const previous = previousPage.current;
+    previousPage.current = workspacePage;
+    if (previous === "chat" || workspacePage !== "chat" || overlays.modalOpen) return;
+    if (document.activeElement === document.body || document.activeElement?.closest("[hidden]")) {
+      workspaceNavRef.current?.querySelector<HTMLElement>(`[data-page="${previous}"]`)?.focus();
+    }
+  }, [workspacePage, overlays.modalOpen]);
   /** 面板的上一层（答题记录回个人资料、从设置进来的个人资料回设置）；没有就关掉。 */
   const sheetUp = sheetBack(sheet);
 
@@ -869,6 +897,19 @@ function Workspace({
     />
   );
 
+  function navigateWorkspace(page: WorkspacePage) {
+    if (page === "chat") {
+      if (workspacePage !== "chat") dispatch({ type: "drawer:close", name: workspacePage });
+      return;
+    }
+    if (page === workspacePage) return;
+    boardSaver.current?.flush();
+    if (page === "notebook") {
+      setSession((current) => ({ ...current, scrollTo: undefined }));
+    }
+    dispatch({ type: "drawer:open", name: page });
+  }
+
   const status = online === undefined ? "检查连接…" : online ? "已连接" : "无法连接";
   const badge = online === undefined ? "processing" : online ? "success" : "error";
   const boardSessions = useMemo(() => childSessions.filter(fromBoard), [childSessions, fromBoard]);
@@ -886,13 +927,13 @@ function Workspace({
     setPrefill({ id: Date.now(), text, files: [file] });
     // 预填进输入框：全屏时看不到输入框，先退回侧边；窄窗口没有侧边，直接收起来。
     setBoardMode("side");
-    if (!wide) closeBoard();
+    if (!dockBoard) closeBoard();
   });
   const onAskAI = useStableCallback((file: File, text: string) => {
     setPrefill({ id: Date.now(), text, files: [file], send: true });
     // 回答在主会话里流出来，画板退回侧边才看得见；窄窗口没有侧边，直接收起来。
     setBoardMode("side");
-    if (!wide) closeBoard();
+    if (!dockBoard) closeBoard();
   });
   const onAttachBoard = useStableCallback((value: boolean) => {
     onPreferences(updatePreferences({ ...getPreferences(), attachBoard: value }));
@@ -956,17 +997,28 @@ function Workspace({
           open={drawers.sidebar}
           onClose={() => dispatch({ type: "drawer:close", name: "sidebar" })}
           placement="left"
-          size={280}
-          closable={false}
+          size="min(320px, 100vw)"
+          closable={{ "aria-label": "关闭会话列表" }}
+          title="会话列表"
           styles={{ body: { padding: 0 } }}
         >
           {panel}
         </Drawer>
 
+      <WorkspaceNav
+        page={workspacePage}
+        enabled={capabilities}
+        dueCount={summary.dueCount}
+        inert={boardFull || Boolean(reader || quickAsk || reopenExam) || overlays.modalOpen || drawers.sidebar}
+        navRef={workspaceNavRef}
+        onNavigate={navigateWorkspace}
+        onSettings={() => dispatch({ type: "sheet:open", sheet: { view: "settings" } })}
+      />
+      <div className="workspace" inert={overlays.modalOpen || drawers.sidebar || Boolean(reader || reopenExam)}>
       {/* 画板浮在右边，窗口够宽时给主区域留出位置，免得盖住输入框；全屏时下面保持挂载但不可见、不可聚焦。 */}
       <main
-        className={boardOpen && boardMode === "side" && dockBoard ? "main board-docked" : "main"}
-        inert={boardFull || overlays.modalOpen}
+        className={boardOpen && boardMode === "side" ? "main board-docked" : "main"}
+        inert={boardFull || workspacePage !== "chat"}
       >
         <header className={wide ? "topbar" : "topbar topbar-compact"}>
           <Button
@@ -975,7 +1027,13 @@ function Workspace({
             aria-label="会话列表"
             onClick={() => dispatch({ type: "drawer:open", name: "sidebar" })}
           />
-          <span className="topbar-title">{title}</span>
+          <h1 className="topbar-title" title={title}>{title}</h1>
+          <Button
+            type="text"
+            icon={<PlusOutlined />}
+            aria-label="新对话"
+            onClick={() => startNew()}
+          />
           <span ref={setOrganizeSlot} className="topbar-slot" />
           <Button
             type="text"
@@ -999,7 +1057,17 @@ function Workspace({
           >
             画板
           </Button>
-          <Badge status={badge} text={status} className="topbar-status" />
+          <Button
+            type="text"
+            className="topbar-connection"
+            aria-label={`${status}，打开连接设置`}
+            onClick={() => {
+              setSettingsFocus("connection");
+              dispatch({ type: "sheet:open", sheet: { view: "settings" } });
+            }}
+          >
+            <Badge status={badge} text={status} className="topbar-status" />
+          </Button>
         </header>
 
         <ChatView
@@ -1070,6 +1138,76 @@ function Workspace({
         />
       </main>
 
+      {capabilities.learning && (
+        <NotebookPanel
+          open={drawers.notebook}
+          onClose={() => dispatch({ type: "drawer:close", name: "notebook" })}
+          onAsk={(text) => {
+            dispatch({ type: "drawer:close", name: "notebook" });
+            startNew(undefined, limitQuote(text));
+          }}
+          onQuiz={(text) => {
+            dispatch({ type: "drawer:close", name: "notebook" });
+            startNew(quizPrompt(text));
+          }}
+          onOpenSource={(source) => void openSource(source)}
+          hasConversation={hasConversation}
+          requestedQuery={notebookQuery}
+          onQueryUsed={clearNotebookQuery}
+        />
+      )}
+
+      {capabilities.bank && (
+        <BankPanel
+          open={drawers.bank}
+          onClose={() => dispatch({ type: "drawer:close", name: "bank" })}
+          onAsk={(text, examId, images) => {
+            // 不离开当前界面：浮一个快捷提问，关掉就回到成绩页 / 这道题。
+            setQuickAsk({ id: newConversationId(), prompt: limitQuote(text), examId, images });
+          }}
+          onBookmark={capabilities.learning ? (text) => void bookmark(text) : undefined}
+          target={bankTarget}
+          onTargetUsed={clearBankTarget}
+          requestedTab={bankTab}
+          onTabUsed={clearBankTab}
+          requestedFilters={bankFilters}
+          requestedQuestion={bankQuestion}
+          onRequestUsed={clearBankRequest}
+          vision={capabilities.vision}
+          embedding={capabilities.embedding}
+          bankMode={preferences.bankMode}
+          onBankMode={(next) => onPreferences(updatePreferences({ ...getPreferences(), bankMode: next }))}
+          onContext={setBankContext}
+        />
+      )}
+
+      {capabilities.learning && (
+        <LearningPanel
+          open={drawers.learning}
+          tab={learningTab}
+          onTabChange={setLearningTab}
+          onClose={() => dispatch({ type: "drawer:close", name: "learning" })}
+          onReview={(names) => {
+            dispatch({ type: "drawer:close", name: "learning" });
+            startNew(reviewPrompt(names));
+          }}
+          onAsk={(text) => {
+            dispatch({ type: "drawer:close", name: "learning" });
+            startNew(text);
+          }}
+          onOpenProfile={() => dispatch({ type: "sheet:open", sheet: { view: "profile" } })}
+          onRegrade={(questionId, text) => {
+            setBankTarget({ questionId, text });
+            dispatch({ type: "drawer:open", name: "bank" });
+          }}
+          onChanged={refreshLearning}
+          focusDate={planDate}
+          onFocusUsed={clearPlanDate}
+        />
+      )}
+
+      </div>
+
       {boardOpen && (
         <BoardPanel
           key={session.id}
@@ -1090,7 +1228,7 @@ function Workspace({
           getGlanceContext={getGlanceContext}
           onAskNote={onAskNote}
           mode={boardMode}
-          canToggleMode={wide}
+          canToggleMode={dockBoard}
           onToggleMode={toggleBoardMode}
           getReference={getReference}
           onAskAI={onAskAI}
@@ -1163,74 +1301,6 @@ function Workspace({
       >
         {childView}
       </Drawer>
-
-      {capabilities.learning && (
-        <NotebookPanel
-          open={drawers.notebook}
-          onClose={() => dispatch({ type: "drawer:close", name: "notebook" })}
-          onAsk={(text) => {
-            dispatch({ type: "drawer:close", name: "notebook" });
-            startNew(undefined, limitQuote(text));
-          }}
-          onQuiz={(text) => {
-            dispatch({ type: "drawer:close", name: "notebook" });
-            startNew(quizPrompt(text));
-          }}
-          onOpenSource={(source) => void openSource(source)}
-          hasConversation={hasConversation}
-          requestedQuery={notebookQuery}
-          onQueryUsed={clearNotebookQuery}
-        />
-      )}
-
-      {capabilities.bank && (
-        <BankPanel
-          open={drawers.bank}
-          onClose={() => dispatch({ type: "drawer:close", name: "bank" })}
-          onAsk={(text, examId, images) => {
-            // 不离开当前界面：浮一个快捷提问，关掉就回到成绩页 / 这道题。
-            setQuickAsk({ id: newConversationId(), prompt: limitQuote(text), examId, images });
-          }}
-          onBookmark={capabilities.learning ? (text) => void bookmark(text) : undefined}
-          target={bankTarget}
-          onTargetUsed={clearBankTarget}
-          requestedTab={bankTab}
-          onTabUsed={clearBankTab}
-          requestedFilters={bankFilters}
-          requestedQuestion={bankQuestion}
-          onRequestUsed={clearBankRequest}
-          vision={capabilities.vision}
-          embedding={capabilities.embedding}
-          bankMode={preferences.bankMode}
-          onBankMode={(next) => onPreferences(updatePreferences({ ...getPreferences(), bankMode: next }))}
-          onContext={setBankContext}
-        />
-      )}
-
-      {capabilities.learning && (
-        <LearningPanel
-          open={drawers.learning}
-          tab={learningTab}
-          onTabChange={setLearningTab}
-          onClose={() => dispatch({ type: "drawer:close", name: "learning" })}
-          onReview={(names) => {
-            dispatch({ type: "drawer:close", name: "learning" });
-            startNew(reviewPrompt(names));
-          }}
-          onAsk={(text) => {
-            dispatch({ type: "drawer:close", name: "learning" });
-            startNew(text);
-          }}
-          onOpenProfile={() => dispatch({ type: "sheet:open", sheet: { view: "profile" } })}
-          onRegrade={(questionId, text) => {
-            setBankTarget({ questionId, text });
-            dispatch({ type: "drawer:open", name: "bank" });
-          }}
-          onChanged={refreshLearning}
-          focusDate={planDate}
-          onFocusUsed={clearPlanDate}
-        />
-      )}
 
       {sheet?.view === "settings" && (
         <SettingsView
@@ -1352,6 +1422,7 @@ function Workspace({
       {examReturn &&
         !reopenExam &&
         !boardOpen &&
+        workspacePage === "chat" &&
         !reader &&
         !sheet &&
         !surveyVisible &&

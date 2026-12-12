@@ -55,8 +55,10 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
-        yield
-        await client.aclose()
+        try:
+            yield
+        finally:
+            await client.aclose()
 
     app = FastAPI(title="AskToLearn", lifespan=lifespan)
     app.add_exception_handler(BankMissing, _bank_missing)

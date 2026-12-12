@@ -253,7 +253,7 @@ describe("LearningPanel", () => {
     view = { ...view, due_total: 57 };
     await mount();
     expect($(".learning-stats")?.textContent).toContain("57到期复习");
-    expect($(".ant-drawer-extra button")?.textContent).toContain("(57)");
+    expect($(".study-panel-actions button")?.textContent).toContain("(57)");
   });
 
   it("没有作答记录时给出空状态，不显示统计", async () => {
@@ -263,7 +263,7 @@ describe("LearningPanel", () => {
     expect(textOfBody()).toContain("做几道题，这里就会出现你的掌握情况");
     expect($(".learning-stats")).toBeNull();
     expect(textOfBody()).not.toContain("距考试还有");
-    expect($<HTMLButtonElement>(".ant-drawer-extra button")?.disabled).toBe(true);
+    expect($<HTMLButtonElement>(".study-panel-actions button")?.disabled).toBe(true);
   });
 
   it("删除知识点要确认，确认后发 DELETE 并刷新、通知外面", async () => {
@@ -324,7 +324,7 @@ describe("LearningPanel", () => {
     const onReview = vi.fn();
     await mount({ onReview });
 
-    act(() => $<HTMLElement>(".ant-drawer-extra button")?.click());
+    act(() => $<HTMLElement>(".study-panel-actions button")?.click());
     expect(onReview).toHaveBeenCalledExactlyOnceWith(["洛必达法则"]);
   });
 

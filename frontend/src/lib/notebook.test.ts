@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   PAGE_SIZE,
+  readNotebook,
+  notebookMarkdown,
+  comparePrompt,
   addBookmark,
   clearNotebook,
   deleteBookmark,
@@ -25,6 +28,27 @@ function respond(body: BodyInit | null = null, init?: ResponseInit) {
 const SOURCE = { conversation_id: "c1", message_id: "m1", title: "极限" };
 
 describe("笔记本接口", () => {
+  const sample = { id: 1, text: "连续性", note: "易错", source: fileSource("internal", "高数.pdf", 4), created_at: "2026-12-01T08:00:00Z" };
+
+  it("分页重复或无进展时中止导出", async () => {
+    for (const items of [[sample], []]) {
+      const { request } = respond(JSON.stringify({ items, total: 2, has_more: true }));
+      await expect(readNotebook("连续", Infinity, undefined, request)).rejects.toThrow("刷新");
+    }
+  });
+
+  it("导出保留正文、备注和来源页码，辨析只带截断后的摘录", () => {
+    const result = notebookMarkdown([sample]);
+    expect(result).toContain("高数.pdf》 · 第 4 页");
+    expect(result).toContain("备注：易错");
+    expect(result).toContain("连续性");
+    expect(result).not.toContain("internal");
+    const prompt = comparePrompt([sample, { ...sample, text: "长".repeat(1600) + "末尾" }]);
+    expect(prompt).toContain("第一轮只问一道");
+    expect(prompt).toContain("> 连续性");
+    expect(prompt).not.toMatch(/高数|易错|末尾/);
+  });
+
   it("读取一页，搜索词和翻页参数进查询串", async () => {
     const item = { id: 1, text: "洛必达", note: "", source: SOURCE, created_at: "2026-12-01T00:00:00Z" };
     const body = JSON.stringify({ items: [item], total: 120, has_more: true });

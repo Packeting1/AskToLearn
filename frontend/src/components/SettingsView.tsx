@@ -322,7 +322,7 @@ export function SettingsView({
   function askClearHistory() {
     modal.confirm({
       title: "清空本机所有会话？",
-      content: "只删除这台设备上保存的会话和画板，后端和别的设备不受影响，删除后无法恢复。",
+      content: "只删除这台设备上保存的会话、草稿和画板，后端和别的设备不受影响，删除后无法恢复。",
       okText: "清空",
       okButtonProps: { danger: true },
       cancelText: "取消",
@@ -546,7 +546,7 @@ export function SettingsView({
         onClick: hasHistory ? askClearHistory : undefined,
       },
     ],
-    footer: "会话和画板只保存在这台设备上，删掉就找不回来。",
+    footer: "会话、草稿和画板只保存在这台设备上，删掉就找不回来。",
   });
 
   groups.push({

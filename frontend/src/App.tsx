@@ -85,7 +85,8 @@ import { classifyConversation } from "./lib/classify";
 import type { BoardSnapshot } from "./lib/clientTools";
 import { fileId } from "./lib/fileId";
 import type { DrillSeed } from "./lib/drills";
-import { type ChildAnchor, type ConversationSummary, newConversationId } from "./lib/history";
+import { discardDrafts, listDrafts } from "./lib/drafts";
+import { type ChildAnchor, type ConversationSummary, type StoredConversation, newConversationId } from "./lib/history";
 import { toBase64 } from "./lib/images";
 import { generateAnalysis } from "./lib/insights";
 import { openLinksExternally } from "./lib/links";
@@ -153,7 +154,7 @@ interface Session {
   autoSend?: string;
   /** 新建后先放进输入框的引用（不自动发送）。 */
   quote?: string;
-  /** 打开后滚到这条消息（从笔记本跳回来源）。 */
+  /** 搜索或打开笔记来源时滚到这条消息。 */
   scrollTo?: string;
 }
 
@@ -476,11 +477,16 @@ function Workspace({
   /** 打开一个已经存在的子会话（BTW）。 */
   async function openChild(id: string) {
     const stored = await history.load(id);
-    if (!stored?.anchor) return;
+    if (stored) showChild(stored);
+  }
+
+  function showChild(stored: StoredConversation, scrollTo?: string) {
+    if (!stored.anchor) return;
     dispatch({
       type: "child:open",
       child: {
         id: stored.id,
+        scrollTo,
         messages: stored.messages,
         contextCount: stored.contextCount ?? 0,
         anchor: stored.anchor,
@@ -887,15 +893,7 @@ function Workspace({
   async function openSource(source: BookmarkSource) {
     const location = fileSourceLocation(source);
     if (location) return readFromLibrary(location.id, location.page);
-    const stored = await history.load(source.conversation_id);
-    if (!stored) return;
-    dispatch({ type: "drawer:close", name: "notebook" });
-    if (stored.anchor) {
-      await openChild(stored.id);
-      return;
-    }
-    resetViews();
-    setSession({ id: stored.id, messages: stored.messages, scrollTo: source.message_id ?? undefined });
+    await openConversation(source.conversation_id, source.message_id ?? undefined);
   }
 
   /** 读文件时的选区没有会话可回，来源记成这份文件。 */
@@ -906,22 +904,36 @@ function Workspace({
     await bookmark(text, fileSource(id, readerFile.name, selectedPage ?? page));
   }
 
-  async function openConversation(id: string) {
+  async function openConversation(id: string, scrollTo?: string) {
+    const stored = id === session.id ? undefined : await history.load(id);
+    if (!stored && id !== session.id) {
+      void message.warning("本机已找不到这段对话");
+      return;
+    }
+    const main = stored?.parentId ? await history.load(stored.parentId) : stored;
     setExamReturn(undefined);
     resetViews();
-    if (id === session.id) return;
-    const stored = await history.load(id);
-    if (stored) {
-      setSession({ id: stored.id, messages: stored.messages });
-      const item = history.items.find((entry) => entry.id === id);
-      changeCoach(rememberConversation(coachRef.current, stored.id, item?.title));
+    if (workspacePage !== "chat") dispatch({ type: "drawer:close", name: workspacePage });
+    const target = stored?.anchor ? undefined : scrollTo;
+    if (main && !main.anchor && main.id !== session.id) {
+      setSession({ id: main.id, messages: main.messages, scrollTo: target });
+      changeCoach(rememberConversation(coachRef.current, main.id, main.title));
+    } else {
+      setSession((current) => ({ ...current, scrollTo: target }));
     }
+    if (stored?.anchor) showChild(stored, scrollTo);
   }
 
   async function deleteConversation(id: string) {
     deleted.current.add(id);
     boardSaver.current?.flush();
-    await history.remove(id);
+    const removed = await history.remove(id);
+    if (!removed) {
+      deleted.current.delete(id);
+      void message.error("删除失败，已保留会话和草稿");
+      return;
+    }
+    discardDrafts(removed);
     void (await boardStore()).clear(id);
     dispatch({ type: "child:close" });
     if (id === session.id) startNew();
@@ -930,7 +942,12 @@ function Workspace({
   async function clearHistory() {
     deleted.current.add(session.id);
     boardSaver.current?.flush();
-    await history.clear();
+    if (!await history.clear()) {
+      deleted.current.delete(session.id);
+      void message.error("清空失败，已保留会话和草稿");
+      return;
+    }
+    discardDrafts();
     void (await boardStore()).clearAll();
     startNew();
   }
@@ -976,7 +993,12 @@ function Workspace({
       hasMore={history.hasMore}
       loadingMore={history.loadingMore}
       onNew={() => startNew()}
-      onSelect={(id) => void openConversation(id)}
+      onResumeDraft={(id, quote) => {
+        resetViews();
+        setExamReturn(undefined);
+        setSession({ id, messages: [], quote });
+      }}
+      onSelect={(id, target) => void openConversation(id, target)}
       onRename={(id, next) => void history.rename(id, next)}
       onPin={(id, pinned) => void history.pin(id, pinned)}
       onSearch={history.search}
@@ -1068,6 +1090,7 @@ function Workspace({
       initialMessages={activeChild.messages}
       contextCount={activeChild.contextCount}
       initialQuote={activeChild.quote}
+      scrollToMessageId={activeChild.scrollTo}
       capabilities={capabilities}
       autoRead={preferences.autoRead}
       speechRate={preferences.speechRate}
@@ -1143,7 +1166,10 @@ function Workspace({
             type="text"
             icon={<MenuOutlined />}
             aria-label="会话列表"
-            onClick={() => dispatch({ type: "drawer:open", name: "sidebar" })}
+            onClick={() => {
+              setSession((current) => ({ ...current, scrollTo: undefined }));
+              dispatch({ type: "drawer:open", name: "sidebar" });
+            }}
           />
           <h1 className="topbar-title" title={title}>{title}</h1>
           <Button
@@ -1263,6 +1289,11 @@ function Workspace({
           onAsk={(text) => {
             dispatch({ type: "drawer:close", name: "notebook" });
             startNew(undefined, limitQuote(text));
+          }}
+          onCompare={(text) => {
+            dispatch({ type: "drawer:close", name: "notebook" });
+            startNew();
+            setPrefill({ id: Date.now(), text, files: [] });
           }}
           onQuiz={practiceExcerpt}
           onOpenSource={(source) => void openSource(source)}
@@ -1458,7 +1489,7 @@ function Workspace({
               ? "请输入服务器上后端的地址，例如 http://192.168.1.10:8000"
               : undefined
           }
-          hasHistory={history.items.length > 0}
+          hasHistory={history.items.length > 0 || listDrafts().length > 0}
           profile={card}
           survey={
             capabilities.learning && survey.status !== undefined

@@ -601,6 +601,8 @@ describe("搜索", () => {
     const hits = await store.search("泰勒");
     expect(hits.map((hit) => hit.id)).toEqual(["new", "old", "mid"]);
     expect(hits[0].snippet).toBeUndefined();
+    expect(hits[0].target).toEqual({ conversationId: "new", messageId: "n1" });
+    expect(hits[2].target).toEqual({ conversationId: "mid", messageId: "m2" });
     expect(hits[2].snippet).toContain("泰勒公式的余项");
   });
 
@@ -633,6 +635,7 @@ describe("搜索", () => {
 
     const hits = await store.search("洛必达");
     expect(hits.map((hit) => hit.id)).toEqual(["main"]);
+    expect(hits[0].target).toEqual({ conversationId: "child", messageId: "c1" });
     expect(hits[0].snippet).toContain("洛必达法则");
   });
 

@@ -9,6 +9,7 @@ import {
   type WheelEvent as ReactWheelEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -81,7 +82,7 @@ interface ChatViewProps {
   contextCount?: number;
   /** 新开的子会话预填的引用。 */
   initialQuote?: string;
-  /** 打开后滚到这条消息并短暂高亮（从笔记本跳回来源）。 */
+  /** 搜索或打开笔记来源时滚到这条消息并短暂高亮。 */
   scrollToMessageId?: string;
   capabilities: Capabilities;
   autoRead: boolean;
@@ -258,6 +259,9 @@ export function ChatView({
   const endRef = useRef<HTMLDivElement>(null);
   // 要跳到某条消息时不能一上来就贴底，否则会把它滚走。
   const stickRef = useRef(scrollToMessageId === undefined);
+  useLayoutEffect(() => {
+    if (scrollToMessageId) stickRef.current = false;
+  }, [scrollToMessageId]);
   // 「回到最新」：离开底部才浮出来；离开时记下最后一条消息，用来数新消息 / 发现还有内容在长。
   const [latest, setLatest] = useState(false);
   const [fresh, setFresh] = useState({ count: 0, grew: false });
@@ -859,6 +863,7 @@ export function ChatView({
             prefill={prefill?.send ? undefined : prefill}
             initialFiles={initialFiles}
             draftKey={sessionId}
+            standaloneDraft={showWelcome && messages.length === 0}
           />
         </div>
       </div>

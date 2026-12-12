@@ -30,8 +30,9 @@ import {
   subjectKey,
   topicKey,
 } from "../lib/conversationGroups";
+import { discardDrafts, listDrafts } from "../lib/drafts";
 import type { ConversationSummary, SearchHit, SearchOptions } from "../lib/history";
-import { normalizeQuery, splitHighlight } from "../lib/search";
+import { includesFold, normalizeQuery, snippetAround, splitHighlight } from "../lib/search";
 
 /** 停止输入这么久才开始搜：搜正文要逐条读 IndexedDB，边打字边搜太浪费。 */
 const SEARCH_DEBOUNCE_MS = 250;
@@ -57,7 +58,8 @@ interface ConversationPanelProps {
   /** 后端能力还没返回：底部入口先用等高占位行撑住，避免从 1 行突然变成 4 行。 */
   entrancesPending?: boolean;
   onNew: () => void;
-  onSelect: (id: string) => void;
+  onResumeDraft?: (id: string, quote?: string) => void;
+  onSelect: (id: string, messageId?: string) => void;
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
   /** 置顶或取消置顶；不传就没有这个菜单项。 */
@@ -85,6 +87,7 @@ export function ConversationPanel({
   loaded = true,
   entrancesPending = false,
   onNew,
+  onResumeDraft,
   onSelect,
   onRename,
   onDelete,
@@ -98,6 +101,8 @@ export function ConversationPanel({
   profile,
 }: ConversationPanelProps) {
   const { modal } = AntApp.useApp();
+  const [drafts, setDrafts] = useState(() => listDrafts());
+  const [allDrafts, setAllDrafts] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
 
   // 分组：已经加载出来的会话按「学科 → 考点」拆开；一条都没分类时退回原来的「最近」列表。
@@ -113,6 +118,8 @@ export function ConversationPanel({
   /** 搜索失败后点「重试」：不动关键词，只让上面那个 effect 再跑一次。 */
   const [searchTry, setSearchTry] = useState(0);
   const needle = normalizeQuery(query);
+  const unsent = drafts.filter((draft) => draft.standalone === true && draft.id !== activeId &&
+    (!needle || includesFold(draft.text, needle)));
   const searching = onSearch !== undefined && needle !== "";
   /** 带着它对应的关键词存，关键词一变就知道手里的结果是过期的、还在等新的。 */
   const [found, setFound] = useState<{ query: string; hits: SearchHit[]; failed: boolean }>();
@@ -208,7 +215,10 @@ export function ConversationPanel({
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
-    if (!open) {
+    if (open) {
+      setDrafts(listDrafts());
+      setAllDrafts(false);
+    } else {
       setSearchOpen(false);
       setQuery("");
       setFound(undefined);
@@ -259,7 +269,7 @@ export function ConversationPanel({
         activeKey={activeId}
         items={list.map((item) => ({
           key: item.id,
-          label: item.title,
+          label: drafts.some((draft) => draft.id === item.id) ? `草稿 · ${item.title}` : item.title,
           ...(item.pinned !== undefined ? { icon: <PushpinFilled className="pin-mark" /> } : {}),
         }))}
         onActiveChange={(key) => onSelect(String(key))}
@@ -352,7 +362,9 @@ export function ConversationPanel({
             <button
               type="button"
               className={`search-hit${hit.id === activeId ? " active" : ""}`}
-              onClick={() => onSelect(hit.id)}
+              onClick={() =>
+                onSelect(hit.target?.conversationId ?? hit.id, hit.target?.messageId)
+              }
             >
               <span className="search-hit-title">
                 {hit.pinned !== undefined && <PushpinFilled className="pin-mark" />}
@@ -360,6 +372,7 @@ export function ConversationPanel({
               </span>
               {hit.snippet && (
                 <span className="search-hit-snippet">
+                  {hit.target && hit.target.conversationId !== hit.id && "顺便一提 · "}
                   <Highlighted text={hit.snippet} query={needle} />
                 </span>
               )}
@@ -437,6 +450,40 @@ export function ConversationPanel({
           }
         }}
       >
+        {onResumeDraft && unsent.length > 0 && (
+          <section aria-label="未发送草稿">
+            <p className="sidebar-section-title">未发送草稿 · {unsent.length}</p>
+            {unsent.slice(0, allDrafts || searching ? undefined : 2).map((draft) => (
+              <div key={draft.id} className="draft-row">
+                <button type="button" className="search-hit" onClick={() => onResumeDraft(draft.id, draft.quote)}>
+                  <span className="search-hit-title"><Highlighted text={snippetAround(draft.text, needle) ?? draft.text.trim().slice(0, 100)} query={needle} /></span>
+                  <span className="search-hit-snippet">
+                    {new Date(draft.at).toLocaleDateString("zh-CN")} · 本机{draft.quote && " · 含引用"}
+                  </span>
+                </button>
+                <Button type="text" icon={<DeleteOutlined />} aria-label={`删除草稿：${draft.text.slice(0, 12)}`}
+                  onClick={() => modal.confirm({
+                    title: "删除这条草稿？",
+                    content: draft.text.slice(0, 80),
+                    okText: "删除",
+                    cancelText: "取消",
+                    okButtonProps: { danger: true },
+                    autoFocusButton: "cancel",
+                    onOk: () => {
+                      discardDrafts([draft.id]);
+                      setDrafts(listDrafts());
+                    },
+                  })}
+                />
+              </div>
+            ))}
+            {!searching && unsent.length > 2 && (
+              <Button block type="text" aria-expanded={allDrafts} onClick={() => setAllDrafts(!allDrafts)}>
+                {allDrafts ? "收起草稿" : `查看其余 ${unsent.length - 2} 条草稿`}
+              </Button>
+            )}
+          </section>
+        )}
         {searching ? (
           searchResults()
         ) : !loaded ? (

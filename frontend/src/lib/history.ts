@@ -82,6 +82,7 @@ export interface SearchHit {
   pinned?: number;
   /** 命中消息文字时围绕关键词的一小段；只是标题命中就没有。 */
   snippet?: string;
+  target?: { conversationId: string; messageId: string };
 }
 
 export interface SearchOptions {
@@ -293,17 +294,20 @@ export function openHistory(
   }
 
   /** 这几条会话（主会话加它的子会话）里，第一处命中关键词的消息片段。 */
-  async function firstSnippet(ids: string[], query: string): Promise<string | undefined> {
+  async function firstSnippet(ids: string[], query: string) {
     const db = await database;
     const transaction = db.transaction(CONTENT_STORE, "readonly");
     const done = transactionDone(transaction);
     const contents = transaction.objectStore(CONTENT_STORE);
-    let found: string | undefined;
+    let found: Pick<SearchHit, "snippet" | "target"> | undefined;
     for (const id of ids) {
       const record = (await promisifyRequest(contents.get(id))) as ContentRecord | undefined;
       for (const message of record?.messages ?? []) {
-        found = snippetAround(textOf(message), query);
-        if (found) break;
+        const snippet = snippetAround(textOf(message), query);
+        if (snippet) {
+          found = { snippet, target: { conversationId: id, messageId: message.id } };
+          break;
+        }
       }
       if (found) break;
     }
@@ -457,15 +461,14 @@ export function openHistory(
       const main = await mainConversations();
       const hits: SearchHit[] = [];
       const seen = new Set<string>();
-      const hitOf = (meta: ConversationSummary, snippet?: string): SearchHit => ({
+      const hitOf = (meta: ConversationSummary): SearchHit => ({
         id: meta.id,
         title: meta.title,
         updatedAt: meta.updatedAt,
         ...(meta.pinned !== undefined ? { pinned: meta.pinned } : {}),
-        ...(snippet ? { snippet } : {}),
       });
       for (const meta of main) {
-        if (hits.length >= limit) return hits;
+        if (hits.length >= limit) break;
         if (!includesFold(meta.title, query)) continue;
         seen.add(meta.id);
         hits.push(hitOf(meta));
@@ -484,13 +487,20 @@ export function openHistory(
         childrenOf.set(meta.parentId, [...(childrenOf.get(meta.parentId) ?? []), meta.id]);
       }
 
+      // 首问常被自动用作标题。标题优先展示，同时让长会话也能回到那条首问。
+      for (let index = 0; index < hits.length; index += 1) {
+        if (signal?.aborted) return [];
+        const hit = hits[index];
+        const match = await firstSnippet([hit.id, ...(childrenOf.get(hit.id) ?? [])], query);
+        if (match) hits[index] = { ...hit, target: match.target };
+      }
       // 正文要一条一条读出来比对，所以按最近更新的顺序走、凑够条数就停。
       for (const meta of main) {
         if (hits.length >= limit) break;
         if (signal?.aborted) return [];
         if (seen.has(meta.id)) continue;
         const snippet = await firstSnippet([meta.id, ...(childrenOf.get(meta.id) ?? [])], query);
-        if (snippet) hits.push(hitOf(meta, snippet));
+        if (snippet) hits.push({ ...hitOf(meta), ...snippet });
       }
       return signal?.aborted ? [] : hits;
     },

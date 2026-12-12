@@ -58,6 +58,7 @@ interface ComposerProps {
   prefill?: { id: number; text: string; files: File[] };
   /** 这个会话的草稿键（通常是会话 id）；不传就不存草稿，比如一次性的快捷提问。 */
   draftKey?: string;
+  standaloneDraft?: boolean;
 }
 
 let pictureCount = 0;
@@ -137,6 +138,7 @@ export function Composer({
   onAutoBoard,
   prefill,
   draftKey,
+  standaloneDraft,
 }: ComposerProps) {
   // 草稿按会话分开存：切走再回来、窗口被系统回收重开，没发出去的字都还在。
   // ChatView 每个会话挂一个实例（key 是会话 id），所以打开时读一次就够。
@@ -162,7 +164,7 @@ export function Composer({
   // 只有用户自己动的字才写草稿；预填和读出来的草稿走 setText，不会反过来改写存储。
   function updateText(next: string) {
     setText(next);
-    if (draftKey) (draftWriter.current ??= createDraftWriter()).write(draftKey, next);
+    if (draftKey) (draftWriter.current ??= createDraftWriter()).write(draftKey, next, standaloneDraft, standaloneDraft ? quote : undefined);
   }
 
   useEffect(() => {
@@ -390,7 +392,12 @@ export function Composer({
           <Sender.Header
             title="引用"
             open={Boolean(quote)}
-            onOpenChange={() => onQuoteChange(undefined)}
+            onOpenChange={() => {
+              onQuoteChange(undefined);
+              if (standaloneDraft && draftKey && text && (draftWriter.current || loadDraft(draftKey) === text)) {
+                (draftWriter.current ??= createDraftWriter()).write(draftKey, text, true);
+              }
+            }}
           >
             <Typography.Paragraph type="secondary" className="quote-text" ellipsis={{ rows: 2 }}>
               {quote}

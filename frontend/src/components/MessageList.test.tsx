@@ -141,8 +141,10 @@ describe("MessageList", () => {
     act(() => vi.advanceTimersByTime(2000));
     expect(container.querySelector(".answer-flash")).toBeNull();
 
+    const question = render(messages, { scrollToMessageId: "u1" });
+    expect(question.querySelector(".question.answer-flash")).not.toBeNull();
     render(messages, { scrollToMessageId: "nope" });
-    expect(scrolled).toEqual(["a1"]);
+    expect(scrolled).toEqual(["a1", "u1"]);
     vi.useRealTimers();
   });
 

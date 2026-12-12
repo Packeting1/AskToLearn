@@ -1,11 +1,17 @@
+import { DownloadOutlined, MoreOutlined } from "@ant-design/icons";
 import { StudyPanel } from "./StudyPanel";
-import { App as AntApp, Alert, Button, Empty, Input, Popconfirm } from "antd";
+import { App as AntApp, Alert, Button, Checkbox, Dropdown, Empty, Input } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   type Bookmark,
   type BookmarkSource,
+  COMPARE_LIMIT,
   NOTE_MAX,
+  PAGE_SIZE,
+  comparePrompt,
+  notebookMarkdown,
+  readNotebook,
   clearNotebook,
   deleteBookmark,
   fetchNotebookPage,
@@ -13,8 +19,10 @@ import {
   fileSourceLocation,
   saveBookmarkNote,
 } from "../lib/notebook";
+import { localDate } from "../lib/plan";
+import { describeSave, saveFile } from "../lib/saveFile";
 import { DeleteButton, InlineEdit } from "./LearningControls";
-import { LoadingBlock } from "./Loading";
+import { Loading, LoadingBlock } from "./Loading";
 import { Markdown } from "./Markdown";
 
 const SEARCH_DELAY_MS = 300;
@@ -26,6 +34,7 @@ interface NotebookPanelProps {
   onClose: () => void;
   /** 新开对话，把摘录当引用放进输入框。 */
   onAsk: (text: string) => void;
+  onCompare?: (text: string) => void;
   /** 在短练开始前展示本次将使用的摘录与来源。 */
   onQuiz: (text: string, source?: BookmarkSource | null) => void;
   /** 切到来源会话并滚到那条消息。 */
@@ -100,16 +109,25 @@ export function NotebookPanel({
   open,
   onClose,
   onAsk,
+  onCompare,
   onQuiz,
   onOpenSource,
   hasConversation,
   requestedQuery,
   onQueryUsed,
 }: NotebookPanelProps) {
-  const { message } = AntApp.useApp();
+  const { message, modal } = AntApp.useApp();
+  const [selection, setSelection] = useState<Bookmark[]>();
+  const [exporting, setExporting] = useState(false);
+  const [pending, setPending] = useState(0);
+  const [unsaved, setUnsaved] = useState<Record<number, string>>({});
+  const [revision, setRevision] = useState(0);
+  const windowSize = useRef(PAGE_SIZE);
+  const searchRef = useRef<HTMLDivElement>(null);
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
   const [queryRequest, setQueryRequest] = useState<string>();
+  const [loadedQuery, setLoadedQuery] = useState<string>();
   const [items, setItems] = useState<Bookmark[]>();
   const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
@@ -138,15 +156,22 @@ export function NotebookPanel({
     if (open && requestedQuery !== undefined) onQueryUsed?.();
   }, [open, requestedQuery, onQueryUsed]);
 
-  /** 从头取第一页：换搜索词、打开面板、改过数据之后都走这里，列表和 total 一起换。 */
+  // 保留翻过的页和原来的列表节点。搜索范围改变时才回到开头。
+  useEffect(() => {
+    windowSize.current = PAGE_SIZE;
+    const body = searchRef.current?.closest(".study-panel-body");
+    if (body) body.scrollTop = 0;
+  }, [query]);
+
   const reload = useCallback(() => {
     controller.current?.abort();
     moreController.current?.abort();
     const current = new AbortController();
     controller.current = current;
-    return fetchNotebookPage(query, 0, current.signal).then(
+    return readNotebook(query, windowSize.current, current.signal).then(
       (page) => {
         if (current.signal.aborted) return;
+        setLoadedQuery(query);
         setItems(page.items);
         setTotal(page.total);
         setHasMore(page.has_more);
@@ -155,7 +180,10 @@ export function NotebookPanel({
         setMoreBusy(false);
       },
       () => {
-        if (!current.signal.aborted) setFailed(true);
+        if (!current.signal.aborted) {
+          setFailed(true);
+          setMoreBusy(false);
+        }
       },
     );
   }, [query]);
@@ -170,6 +198,7 @@ export function NotebookPanel({
     try {
       const page = await fetchNotebookPage(query, items.length, current.signal);
       if (current.signal.aborted) return;
+      windowSize.current = items.length + page.items.length;
       setItems((existing) => appendPage(existing ?? [], page.items));
       setTotal(page.total);
       setHasMore(page.has_more);
@@ -191,7 +220,7 @@ export function NotebookPanel({
       controller.current?.abort();
       moreController.current?.abort();
     };
-  }, [open, reload]);
+  }, [open, reload, revision]);
 
   useEffect(() => {
     const ids = new Set(
@@ -208,17 +237,49 @@ export function NotebookPanel({
     };
   }, [items, hasConversation]);
 
-  const change = useCallback(
-    async (action: () => Promise<unknown>) => {
-      try {
-        await action();
-      } catch (error) {
-        void message.error(error instanceof Error ? error.message : "操作失败");
-      }
-      await reload();
-    },
-    [message, reload],
-  );
+  async function change(action: () => Promise<unknown>) {
+    setPending((n) => n + 1);
+    try {
+      await action();
+      setRevision((n) => n + 1);
+      return true;
+    } catch (error) {
+      void message.error(error instanceof Error ? error.message : "操作失败");
+      return false;
+    } finally {
+      setPending((n) => n - 1);
+    }
+  }
+
+  async function saveNote(id: number, note: string) {
+    const saved = await change(() => saveBookmarkNote(id, note));
+    setUnsaved((previous) => {
+      const next = { ...previous };
+      if (saved) delete next[id];
+      else next[id] = note;
+      return next;
+    });
+  }
+
+  async function exportNotes() {
+    setExporting(true);
+    try {
+      const page = await readNotebook(query, Infinity);
+      if (!page.items.length) throw new Error("当前没有可导出的笔记");
+      const notes = page.items.map((item) => item.id in unsaved ? { ...item, note: unsaved[item.id] } : item);
+      const blob = new Blob([notebookMarkdown(notes)], { type: "text/markdown;charset=utf-8" });
+      const now = new Date();
+      const time = now.toTimeString().slice(0, 8).replace(/:/g, "");
+      const result = await saveFile(blob, `学习笔记-${localDate(now)}-${time}.md`);
+      if (result.status === "saved") void message.success(describeSave(result));
+    } catch (error) {
+      void message.error(error instanceof Error ? error.message : "导出失败，请重试");
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  const ready = loadedQuery === query && input.trim() === query && !failed && !pending;
 
   return (
     <StudyPanel
@@ -227,29 +288,70 @@ export function NotebookPanel({
       title="笔记本"
       className="learning-drawer notebook-drawer"
       extra={
-        items && items.length > 0 && !query ? (
-          <Popconfirm
-            title="清空笔记本？"
-            description="收藏的摘录会全部删掉，无法恢复。"
-            okText="清空"
-            okButtonProps={{ danger: true }}
-            cancelText="取消"
-            onConfirm={() => void change(clearNotebook)}
-          >
-            <Button danger>清空</Button>
-          </Popconfirm>
+        selection && onCompare ? (
+          <>
+            <Button type="text" onClick={() => setSelection(undefined)}>取消</Button>
+            <Button type="primary" disabled={selection.length < 2} onClick={() => {
+              onCompare(comparePrompt(selection));
+              setSelection(undefined);
+            }}>预览提问 · {selection.length}/{COMPARE_LIMIT}</Button>
+          </>
+        ) : items?.length ? (
+          <>
+            {onCompare && <Button type="text" onClick={() => setSelection([])}>AI 辨析</Button>}
+            <Button
+              icon={exporting ? <Loading /> : <DownloadOutlined />}
+              disabled={!ready || exporting}
+              aria-busy={exporting}
+              onClick={() => void exportNotes()}
+              title={`导出${query ? "搜索结果" : "全部笔记"}为 Markdown`}
+            >导出 {total} 条</Button>
+            {!query && !input.trim() && (
+              <Dropdown trigger={["click"]} menu={{ items: [{
+                key: "clear", danger: true, label: "清空笔记本",
+                onClick: () => modal.confirm({
+                  title: "清空笔记本？",
+                  content: "收藏的摘录会全部删掉，无法恢复。",
+                  okText: "清空", cancelText: "取消", autoFocusButton: "cancel",
+                  okButtonProps: { danger: true },
+                  onOk: () => void change(clearNotebook),
+                }),
+              }] }}>
+                <Button type="text" icon={<MoreOutlined />} aria-label="笔记本更多操作" />
+              </Dropdown>
+            )}
+          </>
         ) : undefined
       }
     >
-      <Input.Search
-        allowClear
-        aria-label="搜索笔记本"
-        enterKeyHint="search"
-        placeholder="搜索摘录、备注、来源"
-        value={input}
-        onChange={(event) => setInput(event.target.value)}
-      />
-      {!items ? (
+      {selection && (
+        <div className="compare-help">
+          选 2–3 段容易混淆的摘录，可跨搜索选择。每段取前 1500 字，备注和来源留在笔记本。预览后由你发送。
+          <div className="compare-picked">
+            {selection.map((item) => (
+              <Button
+                key={item.id}
+                aria-label={`移除摘录：${item.text.slice(0, LABEL_CHARS)}`}
+                onClick={() => setSelection(selection.filter((entry) => entry.id !== item.id))}
+              >
+                {item.text.slice(0, LABEL_CHARS)} ×
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div ref={searchRef}>
+        <Input.Search
+          allowClear
+          aria-label="搜索笔记本"
+          enterKeyHint="search"
+          placeholder="搜索摘录、备注、来源"
+          value={input}
+          onChange={(event) => setInput(event.target.value)}
+          onSearch={(value) => setQuery(value.trim())}
+        />
+      </div>
+      {!items || loadedQuery !== query ? (
         failed ? (
           <Alert
             type="error"
@@ -298,16 +400,31 @@ export function NotebookPanel({
             <ul className="bookmark-list">
               {items.map((item) => {
                 const label = Array.from(item.text.replace(/\s+/g, " ")).slice(0, LABEL_CHARS).join("");
+                const selected = selection?.some((entry) => entry.id === item.id);
                 return (
-                  <li key={item.id} className="bookmark">
+                  <li key={item.id} className={`bookmark${selected ? " is-selected" : ""}`}>
+                    {selection && (
+                      <Checkbox
+                        checked={selected}
+                        disabled={selection.length >= COMPARE_LIMIT && !selected}
+                        aria-label={`选择摘录：${label}`}
+                        onChange={(event) => setSelection(event.target.checked ? [...selection, item] :
+                          selection.filter((entry) => entry.id !== item.id))}
+                      >{selected ? "已加入辨析" : "加入辨析"}</Checkbox>
+                    )}
                     <BookmarkText text={item.text} label={label} />
                     <InlineEdit
-                      value={item.note}
+                      value={unsaved[item.id] ?? item.note}
                       placeholder="加一条备注"
                       maxLength={NOTE_MAX}
                       label={`备注：${label}`}
-                      onSave={(note) => void change(() => saveBookmarkNote(item.id, note))}
+                      onSave={(note) => void saveNote(item.id, note)}
                     />
+                    {item.id in unsaved && (
+                      <Alert type="warning" title="备注尚未保存" action={
+                        <Button onClick={() => void saveNote(item.id, unsaved[item.id])}>重试保存</Button>
+                      } />
+                    )}
                     <div className="bookmark-meta">
                       {item.source && (
                         <Source
@@ -318,7 +435,7 @@ export function NotebookPanel({
                       )}
                       <span>{new Date(item.created_at).toLocaleDateString("zh-CN")}</span>
                     </div>
-                    <div className="bookmark-actions">
+                    {!selection && <div className="bookmark-actions">
                       <Button size="small" onClick={() => onAsk(item.text)}>
                         问问 AI
                       </Button>
@@ -330,7 +447,7 @@ export function NotebookPanel({
                         title="删除这条收藏？"
                         onConfirm={() => void change(() => deleteBookmark(item.id))}
                       />
-                    </div>
+                    </div>}
                   </li>
                 );
               })}
@@ -340,7 +457,7 @@ export function NotebookPanel({
             <Alert type="warning" showIcon title="加载更多失败，再点一次「加载更多」重试。" />
           )}
           {hasMore && (
-            <Button block className="bookmark-more" loading={moreBusy} onClick={() => void loadMore()}>
+            <Button block className="bookmark-more" disabled={!ready || moreBusy} icon={moreBusy && <Loading />} onClick={() => void loadMore()}>
               加载更多
             </Button>
           )}

@@ -256,10 +256,12 @@ export function useHistory({ classify }: UseHistoryOptions = {}) {
   const remove = useCallback(
     async (id: string) => {
       try {
+        const children = await store.children(id);
         await store.remove(id);
         await refresh();
+        return [id, ...children.map((child) => child.id)];
       } catch {
-        // 同上。
+        return undefined;
       }
     },
     [store, refresh],
@@ -291,8 +293,9 @@ export function useHistory({ classify }: UseHistoryOptions = {}) {
       tried.current.clear();
       setItems([]);
       setHasMore(false);
+      return true;
     } catch {
-      // 同上。
+      return false;
     }
   }, [store]);
 

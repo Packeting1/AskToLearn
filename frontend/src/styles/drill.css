@@ -1,3 +1,33 @@
+.practice-focus {
+  padding-inline: var(--space-3);
+  background: var(--quote);
+  border-radius: var(--radius-md);
+  margin-bottom: var(--space-3);
+}
+.practice-focus button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+  font: inherit;
+  color: var(--label);
+  background: transparent;
+  text-align: start;
+  overflow-wrap: anywhere;
+  border: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.practice-focus button + button { border-top: 0.5px solid var(--border); }
+.practice-focus small { display: block; color: var(--muted); font-size: var(--text-subheadline); }
+.practice-focus .anticon, .practice-focus button:active { color: var(--accent); }
+.practice-focus button:focus-visible { outline: 2px solid var(--accent); }
+.concept-row .ant-btn { min-height: var(--row-min); min-width: var(--row-min); }
+
+.drill-next,
+.drill-plan,
 .drill,
 .drill-question,
 .drill-start,
@@ -21,6 +51,8 @@
 .drill h3 { font-size: var(--text-headline); }
 .drill small { display: block; color: var(--muted); font-size: var(--text-subheadline); }
 .drill :is(input, textarea) { font-size: var(--text-body); }
+.drill-plan input[type="date"] { width: auto; max-width: 100%; }
+.drill-next > button { justify-self: start; }
 .drill :is(button, input), .learning-drawer .study-panel-actions button {
   min-height: var(--row-min);
   min-width: var(--row-min);
@@ -65,7 +97,28 @@
 }
 
 .drill-history > div > button:first-child { justify-content: space-between; border: 0; padding-inline: 0; }
-.drill-options button[aria-pressed="true"] {
+.drill-confidence {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.drill-confidence small { margin-right: auto; }
+.drill-confidence button {
+  border-radius: var(--radius-md);
+  padding-inline: var(--space-3);
+  background: var(--fill);
+  color: var(--label);
+  font: inherit;
+  border: 1px solid transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+@media (max-width: 540px) {
+  .drill-confidence small { flex-basis: 100%; }
+  .drill-confidence button { flex: 1; padding-inline: var(--space-1); }
+}
+.drill :is(.drill-options, .drill-confidence) button[aria-pressed="true"] {
   background: color-mix(in srgb, var(--accent) 10%, var(--panel));
   border-color: var(--accent);
 }

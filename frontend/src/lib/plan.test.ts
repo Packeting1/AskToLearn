@@ -12,6 +12,7 @@ import {
   localDate,
   monthProgress,
   progressOf,
+  scheduleReview,
   stepProgress,
   todayOpenCount,
   todayPlan,
@@ -75,6 +76,14 @@ describe("计划接口", () => {
     expect(plan.items[0]).toMatchObject({ scope: "day", month: null, progress: 0 });
     expect(plan.items[1]).toMatchObject({ scope: "day", progress: 100 });
     expect(plan.items[0].evaluation).toBe("");
+  });
+
+  it("从学习报告写入日计划时启用服务端去重", async () => {
+    const { request, calls } = respond(JSON.stringify(item(3, "2026-12-13")));
+    expect((await scheduleReview("2026-12-13", " 复查条件 ", request)).id).toBe(3);
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({
+      day: "2026-12-13", text: "复查条件", scope: "day", reuse_existing: true,
+    });
   });
 
   it("增、改、删", async () => {

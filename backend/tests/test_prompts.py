@@ -25,6 +25,9 @@ def test_drills_use_separate_instructions_for_each_stage() -> None:
     assert "只考摘录" in prompts.DRILL_TRANSFER
     assert "证据不足" in prompts.DRILL_TRANSFER
     assert "两次都有依据" in prompts.DRILL_REPORT
+    for prompt in (prompts.DRILL_QUESTION, prompts.DRILL_TRANSFER, prompts.DRILL_REPORT):
+        assert "confidence" in prompt and "有把握却答错" in prompt
+    assert "自评不代表错因" in prompts.DRILL_REPORT
     assert prompts.DRILL_QUESTION not in _build(learning=True)
 
 

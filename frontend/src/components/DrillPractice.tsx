@@ -4,8 +4,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { clearSubmittedDrafts, useDrillDraft } from "../hooks/useDrillDraft";
 import {
-  type Drill, type DrillRound, type DrillSeed, recentDrills, removeDrill, resultLabel, sendDrill,
+  CONFIDENCE, type Confidence, type Drill, type DrillRound, type DrillSeed, recentDrills,
+  reflectionQuestion, removeDrill, resultLabel, sendDrill,
 } from "../lib/drills";
+import { DrillPlan } from "./DrillPlan";
 import { DeleteButton } from "./LearningControls";
 import { LoadingBlock } from "./Loading";
 import { Markdown } from "./Markdown";
@@ -19,15 +21,15 @@ interface PracticeProps {
   onChat: (topic: string) => void;
 }
 
-function Evidence({ round, index }: { round: DrillRound; index: number }) {
+function Evidence({ round, index, expand }: { round: DrillRound; index: number; expand: boolean }) {
   const attempt = round.attempt;
   if (!attempt || !round.feedback || round.answer === undefined) return null;
   return (
     <section className="drill-evidence">
       <h3>{index === 0 ? "回忆题" : "迁移题"} · {resultLabel(round)}</h3>
-      <small>{Math.round(attempt.elapsed_ms / 1000)} 秒 · 提示 {attempt.level} 次 · 改答 {attempt.changes} 次</small>
-      <p>{round.feedback.pattern === "证据不足" ? "" : `${round.feedback.pattern} · `}{round.feedback.feedback}</p>
-      <details>
+      <small>{attempt.confidence && `自评 ${CONFIDENCE[attempt.confidence]} · `}{Math.round(attempt.elapsed_ms / 1000)} 秒 · 提示 {attempt.level} 次 · 改答 {attempt.changes} 次</small>
+      <Markdown final>{`${round.feedback.pattern === "证据不足" ? "" : `${round.feedback.pattern} · `}${round.feedback.feedback}`}</Markdown>
+      <details open={expand}>
         <summary>查看题目与解析</summary>
         <Markdown final>{round.question}</Markdown>
         <Markdown final>{`我选了 ${round.options[attempt.choice]}\n\n正确选项为 ${round.options[round.answer]}`}</Markdown>
@@ -41,15 +43,17 @@ function Evidence({ round, index }: { round: DrillRound; index: number }) {
 interface RoundProps {
   drill: Drill;
   busy: boolean;
+  allowSelfReview: boolean;
+  offline: boolean;
   submit: (route: string, body: unknown) => void;
 }
 
-function Question({ drill, busy, submit }: RoundProps) {
+function Question({ drill, busy, submit, allowSelfReview, offline }: RoundProps) {
   const number = drill.rounds.length;
   const round = drill.rounds[number - 1];
   const path = `/${drill.id}/${number}`;
   const { draft, setDraft, reason, editReason, elapsed } = useDrillDraft(path, round.options.length, !round.attempt && !busy);
-  const { choice, changes, level } = draft;
+  const { choice, changes, level, confidence } = draft;
   return (
     <section className="drill-question">
       <small>第 {number} / 2 题 · {number === 1 ? "主动回忆" : "换个情境"} · 自编</small>
@@ -57,20 +61,26 @@ function Question({ drill, busy, submit }: RoundProps) {
       {round.attempt ? (
         <>
           <Markdown final>{`你选了 ${round.options[round.attempt.choice]}`}</Markdown>
-          <strong>{round.correct ? "选对了。哪条条件让你确定这个答案？" : "这次没选对。你当时是怎么判断的？"}</strong>
+          <strong>{reflectionQuestion(round)}</strong>
           <Input.TextArea value={reason} disabled={busy} maxLength={600} aria-label="我的解题思路"
             autoSize={{ minRows: 2, maxRows: 6 }} placeholder="写出关键一步，AI 会根据这一步反馈。也可以留空。"
             onChange={(event) => editReason(event.target.value)} />
-          <Button type="primary" disabled={busy} onClick={() => submit(`${path}/reflect`, { reasoning: reason })}>
+          {(!offline || drill.demo) && <Button type="primary" disabled={busy} onClick={() => submit(`${path}/reflect`, { reasoning: reason })}>
             {number === 1 ? "看反馈，练迁移" : "查看学习报告"}
-          </Button>
+          </Button>}
+          {allowSelfReview && !drill.demo && <section className="drill-hint">
+            <p>{offline ? "当前使用离线模型，可暂停等 AI 恢复。" : "可以重试，也可以直接看解析。"}选择结束会保存思路，{number === 1 ? "不再出第二题" : "跳过 AI 总结"}。</p>
+            <Button disabled={busy} onClick={() => submit(`${path}/finish`, { reasoning: reason })}>结束并看解析</Button>
+          </section>}
         </>
       ) : (
         <>
           <div className="drill-options" role="group" aria-label="单选题">
             {round.options.map((option, i) => (
               <button type="button" key={i} disabled={busy} aria-pressed={choice === i} onClick={() => {
-                setDraft({ ...draft, choice: i, changes: choice !== undefined && choice !== i ? Math.min(10000, changes + 1) : changes });
+                const changed = choice !== undefined && choice !== i;
+                setDraft({ ...draft, choice: i, changes: changed ? Math.min(10000, changes + 1) : changes,
+                  confidence: changed ? undefined : confidence });
               }}>
                 <b>{"ABCDE"[i]}</b><Markdown final>{option}</Markdown>
               </button>
@@ -79,12 +89,21 @@ function Question({ drill, busy, submit }: RoundProps) {
           {round.hints.slice(0, level).map((hint, i) => (
             <div className="drill-hint" key={i}><Markdown final>{hint}</Markdown></div>
           ))}
+          <div className="drill-confidence" role="group" aria-label="作答把握度（选填）">
+            <small>有多大把握？选填</small>
+            {(Object.keys(CONFIDENCE) as Confidence[]).map((value) => (
+              <button type="button" key={value} aria-pressed={confidence === value} disabled={busy}
+                onClick={() => setDraft({ ...draft, confidence: confidence === value ? undefined : value })}>
+                {CONFIDENCE[value]}
+              </button>
+            ))}
+          </div>
           <div className="drill-actions">
             {level < 2 && <Button type="text" disabled={busy} icon={<BulbOutlined />} onClick={() => {
               setDraft({ ...draft, level: level + 1 });
             }}>{level ? "再具体一点" : "给我提示"}</Button>}
             <Button type="primary" disabled={busy || choice === undefined} onClick={() => submit(`${path}/answer`, {
-              choice, changes, level, elapsed_ms: Math.round(elapsed()),
+              choice, changes, level, confidence, elapsed_ms: Math.round(elapsed()),
             })}>提交答案</Button>
           </div>
         </>
@@ -116,8 +135,13 @@ export function DrillPractice({ seed, onChanged, onBack, onChat, onExcerptUsed }
 
   useEffect(() => {
     const request = new AbortController();
-    void recentDrills(request.signal).then((result) => {
+    void recentDrills(request.signal, 0, seed.resumeId).then((result) => {
       if (request.signal.aborted) return;
+      if (seed.resumeId) {
+        const resumed = result.items.find((d) => d.id === seed.resumeId);
+        if (resumed) setCurrent(resumed);
+        else setError("这次练习已不在列表中，请从其他记录继续。");
+      }
       setItems(result.items);
       setMore(result.has_more);
       setOffline(result.offline);
@@ -125,7 +149,7 @@ export function DrillPractice({ seed, onChanged, onBack, onChat, onExcerptUsed }
       if (!request.signal.aborted) setError("暂时无法读取短练记录，请检查连接或更新后端。");
     });
     return () => { request.abort(); controller.current?.abort(); };
-  }, [revision]);
+  }, [revision, seed.resumeId]);
 
   async function loadMore() {
     if (controller.current || !items) return;
@@ -134,7 +158,7 @@ export function DrillPractice({ seed, onChanged, onBack, onChat, onExcerptUsed }
     setBusy("正在读取更早的记录");
     setError("");
     try {
-      const result = await recentDrills(request.signal, items.length);
+      const result = await recentDrills(request.signal, items.length, seed.resumeId);
       setMore(result.has_more);
       setItems((list = []) => [...list, ...result.items.filter((d) => !list.some((old) => old.id === d.id))]);
     } catch {
@@ -150,7 +174,7 @@ export function DrillPractice({ seed, onChanged, onBack, onChat, onExcerptUsed }
     const request = new AbortController();
     controller.current = request;
     setError("");
-    setBusy(route.endsWith("answer") ? "正在保存作答" : route ? "正在分析你的思路" : "正在准备回忆题");
+    setBusy(route.endsWith("finish") ? "正在保存自主复盘" : route.endsWith("answer") ? "正在保存作答" : route ? "正在分析你的思路" : "正在准备回忆题");
     try {
       const drill = await sendDrill(route, body, request.signal);
       if (request.signal.aborted) return;
@@ -202,12 +226,15 @@ export function DrillPractice({ seed, onChanged, onBack, onChat, onExcerptUsed }
     </div>
     {current ? <>
       <small>{!active && `${current.topic} · `}{current.demo ? "离线示例 · 固定反馈，不计入学情" : current.source}</small>
-      {current.rounds.map((round, i) => <Evidence round={round} index={i} key={i} />)}
-      {active ? <Question drill={current} key={current.version} busy={!!busy} submit={submit} /> : (
-        <section className="drill-hint">
+      {current.rounds.map((round, i) => <Evidence round={round} index={i} key={i}
+        expand={!!current.self_review && i === current.rounds.length - 1} />)}
+      {active ? <Question drill={current} key={`${current.id}/${current.version}`} busy={!!busy} submit={submit}
+        offline={offline} allowSelfReview={offline || !!error} /> : (
+        <section className="drill-hint drill-next">
           <h3>下一次</h3>
           <Markdown final>{current.next_step}</Markdown>
-          {!current.demo && <Button disabled={!!busy} onClick={() => void submit("", {
+          {!current.demo && <DrillPlan key={current.id} report={current} onChanged={onChanged} />}
+          {!current.demo && !offline && <Button disabled={!!busy} onClick={() => void submit("", {
             topic: current.topic, source: "根据上次作答再练",
           })}>换题再练这个考点</Button>}
         </section>

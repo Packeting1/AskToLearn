@@ -12,6 +12,7 @@ from asktolearn.api.auth import require_access_token
 from asktolearn.api.deps import get_services
 from asktolearn.config import OFFLINE_MODEL
 from asktolearn.runtime import Services
+from asktolearn.services.concepts import concept_names
 from asktolearn.services.drills import (
     Answer,
     Drill,
@@ -72,9 +73,57 @@ async def generate(
         raise HTTPException(503, "AI 暂时没有生成有效内容，请重试") from error
 
 
+@router.get("/focus")
+def focus(services: Runtime) -> dict[str, object]:
+    pending, completed = store(services).drill_focus()
+    resume = None
+    seen: set[str] = set()
+    if pending:
+        drill = Drill.model_validate_json(pending)
+        if not drill.demo:
+            seen.add(concept_names(drill.topic)[0])
+        resume = dict(
+            id=drill.id,
+            topic=drill.topic,
+            demo=drill.demo,
+            number=len(drill.rounds),
+            reflect=bool(drill.rounds[-1].attempt),
+        )
+    # 同一考点只看最近一份报告，已在迁移题独立答对时不再提醒。只返回摘要。
+    retry: list[dict[str, str]] = []
+    for state in completed:
+        drill = Drill.model_validate_json(state)
+        name = concept_names(drill.topic)[0]
+        if name in seen:
+            continue
+        seen.add(name)
+        for item in reversed(drill.rounds):
+            attempt = item.attempt
+            if not attempt:
+                continue
+            correct = attempt.choice == item.exercise.answer
+            if correct and not attempt.supported:
+                break
+            if not correct and attempt.confidence == "sure":
+                retry.append(dict(topic=drill.topic, reason="有把握却答错"))
+                break
+            if correct and attempt.confidence in ("guess", "unsure"):
+                retry.append(
+                    dict(
+                        topic=drill.topic,
+                        reason="猜对了" if attempt.confidence == "guess" else "答对但没把握",
+                    )
+                )
+                break
+    retry.sort(key=lambda item: item["reason"] != "有把握却答错")
+    return {"resume": resume, "retry": retry[:3]}
+
+
 @router.get("")
-def recent(services: Runtime, offset: Annotated[int, Query(ge=0)] = 0) -> dict[str, object]:
-    states = store(services).drill_states(offset=offset)
+def recent(
+    services: Runtime, offset: Annotated[int, Query(ge=0)] = 0, first: str | None = None
+) -> dict[str, object]:
+    states = store(services).drill_states(offset=offset, first=first)
     items = [Drill.model_validate_json(row).visible() for row in states[:20]]
     return {
         "items": items,
@@ -103,6 +152,7 @@ def first_input(learning: LearningStore, body: Start) -> str:
                 "question": item.exercise.question,
                 "hint_level": item.attempt.level,
                 "changes": item.attempt.changes,
+                "confidence": item.attempt.confidence,
                 "reasoning": item.reasoning,
                 "correct": item.attempt.choice == item.exercise.answer,
             }
@@ -202,6 +252,26 @@ async def reflect(
     )
     drill.version += 1
     return await run_in_threadpool(save, services, drill)
+
+
+@router.post("/{drill_id}/{number}/finish")
+def finish(drill_id: str, number: int, body: Reflection, services: Runtime) -> dict[str, object]:
+    """学生明确选择自行核对解析。模型不可用时也能结束本次练习。"""
+    drill = load(services, drill_id)
+    current = drill.rounds[-1]
+    if number != len(drill.rounds) or current.feedback:
+        return drill.visible()
+    if not current.attempt:
+        raise HTTPException(409, "请先作答")
+    current.reasoning = body.reasoning.strip()
+    current.feedback = Feedback(
+        pattern="证据不足", feedback="自主复盘 · 对照解析，检查自己的关键一步。"
+    )
+    drill.self_review = True
+    drill.next_step = "合上解析，重新写出这道题的关键条件，再独立推导一次。"
+    drill.excerpt = ""
+    drill.version += 1
+    return save(services, drill)
 
 
 @router.delete("/{drill_id}")

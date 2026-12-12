@@ -1,5 +1,5 @@
 import { StudyPanel } from "./StudyPanel";
-import { type DrillSeed, recommendDrill } from "../lib/drills";
+import { type DrillFocus, type DrillSeed, drillFocus, recommendDrill } from "../lib/drills";
 import { RightOutlined } from "@ant-design/icons";
 import { Alert, App as AntApp, Button, Empty, Progress, Tabs } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -50,25 +50,34 @@ const GROUP_PREVIEW = 5;
 function ConceptRow({
   concept,
   onDelete,
+  onPractice,
 }: {
   concept: Concept;
   onDelete: (name: string) => void;
+  onPractice?: LearningPanelProps["onPractice"];
 }) {
   const percent = accuracyPercent(concept);
+  const status = concept.attempts === 0 ? "尚未作答"
+    : concept.streak === 0 ? "上次答错"
+    : concept.attempts < 3 ? `已答对 ${concept.correct} 次`
+    : concept.retrievability >= 0.995 ? `连续答对 ${concept.streak} 次`
+    : `预计回忆率 ${Math.round(concept.retrievability * 100)}%`;
   return (
     <li className="concept-row">
       <div className="concept-main">
         <span className="concept-name">{concept.display}</span>
         <span className="concept-meta">
-          记得约 {Math.round(concept.retrievability * 100)}% · {dueLabel(concept.due_at)}
+          {status} · {dueLabel(concept.due_at)}
         </span>
-        <Progress
+        {concept.attempts > 0 && <Progress
           percent={percent}
           size="small"
           format={() => `${concept.correct}/${concept.attempts}`}
           status={percent < 60 ? "exception" : "normal"}
-        />
+        />}
       </div>
+      {onPractice && <Button type="link" aria-label={`短练：${concept.display}`}
+        onClick={() => onPractice({ topic: concept.display, source: "学情中的知识点" })}>短练</Button>}
       <DeleteButton
         label={`删除知识点：${concept.display}`}
         title="删除这个知识点？"
@@ -82,10 +91,12 @@ function ConceptGroup({
   title,
   items,
   onDelete,
+  onPractice,
 }: {
   title: string;
   items: Concept[];
   onDelete: (name: string) => void;
+  onPractice?: LearningPanelProps["onPractice"];
 }) {
   const [expanded, setExpanded] = useState(false);
   if (items.length === 0) return null;
@@ -95,7 +106,7 @@ function ConceptGroup({
       <h4 className="learning-subhead">{title}</h4>
       <ul className="learner-list">
         {shown.map((concept) => (
-          <ConceptRow key={concept.name} concept={concept} onDelete={onDelete} />
+          <ConceptRow key={concept.name} concept={concept} onDelete={onDelete} onPractice={onPractice} />
         ))}
       </ul>
       {items.length > GROUP_PREVIEW && (
@@ -147,6 +158,31 @@ function Overview({ view }: { view: LearningView }) {
       </div>
     </>
   );
+}
+
+function PracticeFocus({ onPractice }: { onPractice: NonNullable<LearningPanelProps["onPractice"]> }) {
+  const [focus, setFocus] = useState<DrillFocus>();
+  useEffect(() => {
+    const request = new AbortController();
+    void drillFocus(request.signal).then((result) => {
+      if (!request.signal.aborted) setFocus(result);
+    }).catch(() => { /* 旧后端没有短练摘要，不影响学情 */ });
+    return () => request.abort();
+  }, []);
+  const resume = focus?.resume;
+  if (!resume && !focus?.retry?.length) return null;
+  return <section className="practice-focus" aria-label="短练建议">
+    {resume && <button type="button" onClick={() => onPractice({ resumeId: resume.id, topic: resume.topic })}>
+      <span><strong>继续{resume.demo ? "示例" : "短练"} · {resume.topic}</strong>
+        <small>第 {resume.number} / 2 题 · {resume.reflect ? "已作答，接着复盘" : "待作答"}</small>
+      </span><RightOutlined />
+    </button>}
+    {focus?.retry.map(({ topic, reason }) => (
+      <button type="button" key={topic} onClick={() => onPractice({ topic, source: `上次${reason}，换题检验` })}>
+        <span><strong>{topic}</strong><small>上次{reason}，换一道题再验证</small></span><RightOutlined />
+      </button>
+    ))}
+  </section>;
 }
 
 export function LearningPanel({
@@ -283,6 +319,7 @@ export function LearningPanel({
                 label: "学情",
                 children: (
                   <>
+                    {open && tab === "learning" && onPractice && <PracticeFocus onPractice={onPractice} />}
                     {view.stats.concepts === 0 ? (
                       <Empty
                         image={Empty.PRESENTED_IMAGE_SIMPLE}
@@ -291,9 +328,9 @@ export function LearningPanel({
                     ) : (
                       <section className="learning-section">
                         <Overview view={view} />
-                        <ConceptGroup title="薄弱" items={groups.weak} onDelete={removeConcept} />
-                        <ConceptGroup title="到期" items={groups.due} onDelete={removeConcept} />
-                        <ConceptGroup title="最近" items={groups.recent} onDelete={removeConcept} />
+                        <ConceptGroup title="薄弱" items={groups.weak} onDelete={removeConcept} onPractice={onPractice} />
+                        <ConceptGroup title="到期" items={groups.due} onDelete={removeConcept} onPractice={onPractice} />
+                        <ConceptGroup title="最近" items={groups.recent} onDelete={removeConcept} onPractice={onPractice} />
                       </section>
                     )}
                     <button type="button" className="learning-profile-link" onClick={onOpenProfile}>

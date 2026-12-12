@@ -70,6 +70,13 @@ export async function fetchPlan(
   return { ...body, items: (body.items ?? []).map(normalizeItem) };
 }
 
+export async function scheduleReview(day: string, text: string, request: FetchLike = backendRequest) {
+  const response = await call(request, "/plan", "POST", {
+    day, text: text.trim(), scope: "day", reuse_existing: true,
+  });
+  return (await response.json()) as PlanItem;
+}
+
 export async function addPlanItem(
   day: string,
   text: string,

@@ -1,3 +1,4 @@
+import { StudyDate } from "../StudyDate";
 import { Input } from "antd";
 
 import { MAX_TEXT_ANSWER, SCALE_LABELS, type SurveyQuestion } from "../../lib/survey";
@@ -76,13 +77,8 @@ export function SurveyField({ question, value, onChange }: SurveyFieldProps) {
 
   if (question.kind === "date") {
     return (
-      <Input
-        type="date"
-        className="survey-input"
-        aria-label={question.text}
-        value={typeof value === "string" ? value : ""}
-        onChange={(event) => onChange(event.target.value || null)}
-      />
+      <StudyDate label={question.text} optional className="survey-input"
+        value={typeof value === "string" ? value : ""} onChange={(next) => onChange(next || null)} />
     );
   }
 

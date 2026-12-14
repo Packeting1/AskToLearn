@@ -46,7 +46,10 @@ export type AnswerBlock =
   | { kind: "card"; tool: ToolCall };
 
 /** 单独成块的工具。 */
+export const LOCAL_STUDY = new Set(["search_learning_history", "search_materials", "get_session_summary"]);
 const CARD_TOOLS = new Set([
+  ...LOCAL_STUDY,
+  "start_targeted_drill",
   "ask_question",
   "ask_student",
   "ask_bank_question",
@@ -55,11 +58,11 @@ const CARD_TOOLS = new Set([
   "propose_action",
 ]);
 /** 前端执行、把结果交回后端的工具：结果到齐后要让模型接着往下说。 */
-const CLIENT_TOOLS = new Set(["ask_question", "ask_student", "ask_bank_question", "view_board"]);
+const CLIENT_TOOLS = new Set([...LOCAL_STUDY, "ask_question", "ask_student", "ask_bank_question", "view_board"]);
 /** 要学生作答的工具。 */
-const ASKING_TOOLS = new Set(["ask_question", "ask_student", "ask_bank_question"]);
+const ASKING_TOOLS = new Set([...LOCAL_STUDY, "ask_question", "ask_student", "ask_bank_question"]);
 /** AI 的建议卡：学生点「好」或「不用」只是记下来，不用让模型接着说。 */
-const SUGGEST_TOOL = "propose_action";
+const SUGGEST_TOOLS = new Set(["propose_action", "start_targeted_drill"]);
 
 /** 站点图标：网站根目录下的 favicon.ico，加载失败时由界面自己换成通用图标。 */
 export function faviconOf(url: string): string | undefined {
@@ -196,10 +199,10 @@ export function skipPending(messages: UIMessage[]): UIMessage[] {
   const awaiting = (part: Part) => {
     if (!isToolUIPart(part) || part.state !== "input-available") return false;
     const name = getToolName(part);
-    return ASKING_TOOLS.has(name) || name === SUGGEST_TOOL;
+    return ASKING_TOOLS.has(name) || SUGGEST_TOOLS.has(name);
   };
   const closing = (part: Part): unknown =>
-    isToolUIPart(part) && getToolName(part) === SUGGEST_TOOL ? { accepted: false } : { skipped: true };
+    isToolUIPart(part) && SUGGEST_TOOLS.has(getToolName(part)) ? { accepted: false } : { skipped: true };
   if (!messages.some((message) => message.parts.some(awaiting))) return messages;
   return messages.map((message) =>
     message.parts.some(awaiting)

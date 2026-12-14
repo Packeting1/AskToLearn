@@ -254,13 +254,19 @@ class ExamStore:
             ).fetchone()
         return _exam(row) if row is not None else None
 
-    def history(self, *, subject: str | None = None, limit: int = 50) -> list[ExamRow]:
+    def history(
+        self, *, subject: str | None = None, limit: int = 50, submitted_only: bool = False
+    ) -> list[ExamRow]:
         sql = f"SELECT {_EXAM_COLUMNS} FROM exams e"
         params: list[Any] = []
         if subject is not None:
             sql += " WHERE e.subject = ?"
             params.append(subject)
-        sql += " ORDER BY e.created_at DESC LIMIT ?"
+        if submitted_only:
+            sql += (" AND " if subject is not None else " WHERE ") + "e.submitted_at IS NOT NULL"
+            sql += " ORDER BY e.submitted_at DESC LIMIT ?"
+        else:
+            sql += " ORDER BY e.created_at DESC LIMIT ?"
         params.append(limit)
         with contextlib.closing(self._connect()) as connection:
             rows = connection.execute(sql, params).fetchall()

@@ -224,7 +224,11 @@ describe("PlanView", () => {
 
     clickSegmented("这个月");
     await flush();
-    typeInto(byLabel("月份") as HTMLInputElement, "2027-02");
+    act(() => byLabel("月份")!.click());
+    await flush();
+    act(() => $(".ant-picker-header-super-next-btn")!.click());
+    await flush();
+    act(() => $('[title="2027-02"]')!.click());
     typeInto(byLabel("新计划") as HTMLInputElement, "过完线代第一轮");
     act(() => buttonByText("添加")?.click());
     await flush();

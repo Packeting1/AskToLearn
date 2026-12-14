@@ -76,6 +76,7 @@ export interface SuggestionParams {
 }
 
 export interface Suggestion extends SuggestionParams {
+  objective?: string;
   action: ActionName;
   title: string;
   detail: string;

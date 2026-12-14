@@ -2506,7 +2506,22 @@ h4.learning-subhead {
 }
 
 .plan-add {
-  flex-wrap: wrap;
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin-block: 12px;
+}
+.plan-period, .plan-entry { display: grid; align-items: center; gap: 8px; }
+.plan-period { grid-template-columns: max-content minmax(0, 210px); }
+.plan-entry { grid-template-columns: minmax(0, 1fr) max-content; }
+.plan-add .ant-segmented-item-label, .plan-add .ant-btn { white-space: nowrap; }
+.plan-add .ant-segmented-item-label { line-height: 40px; }
+.plan-add .ant-picker, .plan-entry > * { min-height: 44px; min-width: 0; }
+.plan-date input { text-align: center; font-variant-numeric: tabular-nums; }
+@container (max-width: 325px) {
+  .plan-period { grid-template-columns: minmax(0, 1fr); }
+  .plan-period .ant-segmented-item { flex: 1; }
 }
 
 /* 16px 的勾选框在触屏上点不准：把可点的 label 撑到 44pt。 */
@@ -2565,11 +2580,6 @@ h4.learning-subhead {
 
 .plan-replan {
   margin: 0;
-}
-
-.note-add .plan-date {
-  flex: none;
-  width: 140px;
 }
 
 .concept-name {
@@ -3070,4 +3080,32 @@ h4.learning-subhead {
   border-radius: var(--radius-lg);
   background: var(--panel);
   box-shadow: var(--shadow-panel);
+}
+.local-study-preview {
+  margin: 12px 0;
+  max-height: min(35dvh, 320px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.9em;
+  line-height: 1.65;
+}
+.local-study-preview p {
+  padding: 10px 12px;
+  background: var(--panel);
+  border-radius: 10px;
+  margin: 0 0 8px;
+}
+
+.study-clear-options .ant-checkbox-wrapper {
+  min-height: 44px;
+  width: 100%;
+  align-items: center;
+}
+.study-clear-note {
+  margin: 8px 0 0;
+  font-size: 0.92em;
+  line-height: 1.65;
+  color: var(--ant-color-text-secondary);
 }

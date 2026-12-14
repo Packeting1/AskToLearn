@@ -254,3 +254,19 @@ def test_the_agent_tool_says_when_it_is_only_random(tmp_path: Path) -> None:
     text = _run(_agent(tmp_path, learning=True), "pick_weak_questions", {"subject": "math2"})
 
     assert "还没有足够的做题记录" in text
+
+
+def test_purpose_filters_and_priority(tmp_path: Path) -> None:
+    bank = _seed(tmp_path)
+    _answered(bank, "math2-2016-1", correct=False)
+    opts = [SHARED, "定积分的计算"]
+    for purpose, number in [
+        ("diagnostic", 2),
+        ("transfer", 2),
+        ("reinforcement", 1),
+        ("retention", 1),
+    ]:
+        result = recommend(bank, opts, purpose=purpose, askable=True, limit=1)
+        assert result.questions[0].id == f"math2-2016-{number}"
+    fresh = recommend(bank, opts, exclude_seen=True, exclude=["math2-2016-3"], askable=True)
+    assert [q.id for q in fresh.questions] == ["math2-2016-2"]

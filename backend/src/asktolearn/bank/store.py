@@ -914,11 +914,10 @@ class BankStore:
             ).fetchall()
         return {str(row[0]): str(row[1]) for row in rows}
 
-    def attempt_history(
-        self, concept: str, *, limit: int = 20
-    ) -> list[tuple[Attempt, Question]]:
-        """Return recent attempts for a topic, including each full multiple-choice selection."""
-        window = max(1, min(limit, 50))
+    def attempt_details(self, ids: list[str]) -> list[tuple[Attempt, Question]]:
+        """Only hydrate attempts already present in the learner's retained history."""
+        if not ids:
+            return []
         with contextlib.closing(self._connect()) as connection:
             rows = connection.execute(
                 "SELECT a.id, a.question_id, a.mode, a.exam_id, a.choice, a.text,"
@@ -927,12 +926,8 @@ class BankStore:
                 f"{_FULL_COLUMNS} FROM attempts a"
                 " JOIN questions q ON q.id = a.question_id"
                 " JOIN papers p ON p.id = q.paper_id"
-                " WHERE a.correct IS NOT NULL"
-                " AND (topic_key(q.topic) = topic_key(?)"
-                " OR EXISTS (SELECT 1 FROM json_each(q.tags) t"
-                " WHERE topic_key(t.value) = topic_key(?)))"
-                " ORDER BY a.created_at DESC, a.rowid DESC LIMIT ?",
-                (concept, concept, window),
+                " WHERE a.id IN (SELECT value FROM json_each(?))",
+                (json.dumps(ids),),
             ).fetchall()
         history: list[tuple[Attempt, Question]] = []
         for row in rows:

@@ -34,6 +34,9 @@ interface Backend {
 
 let host: HTMLElement;
 let root: Root;
+const viewport = (window as unknown as {
+  happyDOM: { setViewport(size: { width: number; height: number }): void };
+}).happyDOM;
 
 /** 后端只认下面这几个接口，别的一律 404（界面按「没有这个功能」处理）。 */
 function stubBackend({ survey, classify }: Backend = {}) {
@@ -131,7 +134,7 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1024 });
+  viewport.setViewport({ width: 834, height: 1210 });
 });
 
 afterEach(() => {
@@ -254,7 +257,16 @@ describe("浮层的开关", () => {
     expect(document.activeElement).toBe(opener);
   });
 
-  it("全屏画板先按 Esc 退回侧边，再按一次才关掉", async () => {
+  it("平板竖屏画板占满屏幕，按一次 Esc 关闭", async () => {
+    await mount();
+    act(() => document.querySelector<HTMLButtonElement>('button[aria-label="画板"]')?.click());
+    await waitFor(() => document.querySelector(".board-panel.board-full") !== null);
+    escape();
+    expect(document.querySelector(".board-panel")).toBeNull();
+  });
+
+  it("平板横屏全屏画板先按 Esc 退回侧边，再按一次才关掉", async () => {
+    viewport.setViewport({ width: 1210, height: 834 });
     updatePreferences({ ...getPreferences(), boardMode: "full" });
     await mount();
 

@@ -7,8 +7,7 @@
 
 import logging
 import sqlite3
-from collections.abc import Sequence
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -24,7 +23,7 @@ from pydantic_ai.messages import (
 from asktolearn.agents.context import TutorAgent, TutorDeps
 from asktolearn.bank import embeddings
 from asktolearn.bank.embeddings import Embedder
-from asktolearn.bank.models import BankSubject, answer_choices
+from asktolearn.bank.models import BankSubject
 from asktolearn.bank.recommend import recommend
 from asktolearn.bank.store import BankMissing, BankStore
 from asktolearn.bank.text import (
@@ -332,24 +331,50 @@ def _register_memory_tools(agent: TutorAgent, memory: MemoryStore) -> None:
         return "已经忘掉。" if deleted else f"没有编号为 {id} 的记忆。"
 
 
-def _register_notebook_tools(agent: TutorAgent, notebook: NotebookStore) -> None:
+def _register_notebook_tools(
+    agent: TutorAgent, notebook: NotebookStore, embedder: Embedder | None
+) -> None:
     @agent.tool_plain(name="search_notebook", description=SEARCH_NOTEBOOK_DESCRIPTION)
-    def search_notebook(
-        query: Annotated[str, Field(max_length=200, description="关键词，空字符串表示最近收藏")],
+    async def search_notebook(
+        query: Annotated[
+            str, Field(max_length=200, description="关键词，空字符串表示最近收藏")
+        ] = "",
         limit: Annotated[int, Field(ge=1, le=5)] = 3,
+        bookmark_id: int | None = None,
+        offset: Annotated[int, Field(ge=0, le=500)] = 0,
+        semantic: bool = False,
+        synonyms: Annotated[list[str], Field(max_length=5)] | None = None,
+        conversation_id: str | None = None,
+        start: date | None = None,
+        end: date | None = None,
     ) -> str:
+        info = ""
         try:
-            items, total = notebook.search(query, limit=limit)
+            from asktolearn.services.bookmark_search import find_saved
+
+            items, total, info = await find_saved(
+                notebook,
+                query,
+                bookmark_id,
+                conversation_id,
+                start,
+                end,
+                limit,
+                offset,
+                synonyms or [],
+                embedder if semantic else None,
+            )
         except (sqlite3.Error, OSError):
             logger.warning("搜索收藏失败", exc_info=True)
             return "这次暂时读不到收藏，不要声称看过学生的收藏。"
         if not items:
             return f"没有找到与「{query or '最近收藏'}」匹配的收藏。"
-        lines = [f"找到 {total} 条收藏，以下为最近匹配的 {len(items)} 条。"]
+        lines = [f"{info} 找到 {total} 条收藏，偏移 {offset}，返回 {len(items)} 条。"]
         for item in items:
             lines.append(
                 f"- 收藏 #{item.id}｜{item.title or '无标题'}｜{item.created_at}"
-                f"｜批注：{item.note or '无'}\n  原文：{item.text[:MAX_TEXT_CHARS]}"
+                f"｜来源会话 {item.conversation_id or '无'}｜批注：{item.note or '无'}"
+                f"\n  原文：{item.text[:MAX_TEXT_CHARS]}"
             )
         return "\n".join(lines)
 
@@ -377,76 +402,6 @@ class PlanEntry(BaseModel):
     progress: Annotated[int | None, Field(ge=0, le=100, description="0–100，没提到就不改")] = None
     evaluation: Annotated[str | None, Field(max_length=MAX_PLAN_NOTE_CHARS)] = None
     suggestion: Annotated[str | None, Field(max_length=MAX_PLAN_NOTE_CHARS)] = None
-
-
-def _elapsed_text(elapsed_ms: int | None) -> str:
-    return f"{elapsed_ms / 1000:g} 秒" if elapsed_ms is not None else "未记录"
-
-
-def _choice_evidence(
-    selected: Sequence[int] | int | None,
-    correct: Sequence[int] | int | None,
-    options: list[str] | tuple[str, ...] | None,
-) -> str:
-    def labels(value: Sequence[int] | int | None) -> str:
-        if value is None:
-            return "未记录选择"
-        indexes = [value] if isinstance(value, int) else value
-        if not indexes:
-            return "未作答"
-        rendered = []
-        for index in indexes:
-            letter = chr(65 + index) if index >= 0 else "?"
-            text = options[index] if options is not None and 0 <= index < len(options) else None
-            rendered.append(f"{letter}「{text}」" if text else letter)
-        return "、".join(rendered)
-
-    return f"所选 {labels(selected)}，正确选项 {labels(correct)}"
-
-
-def _register_answer_history(
-    agent: TutorAgent, learning: LearningStore, bank: BankStore | None
-) -> None:
-    @agent.tool_plain(name="answer_history", description=ANSWER_HISTORY_DESCRIPTION)
-    def answer_history(
-        concept: Annotated[str, Field(min_length=1, max_length=80, description="知识点名")],
-        limit: Annotated[int, Field(ge=1, le=20)] = 10,
-    ) -> str:
-        try:
-            records, total = learning.answers(concept=concept, limit=100)
-            _, wrong_total = learning.answers(concept=concept, correct=False, limit=1)
-            detailed = bank.attempt_history(concept, limit=100) if bank is not None else []
-        except (BankMissing, sqlite3.Error, OSError):
-            logger.warning("读取细粒度作答历史失败", exc_info=True)
-            return "这次暂时读不到作答历史，不要推断具体次数或选项。"
-        entries: dict[str, tuple[str, str]] = {}
-        for record in records:
-            selected = _choice_evidence(record.choice, record.answer, record.options)
-            question = record.question or "（旧记录没有题目快照）"
-            entries[record.id.removeprefix("bank:")] = (
-                record.at,
-                f"{record.at}｜{'答对' if record.correct else '答错'}｜{question}｜"
-                f"{selected}｜用时 {_elapsed_text(record.elapsed_ms)}",
-            )
-        for attempt, question in detailed:
-            selected = _choice_evidence(
-                attempt.choice, answer_choices(question.answer), question.options
-            )
-            entries[attempt.id] = (
-                attempt.created_at,
-                f"{attempt.created_at}｜{'答对' if attempt.correct else '答错'}｜"
-                f"{question.stem}｜{selected}｜用时 {_elapsed_text(attempt.elapsed_ms)}",
-            )
-        ordered = sorted(entries.values(), key=lambda item: item[0], reverse=True)[:limit]
-        if not ordered:
-            return f"知识点「{concept}」没有找到可读取的作答记录。"
-        count = max(total, len(entries))
-        lines = [
-            f"知识点「{concept}」：记录中共 {count} 次作答，其中答错 {wrong_total} 次。",
-            f"以下为最近 {len(ordered)} 条可读取记录。",
-        ]
-        lines.extend(f"- {line}" for _, line in ordered)
-        return "\n".join(lines)
 
 
 def _register_bank_tools(
@@ -506,11 +461,30 @@ def _register_bank_tools(
         def pick_weak_questions(
             subject: BankSubject | None = None,
             limit: Annotated[int, Field(ge=1, le=MAX_WEAK_QUESTIONS)] = 3,
+            concept: str | None = None,
+            purpose: Literal[
+                "diagnostic",
+                "reinforcement",
+                "discrimination",
+                "transfer",
+                "prerequisite",
+                "retention",
+                "speed",
+                "exam",
+                "confidence",
+            ] = "reinforcement",
+            exclude_seen: bool = False,
+            target_misconception: str = "",
+            exclude: Annotated[list[str], Field(max_length=50)] | None = None,
         ) -> str:
             try:
                 result = recommend(
                     bank,
-                    bank_exercises.weak_concepts(learning),
+                    [concept] if concept else bank_exercises.weak_concepts(learning),
+                    purpose=purpose,
+                    exclude_seen=exclude_seen,
+                    exclude=exclude or [],
+                    keyword=target_misconception,
                     subject=subject,
                     limit=limit,
                     askable=True,
@@ -519,7 +493,6 @@ def _register_bank_tools(
                 logger.warning("按掌握度挑题失败", exc_info=True)
                 return NO_BANK
             return weak_text(result.questions, result.topics, result.fallback)
-
 
     if embedder is None:
         return
@@ -654,14 +627,17 @@ def register_tools(
     def show_mindmap(mindmap: MindmapInput) -> str:
         return "已展示给学生。用一句话点出主线。"
 
+    from asktolearn.agents.coach import register_coach
+
+    register_coach(agent, learning, bank, plan, memory)
     _register_external_tools(agent, learning, vision)
     if memory is not None:
         _register_memory_tools(agent, memory)
     if notebook is not None:
-        _register_notebook_tools(agent, notebook)
+        _register_notebook_tools(agent, notebook, embedder)
     if learning is not None:
         _register_profile_tool(agent, learning)
-        _register_answer_history(agent, learning, bank)
+
     if plan is not None:
         _register_plan_tools(agent, plan)
     if bank is not None:

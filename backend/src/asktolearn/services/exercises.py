@@ -333,7 +333,7 @@ def _present(part: UIMessagePart, *, current_round: bool, bank: BankStore | None
     elif name == ASK_STUDENT:
         answer = _student_answer(part)
         text = f"学生回答：{answer}" if answer else STUDENT_SKIPPED
-    elif name == actions.PROPOSE_ACTION:
+    elif name in (actions.PROPOSE_ACTION, "start_targeted_drill"):
         text = actions.result_text(output)
     elif name == VIEW_BOARD and isinstance(output, dict):
         fields: dict[str, Any] = output  # pyright: ignore[reportUnknownVariableType]

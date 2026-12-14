@@ -199,14 +199,19 @@ describe("首次问卷", () => {
     act(() => option("基础复习")?.click());
     act(() => option("基础复习")?.click());
     const date = byLabel("初试日期") as HTMLInputElement;
-    typeInto(date, "2026-12-20");
+    act(() => date.click());
+    await flush();
+    const cell = document.querySelector<HTMLElement>(".ant-picker-cell-in-view[title]")!;
+    const selected = cell.title;
+    expect(selected).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    act(() => cell.click());
     await wait(900);
 
     const puts = calls.filter((call) => call.method === "PUT");
     expect(puts.some((call) => JSON.stringify(call.body).includes('"basics-stage":null'))).toBe(
       true,
     );
-    expect(puts.some((call) => JSON.stringify(call.body).includes("2026-12-20"))).toBe(true);
+    expect(puts.some((call) => JSON.stringify(call.body).includes(selected))).toBe(true);
   });
 
   it("下一步按报考科目出卡片，AI 细化后显示题目", async () => {

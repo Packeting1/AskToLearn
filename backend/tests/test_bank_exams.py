@@ -390,6 +390,12 @@ def _exam(client: TestClient, **body: Any) -> dict[str, Any]:
     return response.json()
 
 
+def start_politics_exam(tmp_path: Path) -> tuple[TestClient, dict[str, Any]]:
+    _seed(tmp_path)
+    client = _client(tmp_path)
+    return client, _exam(client, kind="real", subject="politics", paper_id="politics-2020")
+
+
 def _no_answers(payload: Any) -> None:
     if isinstance(payload, dict):
         data = cast("dict[Any, Any]", payload)

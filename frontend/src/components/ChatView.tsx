@@ -735,6 +735,7 @@ export function ChatView({
       >
         <div className="chat-column">
           <MessageList
+            sessionId={sessionId}
             messages={visible}
             status={status}
             capabilities={capabilities}

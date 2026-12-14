@@ -122,7 +122,14 @@ def record_attempt(
         )
     )
     try:
-        learning.record_quiz(f"bank:{attempt_id}", concept, correct, elapsed_ms, snapshot=snapshot)
+        learning.record_quiz(
+            f"bank:{attempt_id}",
+            concept,
+            correct,
+            elapsed_ms,
+            snapshot=snapshot,
+            bank_snapshot=(question.id, question.stem, question.options, given, correct_choices),
+        )
     except (sqlite3.Error, OSError, ValueError):
         logger.warning("题库作答没能记进学习存储", exc_info=True)
     return correct

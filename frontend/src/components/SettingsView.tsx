@@ -20,6 +20,7 @@
 import { Alert, App as AntApp, Button, Input, Slider } from "antd";
 import { useEffect, useRef, useState } from "react";
 
+import { ClearStudyData } from "./settings/ClearStudyData";
 import pkg from "../../package.json";
 import { useWindowWidth } from "../hooks/useWindowWidth";
 import { type Capabilities, readCapabilities } from "../lib/api";
@@ -69,6 +70,7 @@ export interface SettingsViewProps {
   onOpenLearning?: () => void;
   onOpenNotebook?: () => void;
   onClearHistory: () => void;
+  onStudyCleared?: () => void;
   /** AI 建议落到设置里的某一页。 */
   focus?: SettingsPage;
   onFocusUsed?: () => void;
@@ -172,9 +174,11 @@ export function SettingsView({
   onOpenLearning,
   onOpenNotebook,
   onClearHistory,
+  onStudyCleared,
   focus,
   onFocusUsed,
 }: SettingsViewProps) {
+  const [clearing, setClearing] = useState(false);
   const { modal } = AntApp.useApp();
   const wide = useWindowWidth() >= WIDE_MIN_WIDTH;
   const [selected, setSelected] = useState<Page | null>(focus ?? null);
@@ -531,6 +535,8 @@ export function SettingsView({
         onClick: onOpenNotebook,
       });
     }
+    rows.push({ key: "clear-study", icon: <DeleteOutlined />, tone: "red", danger: true,
+      label: "清除学习数据", onClick: () => setClearing(true) });
     groups.push({ title: "学习与记忆", rows });
   }
 
@@ -836,6 +842,7 @@ export function SettingsView({
           </div>
         )}
       </div>
+      {clearing && <ClearStudyData onClose={() => setClearing(false)} onCleared={onStudyCleared} />}
     </Sheet>
   );
 }

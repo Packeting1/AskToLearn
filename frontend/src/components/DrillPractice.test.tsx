@@ -123,7 +123,10 @@ it("从学情直达待复盘的题，模型离线也能主动结束并展开已�
     expect(changed).not.toHaveBeenCalled();
     await click("加入日计划");
     expect(scheduleReview).not.toHaveBeenCalled();
-    const day = document.querySelector<HTMLInputElement>("#drill-plan-day")!.value;
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const day = [tomorrow.getFullYear(), String(tomorrow.getMonth() + 1).padStart(2, "0"), String(tomorrow.getDate()).padStart(2, "0")].join("-");
+    expect(document.querySelector<HTMLInputElement>("#drill-plan-day")!.value).toContain("日");
     vi.mocked(scheduleReview).mockRejectedValueOnce(new Error("计划已满"))
       .mockResolvedValueOnce({ id: 1, day, text: "百分比 · 独立推导一次", done: false,
         scope: "day", progress: 0, month: null, evaluation: "", suggestion: "", created_at: "", updated_at: "" });

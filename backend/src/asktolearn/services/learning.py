@@ -13,6 +13,7 @@
 """
 
 import contextlib
+import hashlib
 import json
 import sqlite3
 import uuid
@@ -101,6 +102,13 @@ _SCHEMA = (
     + mistakes.SCHEMA
     + profile_store.SCHEMA
     + """
+CREATE TABLE IF NOT EXISTS cleared_answers (digest BLOB PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS bank_snapshots (
+    id TEXT PRIMARY KEY, question_id TEXT, stem TEXT, options TEXT, chosen TEXT, solution TEXT
+);
+CREATE TRIGGER IF NOT EXISTS forget_bank_snapshot AFTER DELETE ON quiz_results BEGIN
+    DELETE FROM bank_snapshots WHERE id = OLD.tool_call_id;
+END;
 CREATE TABLE IF NOT EXISTS drills (
     id TEXT PRIMARY KEY, version INTEGER NOT NULL, state TEXT NOT NULL
 );
@@ -121,6 +129,54 @@ class LearningStore:
         """一个事务里可以同时写知识点、作答记录和错题本；出错整段回滚。"""
         with contextlib.closing(self._db.connect()) as connection, connection:
             yield connection
+
+    def clear_categories(self, categories: set[str]) -> None:
+        """同一事务内清除明确选中的学习数据。保留画像、收藏和记忆。"""
+        with self._transaction() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            tables = {
+                r[0]
+                for r in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+            if "learning" in categories:
+                # 旧对话会重发作答，只留编号摘要防止恢复已删除的记录。
+                connection.executemany(
+                    "INSERT OR IGNORE INTO cleared_answers VALUES (?)",
+                    (
+                        (hashlib.sha256(row[0].encode()).digest(),)
+                        for row in connection.execute("SELECT tool_call_id FROM quiz_results")
+                    ),
+                )
+                if "learning_memory" in tables:
+                    connection.execute("UPDATE learning_memory SET evidence='[]'")
+                connection.execute("DELETE FROM quiz_results")
+                connection.execute("DELETE FROM concepts")
+                connection.execute("DELETE FROM drills")
+            if "mistakes" in categories:
+                connection.execute("DELETE FROM mistakes")
+            if "plan" in categories and "plan_items" in tables:
+                connection.execute("DELETE FROM plan_items")
+
+    def bank_snapshots(
+        self, ids: list[str]
+    ) -> list[tuple[str, str, str, list[str], list[int], list[int]]]:
+        with self._transaction() as connection:
+            rows = connection.execute(
+                "SELECT * FROM bank_snapshots WHERE id IN (SELECT value FROM json_each(?))",
+                (json.dumps(ids),),
+            )
+            return [
+                (key, qid, stem, json.loads(opts), json.loads(given), json.loads(answer))
+                for key, qid, stem, opts, given, answer in rows
+            ]
+
+    def selected_drills(self, ids: list[str]) -> list[str]:
+        with self._transaction() as connection:
+            rows = connection.execute(
+                "SELECT state FROM drills WHERE id IN (SELECT value FROM json_each(?))",
+                (json.dumps(ids),),
+            )
+            return [row[0] for row in rows]
 
     def drill_focus(self) -> tuple[str | None, list[str]]:
         with self._transaction() as connection:
@@ -204,6 +260,7 @@ class LearningStore:
         *,
         rating: fsrs.Rating | None = None,
         text_mistake: TextMistake | None = None,
+        bank_snapshot: tuple[str, str, tuple[str, ...], list[int], tuple[int, ...]] | None = None,
     ) -> bool:
         """记一次作答并更新知识点；这个 `tool_call_id` 已经记过就什么都不改，返回 False。
 
@@ -213,7 +270,13 @@ class LearningStore:
         `text_mistake` 是主观题的错题（没有选项，学生答案是文字），同样只在答错时给。
         """
         with self._transaction() as connection:
-            return self._record_quiz(
+            digest = hashlib.sha256(tool_call_id.encode()).digest()
+            connection.execute("BEGIN IMMEDIATE")
+            if connection.execute(
+                "SELECT 1 FROM cleared_answers WHERE digest=?", (digest,)
+            ).fetchone():
+                return False
+            added = self._record_quiz(
                 connection,
                 tool_call_id,
                 concept,
@@ -224,6 +287,20 @@ class LearningStore:
                 rating,
                 text_mistake,
             )
+            if added and bank_snapshot:
+                qid, stem, options, choice, key = bank_snapshot
+                connection.execute(
+                    "INSERT INTO bank_snapshots VALUES(?,?,?,?,?,?)",
+                    (
+                        tool_call_id,
+                        qid,
+                        stem,
+                        json.dumps(options),
+                        json.dumps(choice),
+                        json.dumps(key),
+                    ),
+                )
+            return added
 
     def _record_quiz(
         self,

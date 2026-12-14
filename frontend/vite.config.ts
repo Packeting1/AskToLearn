@@ -35,5 +35,7 @@ export default defineConfig(() => ({
 
   test: {
     environment: "node",
+    // 11 英寸 iPad Pro (2025) 竖屏的 CSS 视口，横屏和分屏用例单独覆盖。
+    environmentOptions: { happyDOM: { width: 834, height: 1210 } },
   },
 }));

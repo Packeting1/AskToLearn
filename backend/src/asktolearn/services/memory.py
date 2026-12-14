@@ -7,6 +7,7 @@
 """
 
 import contextlib
+import json
 import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -24,11 +25,21 @@ NoteKind = Literal["habit", "confusion", "other"]
 NOTE_KINDS: tuple[str, ...] = get_args(NoteKind)
 
 _SCHEMA = """
+CREATE TABLE IF NOT EXISTS learning_memory (
+ note_id INTEGER PRIMARY KEY, status TEXT NOT NULL, evidence TEXT NOT NULL, updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS notes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     text TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TRIGGER IF NOT EXISTS forget_metadata AFTER DELETE ON notes BEGIN
+    DELETE FROM learning_memory WHERE note_id=OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS reset_metadata AFTER UPDATE OF text ON notes
+WHEN NEW.text != OLD.text BEGIN
+    DELETE FROM learning_memory WHERE note_id=OLD.id;
+END;
 -- 早期版本没有唯一约束，旧库里可能已有重复行；不先去重，建唯一索引会失败、后端起不来。
 DELETE FROM notes WHERE id NOT IN (SELECT MIN(id) FROM notes GROUP BY text);
 CREATE UNIQUE INDEX IF NOT EXISTS notes_text ON notes (text);
@@ -67,6 +78,40 @@ class MemoryStore:
         with contextlib.closing(self._db.connect()) as connection:
             rows = connection.execute(f"SELECT {_COLUMNS} FROM notes ORDER BY id").fetchall()
         return [Note(*row) for row in rows]
+
+    def active_notes(self) -> list[Note]:
+        with contextlib.closing(self._db.connect()) as connection:
+            rows = connection.execute(
+                f"SELECT {_COLUMNS} FROM notes WHERE id NOT IN "
+                "(SELECT note_id FROM learning_memory "
+                "WHERE status IN ('expired','resolved')) ORDER BY id"
+            ).fetchall()
+        return [Note(*row) for row in rows]
+
+    def set_status(self, note_id: int, status: str, evidence: list[str]) -> str:
+        if status not in {"active", "pending", "improving", "resolved", "expired"}:
+            return "无效记忆状态。"
+        with contextlib.closing(self._db.connect()) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            if not connection.execute("SELECT 1 FROM notes WHERE id=?", (note_id,)).fetchone():
+                return "记忆不存在。"
+            if evidence:
+                if not connection.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='quiz_results'"
+                ).fetchone():
+                    return "证据编号不存在，未更新。"
+                count = connection.execute(
+                    "SELECT COUNT(*) FROM quiz_results WHERE tool_call_id IN "
+                    "(SELECT value FROM json_each(?))",
+                    (json.dumps(evidence),),
+                ).fetchone()[0]
+                if count != len(set(evidence)):
+                    return "证据编号不存在，未更新。"
+            connection.execute(
+                "INSERT OR REPLACE INTO learning_memory VALUES(?,?,?,?)",
+                (note_id, status, json.dumps(evidence), datetime.now(UTC).isoformat()),
+            )
+        return f"记忆 #{note_id} 已更新为 {status}。"
 
     def add_note(self, text: str, kind: NoteKind = "other", replaces: int | None = None) -> Note:
         """存一条记忆。内容相同的已经存在时直接返回那一条，不重复记。

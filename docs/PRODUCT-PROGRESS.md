@@ -100,3 +100,25 @@
 - Updated overlay tests to wait for the rendered screen and focus state inside React `act` before asserting asynchronous route transitions.
 - Production entry chunk decreased from about 2,555 kB to 2,158 kB, and gzip decreased from about 803 kB to 682 kB, roughly 15% in both measures. The build still reports other large chunks, including syntax highlighting and diagram dependencies.
 - Validation passed for all 138 frontend test files and 1,351 tests, TypeScript, ESLint, and production build. Tests emitted two expected connection-refused messages for the optional local backend at `127.0.0.1:8000`. No physical iPad device was used for this verification.
+
+## 2026-12-14 学习工具、数据管理与平板界面
+
+> 好，把以上工具都实现。列出todo.md开始做，然后用户设置中增加按钮，允许让用户多选/全选删除学情、错题本、计划。还有测试的界面应该用iPad Pro 2025 11寸的分辨率尺寸作为标准。还有加载中的动画的文字现在都显示成Unicode字符了。计划页里的话“今天、这个月”和旁边的日期都换行显示了，如图所示。而且似乎有些组件，比如日期选择都是英文的。
+
+### AI 学习工具
+
+- 全部 23 项工具见 [todo.md](../todo.md)。学情、记忆、计划、题库和收藏工具按服务器已启用的存储注册。按来源和本地日期核对保留的作答，区分误选、漏选、多选只选一项和高把握错答。报告保留证据编号，区分累计排期与最近最多 2,000 条作答明细。旧数据缺少快照时标明来源或缺失。
+- 结合短练中的思路、提示级别、信心及迁移表现调整下一次练习。支持检查前置知识、反向讲解、定位推导错误、易混概念对照、按教学目的选题。内置前置知识关系有限，额外候选会明示待验证。教学反馈来自已保存的短练。
+- 复习队列与今日计划按可用时间预估，计划优化只给预览。考试复盘只读已交卷记录，待批改得分保持未知。可保存待解决疑问，解决或过期的记忆停止自动注入。
+- 收藏支持编号、关键词、同义词及可选语义检索。语义检索需要嵌入服务，对最近 16 条未直接命中的候选补充匹配。本机对话和资料先在设备预览，用户确认后才发送摘录。资料检索最多查看最近 6 个匹配文件，PDF 从指定页起查 30 页，支持 Word 文本，未接入扫描件 OCR。上次会话回顾提供概况与末尾问答。
+
+### 学习数据管理与界面
+
+- 设置中的「清除学习数据」支持全选、部分选择、返回修改和永久删除确认。清理同一服务器上的所选项目，事务失败整体回滚。学情删除后仅保留旧作答编号摘要用于防止对话重放，剥离记忆中的证据关联。会话、收藏、个人资料、AI 记忆、题库作答存档和模拟考试独立保留。
+- 修正 JSX 属性里原样显示的 Unicode 转义，统一中文组件语言。计划、短练计划和问卷使用中文日期面板。计划的日期行与输入行独立，窄容器按控件整体换行。
+- 默认模拟视口为 834 × 1210，横屏画板用 1210 × 834。隔离测试库的 Chromium 检查覆盖这两种尺寸、480 × 834、375 × 834 和 1440 × 900，计划页无横向溢出，日期与范围控件等高。未在实机 Safari 上验证。
+
+### 验证
+
+- 后端 900 项测试通过，Ruff、Pyright 通过。AI 工具使用测试模型验证调用、输入和证据，未评测线上模型的教学质量。
+- 前端 140 个文件共 1,362 项测试通过。默认并发下代码高亮模块加载有一次超时，使用 `pnpm test --maxWorkers=6` 全量通过。TypeScript、ESLint、生产构建通过。测试时可选本地服务连接提示和构建大文件提示仍存在。

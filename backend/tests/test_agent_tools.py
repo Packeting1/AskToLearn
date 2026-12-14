@@ -78,13 +78,9 @@ def test_answer_history_reports_each_choice_and_elapsed_time_without_a_bank(
         "rwnd",
         False,
         elapsed_ms=6100,
-        snapshot=QuizSnapshot(
-            "rwnd 由谁通告？", ["发送方", "接收方"], 1, 0, "rwnd"
-        ),
+        snapshot=QuizSnapshot("rwnd 由谁通告？", ["发送方", "接收方"], 1, 0, "rwnd"),
     )
-    agent = build_tutor_agent(
-        Settings(llm_model="mock", memory_enabled=True), memory, learning
-    )
+    agent = build_tutor_agent(Settings(llm_model="mock", memory_enabled=True), memory, learning)
 
     result = _run(agent, "answer_history", {"concept": "rwnd"})
 
@@ -259,3 +255,148 @@ def test_only_the_tools_that_have_their_store_are_registered(tmp_path: Path) -> 
     assert {"remember", "forget"} <= names["memory"]
     assert "set_profile" not in names["memory"]
     assert {"remember", "forget", "set_profile"} <= names["both"]
+
+
+def test_coach_retains_multiple_choice_and_rolls_up_evidence(tmp_path: Path) -> None:
+    import json
+    from datetime import UTC, datetime
+
+    from asktolearn.services.plan import PlanStore
+
+    memory, learning = _stores(tmp_path)
+    plan = PlanStore(tmp_path / "memory.db")
+    item = plan.add("2025-12-14", "检查窗口")
+    for i in [1, 2]:
+        learning.record_quiz(
+            f"bank:choice{i}",
+            "rwnd",
+            False,
+            1000 * i,
+            at=datetime(2026, 12, i, tzinfo=UTC),
+            bank_snapshot=("question", "选择窗口", ("rwnd", "cwnd", "其他"), [0], (1, 2)),
+        )
+    agent = build_tutor_agent(Settings(llm_model="mock"), memory, learning, plan)
+    params = {"concept": "rwnd"}
+    page = _run(agent, "answer_history", {**params, "source": "bank", "limit": 1, "offset": 1})[0]
+    assert "choice1" in page and "choice2" not in page and "A「rwnd」" in page
+    report = json.loads(_run(agent, "analyze_mistakes", params)[0])
+    patterns = {r["现象"]: r["次数"] for r in report["观察到的现象"]}
+    assert patterns["多选只选一项"] == patterns["误选 rwnd"] == 2
+    mastery = json.loads(_run(agent, "get_concept_mastery", params)[0])
+    assert mastery["保留记录"]["中位秒"] == 1.5
+    periods = json.loads(
+        _run(agent, "compare_performance", {**params, "days": 1, "until": "2026-12-02"})[0]
+    )
+    assert periods["2026-12-01至2026-12-01"]["作答数"] == 1
+    assert (
+        "0/2" in _run(agent, "check_prerequisites", {"concept": "TCP", "candidates": ["rwnd"]})[0]
+    )
+    assert "到期总数" in _run(agent, "get_review_queue", {})[0]
+    assert "检查窗口" in _run(agent, "optimize_study_plan", {"minutes": 5})[0]
+    assert plan.get(item.id) == item
+    learning.clear_categories({"learning"})
+    assert not learning.bank_snapshots(["bank:choice1"])
+
+
+def test_coach_memory_requires_real_evidence_and_drops_obsolete_state(tmp_path: Path) -> None:
+    memory, learning = _stores(tmp_path)
+    agent = _agent(tmp_path)
+    assert "窗口多大" in _run(agent, "get_unresolved_questions", {"question": "窗口多大"})[0]
+    note = memory.active_notes()[0]
+    args = {"note_id": note.id, "status": "resolved", "evidence_ids": ["a"]}
+    assert "不存在" in _run(agent, "manage_learning_memory", args)[0]
+    learning.record_quiz("a", "窗口", True)
+    assert "resolved" in _run(agent, "manage_learning_memory", args)[0]
+    assert not memory.active_notes() and memory.list_notes()
+    memory.add_note("为什么变化", "confusion", note.id)
+    assert memory.active_notes()[0].text == "为什么变化"
+
+
+def test_coach_reads_real_drill_rounds(tmp_path: Path) -> None:
+    from asktolearn.services.drills import Answer, Drill, Exercise, Feedback, Round
+
+    _, learning = _stores(tmp_path)
+    exercise = Exercise(
+        question="选哪项",
+        options=["甲", "乙"],
+        answer=1,
+        explanation="解释",
+        concept="窗口",
+        hints=["提示1", "提示2"],
+    )
+    drill = Drill(topic="窗口", source="自选", rounds=[Round(exercise=exercise)])
+    assert learning.save_drill(drill)
+    drill.rounds[0].attempt = Answer(
+        choice=0, elapsed_ms=5000, changes=1, level=1, confidence="sure"
+    )
+    drill.version = 1
+    assert learning.save_drill(drill)
+    drill.rounds[0].reasoning = "我认为是发送端"
+    drill.rounds[0].feedback = Feedback(pattern="概念混淆", feedback="观察通知方")
+    drill.version = 2
+    assert learning.save_drill(drill)
+    for name in ["get_drill_history", "get_teaching_history"]:
+        result = _run(_agent(tmp_path), name, {"concept": "窗口"})[0]
+        assert "我认为是发送端" in result and "观察通知方" in result
+
+
+@pytest.mark.parametrize(
+    ("name", "args", "instruction"),
+    [
+        ("evaluate_explanation", {"concept": "窗口", "explanation": "由接收方通告"}, "验证追问"),
+        ("check_solution_steps", {"problem": "1+1", "steps": "答案为3"}, "第一处"),
+        ("generate_contrast", {"left": "rwnd", "right": "cwnd"}, "最小反例"),
+    ],
+)
+def test_reflection_tools(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    args: dict[str, str],
+    instruction: str,
+) -> None:
+    from asktolearn.agents.context import ClientContext, ViewState
+    from asktolearn.services import llm
+
+    async def review(model: object, *, instructions: str, prompt: str, max_wait: int) -> str:
+        assert instruction in instructions and all(value in prompt for value in args.values())
+        return "完成复核"
+
+    monkeypatch.setattr(llm, "run_once", review)
+    agent = _agent(tmp_path)
+    assert _run(agent, name, args) == ["完成复核"]
+    results: list[Any] = []
+    with agent.override(model=_calling(name, args, results)):
+        agent.run_sync("看看", deps=ClientContext(view=ViewState(screen="exam")))
+    assert "考试中" in results[0]
+
+
+def test_exam_coach_only_uses_submitted_exams(tmp_path: Path) -> None:
+    import json
+
+    from asktolearn.bank.store import BankStore
+
+    from .test_bank_exams import start_politics_exam
+
+    bank = BankStore(tmp_path / "bank.db", tmp_path / "bank-assets")
+    agent = build_tutor_agent(Settings(llm_model="mock"), bank=bank)
+    assert "没有导入" in _run(agent, "get_exam_history", {})[0]
+    client, exam = start_politics_exam(tmp_path)
+    args = {"exam_id": exam["id"]}
+    assert _run(agent, "get_exam_history", {}) == ["[]"]
+    assert "未找到" in _run(agent, "analyze_exam_loss", args)[0]
+    url = f"/bank/exams/{exam['id']}"
+    assert (
+        client.put(
+            url + "/answers", json={"question_id": "politics-2020-3", "choice": [0]}
+        ).status_code
+        == 200
+    )
+    assert client.post(url + "/submit").status_code == 200
+    assert (
+        json.loads(_run(agent, "get_exam_history", {"subject": "politics"})[0])[0]["id"]
+        == exam["id"]
+    )
+    result = json.loads(_run(agent, "analyze_exam_loss", {**args, "offset": 2, "limit": 1})[0])
+    assert result["全卷已知失分"] == {"未作答": 12, "multiple": 2}
+    assert len(result["逐题"]) == 1 and result["逐题"][0]["失分"] == 2

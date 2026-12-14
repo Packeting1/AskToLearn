@@ -1,3 +1,4 @@
+import { StudyDate } from "./StudyDate";
 import { CalendarOutlined } from "@ant-design/icons";
 import { Alert, Button, Input } from "antd";
 import { useRef, useState } from "react";
@@ -47,8 +48,7 @@ export function DrillPlan({ report, onChanged }: { report: Drill; onChanged: () 
   return <section className="drill-plan" aria-label="安排下次复习">
     <div className="drill-actions">
       <label htmlFor="drill-plan-day">复习日期</label>
-      <Input type="date" id="drill-plan-day" min={localDate()} disabled={busy} value={day}
-        onChange={(event) => setDay(event.target.value)} />
+      <StudyDate label="复习日期" id="drill-plan-day" min={localDate()} disabled={busy} value={day} onChange={setDay} />
     </div>
     <Input.TextArea aria-label="复习任务" value={text} disabled={busy} autoSize={{ minRows: 2, maxRows: 5 }}
       onChange={(event) => setText(event.target.value)} />

@@ -69,6 +69,7 @@ export async function openReadingLibrary(factory?: IDBFactory) {
   }
 
   return {
+    close: () => db.close(),
     get: (id: string) => requestResult<ReadingDocument | undefined>(
       db.transaction(DOCUMENTS).objectStore(DOCUMENTS).get(id),
     ),

@@ -78,7 +78,7 @@ describe("BottomSheet 的下拉收起", () => {
     const header = await render(onClose);
     vi.useFakeTimers();
 
-    drag(header, 10, 260);
+    drag(header, 10, 10 + window.innerHeight * 0.35);
     act(() => vi.advanceTimersByTime(300));
     expect(onClose).toHaveBeenCalledOnce();
   });

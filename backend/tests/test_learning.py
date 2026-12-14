@@ -729,3 +729,53 @@ def test_the_new_methods_pass_cors_preflight(tmp_path: Path) -> None:
             },
         )
         assert response.status_code == 200, method
+
+
+def test_clear_study_selective_atomic_and_no_replay(tmp_path: Path) -> None:
+    from asktolearn.services.learning import QuizSnapshot
+    from asktolearn.services.plan import PlanStore
+
+    client = _client(tmp_path)
+    path = tmp_path / "memory.db"
+    learning = _learning(client)
+    plan = PlanStore(path)
+    task = plan.add("2026-12-14", "复习")
+    learning.set_profile("goal", "计算机")
+    learning.record_quiz(
+        "old", "窗口", False, snapshot=QuizSnapshot("哪一项", ["甲", "乙"], 1, 0, "说明")
+    )
+    for categories in [[], ["plan", "other"], "learning"]:
+        assert client.post("/learning/clear", json={"categories": categories}).status_code == 422
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "CREATE TRIGGER fail BEFORE DELETE ON plan_items "
+            "BEGIN SELECT RAISE(ABORT, 'failed'); END"
+        )
+    with pytest.raises(sqlite3.IntegrityError):
+        learning.clear_categories({"plan", "learning"})
+    assert learning.stats().attempts == 1 and plan.get(task.id)
+    with sqlite3.connect(path) as db:
+        db.execute("DROP TRIGGER fail")
+    assert (
+        client.post("/learning/clear", json={"categories": ["learning", "plan"]}).status_code == 204
+    )
+    assert not learning.record_quiz("old", "窗口", False)
+    assert learning.stats().attempts == 0 and not plan.get(task.id)
+    assert learning.open_mistakes() == 1 and learning.profile()
+    assert learning.record_quiz("new", "窗口", True)
+    assert client.post("/learning/clear", json={"categories": ["mistakes"]}).status_code == 204
+    assert not learning.open_mistakes() and learning.stats().attempts == 1
+    assert (
+        client.post(
+            "/learning/clear", json={"categories": ["learning", "mistakes", "plan"]}
+        ).status_code
+        == 204
+    )
+    assert not learning.stats().attempts and learning.profile()
+
+
+def test_clear_requires_token(tmp_path: Path) -> None:
+    response = _client(tmp_path, access_token="private").post(
+        "/learning/clear", json={"categories": ["learning"]}
+    )
+    assert response.status_code == 401

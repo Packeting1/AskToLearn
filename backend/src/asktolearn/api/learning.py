@@ -8,7 +8,7 @@ import logging
 import sqlite3
 from collections.abc import Mapping, Sequence
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
@@ -81,6 +81,15 @@ def _get_learning(services: Annotated[Services, Depends(get_services)]) -> Learn
     if services.learning is None:
         raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, "后端没有开启记忆功能")
     return services.learning
+
+
+class ClearData(BaseModel):
+    categories: set[Literal["learning", "mistakes", "plan"]] = Field(min_length=1)
+
+
+@router.post("/clear", status_code=204)
+def clear_data(body: ClearData, learning: Annotated[LearningStore, Depends(_get_learning)]) -> None:
+    learning.clear_categories(set(body.categories))
 
 
 def _check_key(key: str) -> None:

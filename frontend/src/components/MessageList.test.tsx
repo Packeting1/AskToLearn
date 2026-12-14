@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 import type { UIMessage } from "ai";
+import { IDBFactory } from "fake-indexeddb";
+import { openHistory } from "../lib/history";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -654,3 +656,45 @@ describe("回答的操作栏、追问与编辑提问", () => {
   });
 });
 
+
+it("针对性短练仅在接受后打开，并携带学习目标", () => {
+  const onAction = vi.fn(() => true);
+  const onToolOutput = vi.fn();
+  const node = render([assistant("a", [{ type: "dynamic-tool", toolName: "start_targeted_drill", toolCallId: "drill", state: "input-available", input: { topic: "窗口", objective: "辨析 rwnd" } }])], { onAction, onToolOutput });
+  expect(node.textContent).toContain("辨析 rwnd");
+  expect(onAction).not.toHaveBeenCalled();
+  act(() => node.querySelector<HTMLButtonElement>(".action-buttons button")!.click());
+  expect(onAction).toHaveBeenCalledWith(expect.objectContaining({ concepts: ["窗口"], objective: "辨析 rwnd" }));
+  expect(onToolOutput).toHaveBeenCalledWith(expect.anything(), { accepted: true });
+});
+
+it("不预览可直接拒绝本机检索，输出不含原文", () => {
+  const onToolOutput = vi.fn();
+  const node = render([assistant("a", [{ type: "dynamic-tool", toolName: "search_learning_history", toolCallId: "s", state: "input-available", input: { query: "窗口" } }])], { onToolOutput });
+  expect(node.textContent).toContain("本机预览");
+  expect(onToolOutput).not.toHaveBeenCalled();
+  act(() => node.querySelectorAll<HTMLButtonElement>(".action-buttons button")[1].click());
+  expect(onToolOutput).toHaveBeenCalledWith(expect.anything(), { skipped: true });
+});
+
+
+it("本机摘录仅在预览后明确确认才发出，恢复会话不再读取", async () => {
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  try {
+    const store = openHistory();
+    await store.save({ id: "history", updatedAt: 1, messages: [user("old", "我以为 rwnd 指发送窗口")] });
+    const onToolOutput = vi.fn();
+    const part = { type: "dynamic-tool", toolName: "search_learning_history", toolCallId: "s", input: { query: "rwnd" } } as const;
+    const node = render([assistant("a", [{ ...part, state: "input-available" }])], { onToolOutput });
+    const send = () => node.querySelector<HTMLButtonElement>(".action-buttons button")!.click();
+    act(send);
+    await vi.waitFor(() => expect(node.textContent).toContain("我以为 rwnd 指发送窗口"));
+    expect(onToolOutput).not.toHaveBeenCalled();
+    act(send);
+    expect(onToolOutput).toHaveBeenCalledExactlyOnceWith(expect.anything(), { excerpts: [expect.stringContaining("学生「我以为 rwnd 指发送窗口」")] });
+    const saved = render([assistant("a", [{ ...part, state: "output-available", output: onToolOutput.mock.calls[0][1] }])], { onToolOutput });
+    expect(saved.textContent).toContain("已分享 1 段摘录");
+    expect(saved.querySelector(".action-buttons")).toBeNull();
+    expect(onToolOutput).toHaveBeenCalledOnce();
+  } finally { vi.unstubAllGlobals(); }
+});

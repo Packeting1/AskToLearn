@@ -34,6 +34,9 @@ def recommend(
     exclude: Collection[str] = (),
     askable: bool = False,
     rng: random.Random | None = None,
+    purpose: str = "reinforcement",
+    exclude_seen: bool = False,
+    keyword: str = "",
 ) -> Recommendation:
     """`focus` 是薄弱 / 到期知识点的名字，越靠前越该练。
 
@@ -43,6 +46,11 @@ def recommend(
     rng = rng or random.Random()
     wanted = {canonical(name) for name in focus[:MAX_FOCUS] if name}
     pool = bank.recommend_pool(subject=subject, askable=askable)
+    if exclude_seen:
+        pool = [x for x in pool if x[3] is None]
+    if keyword:
+        hits = {q.id for q in bank.search_keywords(keyword, subject=subject, limit=100)}
+        pool = [x for x in pool if x[0] in hits]
     topics = {key: shown for _, key, shown, _ in pool if key in wanted}
     open_items = [item for item in pool if item[3] != 1 and item[0] not in exclude]
     if not open_items:
@@ -53,6 +61,26 @@ def recommend(
     weak.sort(key=lambda item: (item[3] != 0, rng.random()))
     rest = [item for item in open_items if item[1] not in topics]
     rng.shuffle(rest)
+    if purpose in ("diagnostic", "transfer", "prerequisite"):
+        weak.sort(key=lambda x: x[3] is not None)
+    elif purpose in ("confidence", "retention"):
+        weak = [x for x in pool if x[1] in topics and x[0] not in exclude]
+        weak.sort(key=lambda x: (x[3] is None, rng.random()))
+    elif purpose == "exam":
+        rng.shuffle(weak)
+    elif purpose in ("speed", "discrimination"):
+        candidates = bank.find_by_ids([x[0] for x in weak[:80]])
+        weak.sort(
+            key=lambda x: (
+                (
+                    len(candidates[x[0]].stem)
+                    if purpose == "speed"
+                    else -len(candidates[x[0]].options)
+                )
+                if x[0] in candidates
+                else 100000
+            )
+        )
     ids = [item[0] for item in (weak + rest)[:limit]]
     found = bank.find_by_ids(ids)
     return Recommendation(

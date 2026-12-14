@@ -7,6 +7,7 @@ import {
   MenuOutlined,
   PlusOutlined,
 } from "@ant-design/icons";
+import zhCN from "antd/locale/zh_CN";
 import { App as AntApp, Badge, Button, ConfigProvider, Drawer, theme } from "antd";
 import type { UIMessage } from "ai";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -119,7 +120,7 @@ const SurveyFlow = lazy(() => import("./components/survey/SurveyFlow").then(({ S
 function DeferredViewLoading() {
   return (
     <div className="deferred-view-loading">
-      <LoadingBlock className="deferred-view-loading-card" label="\u6b63\u5728\u6253\u5f00\u754c\u9762\u2026" />
+      <LoadingBlock className="deferred-view-loading-card" label="正在打开界面…" />
     </div>
   );
 }
@@ -786,7 +787,7 @@ function Workspace({
     }
     if (name === "start_review") {
       const topic = suggestion?.concepts?.[0] ?? summary.dueNames[0] ?? summary.weakTopics[0];
-      openPractice({ topic, source: topic ? "本次复习考点" : undefined });
+      openPractice({ topic, excerpt: suggestion?.objective, source: suggestion?.objective ? `短练目标 · ${topic}` : topic ? "本次复习考点" : undefined });
       return true;
     }
     if (plan.kind === "conversation") {
@@ -1549,6 +1550,7 @@ function Workspace({
               : undefined
           }
           onClearHistory={() => void clearHistory()}
+          onStudyCleared={() => { setPractice(undefined); refreshLearning(); }}
           focus={settingsFocus}
           onFocusUsed={clearSettingsFocus}
         /></Suspense>
@@ -1712,6 +1714,8 @@ export default function App() {
 
   return (
     <ConfigProvider
+      locale={zhCN}
+      button={{ autoInsertSpace: false }}
       // 所有 Modal / confirm 默认在视口正中，不贴着顶部。
       modal={{ centered: true }}
       theme={{

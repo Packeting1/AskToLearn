@@ -18,7 +18,8 @@ import type { TodayPlan } from "../lib/plan";
 import type { DailyWrapText } from "../lib/wrap";
 import { askNote, isEmptyBoard, parseMindmap, parseVisual } from "../lib/clientTools";
 import type { ConversationSummary } from "../lib/history";
-import { type AnswerBlock, type ToolCall, answerBlocks, imagesOf, textOf } from "../lib/messages";
+import { LocalStudyCard } from "./LocalStudyCard";
+import { LOCAL_STUDY, type AnswerBlock, type ToolCall, answerBlocks, imagesOf, textOf } from "../lib/messages";
 import { FOLLOW_UPS, followUpTarget } from "../lib/followUps";
 import { outgoingMessage, splitQuote } from "../lib/quote";
 import { waitingLabel } from "../lib/duration";
@@ -37,6 +38,7 @@ import { TodayPlanCard } from "./TodayPlanCard";
 import { VisualFrame } from "./VisualFrame";
 
 interface MessageListProps {
+  sessionId?: string;
   messages: UIMessage[];
   status: ChatStatus;
   capabilities: Capabilities;
@@ -223,6 +225,25 @@ function FollowUps({ onPick }: { onPick: (text: string) => void }) {
 }
 
 const TOOL_TITLES: Record<string, string> = {
+  answer_history: "核对作答记录",
+  search_notebook: "检索收藏",
+  pick_weak_questions: "挑选练习题",
+  analyze_mistakes: "分析错答模式",
+  get_concept_mastery: "查看掌握情况",
+  check_prerequisites: "检查前置知识",
+  compare_performance: "对比学习表现",
+  get_drill_history: "回顾短练",
+  get_study_context: "了解当前学习进度",
+  evaluate_explanation: "评估复述",
+  check_solution_steps: "核对解题步骤",
+  generate_contrast: "辨析易混概念",
+  get_review_queue: "安排到期复习",
+  get_exam_history: "查看已交试卷",
+  analyze_exam_loss: "分析试卷失分",
+  optimize_study_plan: "预览计划调整",
+  get_teaching_history: "回顾讲解反馈",
+  get_unresolved_questions: "整理待解决疑问",
+  manage_learning_memory: "更新学习记忆",
   web_search: "联网搜索",
   web_fetch: "打开网页",
   view_board: "查看画板",
@@ -331,6 +352,7 @@ function ToolChain({ items }: { items: ToolCall[] }) {
 }
 
 interface AnswerPartProps {
+  sessionId?: string;
   block: AnswerBlock;
   streaming: boolean;
   restoredToolIds: ReadonlySet<string>;
@@ -341,6 +363,7 @@ interface AnswerPartProps {
 }
 
 function AnswerPart({
+  sessionId,
   block,
   streaming,
   restoredToolIds,
@@ -405,16 +428,26 @@ function AnswerPart({
         const mindmap = parseMindmap(block.tool.input);
         return <MindMap title={mindmap?.title ?? "思维导图"} root={mindmap?.root} />;
       }
-      if (block.tool.name === "propose_action") {
-        const suggestion = parseAction(block.tool.input);
+      if (LOCAL_STUDY.has(block.tool.name)) {
+        return <LocalStudyCard key={block.tool.key} tool={block.tool} sessionId={sessionId} onOutput={onToolOutput} />;
+      }
+      if (block.tool.name === "propose_action" || block.tool.name === "start_targeted_drill") {
+        const args = block.tool.input as { topic?: string; objective?: string } | undefined;
+        const drill = block.tool.name === "start_targeted_drill";
+        const input = drill ? {
+          action: "start_review", title: `短练 · ${args?.topic ?? ""}`,
+          detail: args?.objective, concepts: [args?.topic],
+        } : block.tool.input;
+        const suggestion = parseAction(input);
         return (
           <ActionSuggestionCard
-            tool={block.tool}
+            key={block.tool.key}
+            tool={{ ...block.tool, input }}
             onDecide={(output: ActionOutput) => {
               onToolOutput?.(block.tool, output);
               // 拒绝只回填，不用让模型接着说；接受才请外面打开那个地方。
               if (!output.accepted || !suggestion) return true;
-              return onAction?.(suggestion) ?? false;
+              return onAction?.(drill ? { ...suggestion, objective: suggestion.detail } : suggestion) ?? false;
             }}
           />
         );
@@ -479,6 +512,7 @@ function EmptyState({ starters, todayPlan, brief, dailyWrap, onStart, onAction }
 }
 
 export function MessageList({
+  sessionId,
   messages,
   status,
   capabilities,
@@ -585,6 +619,7 @@ export function MessageList({
               <div className="answer" data-message-id={message.id}>
                 {blocks.map((block, index) => (
                   <AnswerPart
+                    sessionId={sessionId}
                     key={index}
                     block={block}
                     streaming={streaming}

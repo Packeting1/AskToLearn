@@ -21,6 +21,7 @@
     "@tauri-apps/plugin-opener": "^2.7.3",
     "ai": "^7.0.185",
     "antd": "^6.7.2",
+    "dayjs": "1.11.23",
     "katex": "^0.19.1",
     "mammoth": "^1.13.0",
     "markstream-react": "^2.0.33",

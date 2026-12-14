@@ -1,3 +1,4 @@
+import { StudyDate } from "./StudyDate";
 import { DownOutlined, UpOutlined } from "@ant-design/icons";
 import { Button, Checkbox, Empty, Input, Segmented } from "antd";
 import { useEffect, useRef, useState } from "react";
@@ -234,44 +235,34 @@ function AddItem({ today, change }: { today: string; change: PlanViewProps["chan
   }
 
   return (
-    <div className="note-add plan-add">
-      <Segmented
-        aria-label="计划类型"
-        value={scope}
-        onChange={(value) => setScope(value as PlanScope)}
-        options={[
-          { label: "今天", value: "day" },
-          { label: "这个月", value: "month" },
-        ]}
-      />
-      {scope === "day" ? (
-        <Input
-          type="date"
-          aria-label="日期"
-          className="plan-date"
-          value={day}
-          onChange={(event) => setDay(event.target.value)}
+    <div className="plan-add">
+      <div className="plan-period">
+        <Segmented
+          aria-label="计划类型"
+          value={scope}
+          onChange={(value) => setScope(value as PlanScope)}
+          options={[
+            { label: "今天", value: "day" },
+            { label: "这个月", value: "month" },
+          ]}
         />
-      ) : (
+        <StudyDate className="plan-date" month={scope === "month"}
+          label={scope === "day" ? "日期" : "月份"}
+          value={scope === "day" ? day : month} onChange={scope === "day" ? setDay : setMonth} />
+      </div>
+      <div className="plan-entry">
         <Input
-          type="month"
-          aria-label="月份"
-          className="plan-date"
-          value={month}
-          onChange={(event) => setMonth(event.target.value)}
+          aria-label="新计划"
+          value={text}
+          maxLength={PLAN_TEXT_MAX}
+          placeholder={scope === "day" ? "加一项今天要做的" : "加一条这个月的目标"}
+          onChange={(event) => setText(event.target.value)}
+          onPressEnter={add}
         />
-      )}
-      <Input
-        aria-label="新计划"
-        value={text}
-        maxLength={PLAN_TEXT_MAX}
-        placeholder={scope === "day" ? "加一项今天要做的" : "加一条这个月的目标"}
-        onChange={(event) => setText(event.target.value)}
-        onPressEnter={add}
-      />
-      <Button onClick={add} disabled={!ready}>
-        添加
-      </Button>
+        <Button onClick={add} disabled={!ready}>
+          添加
+        </Button>
+      </div>
     </div>
   );
 }

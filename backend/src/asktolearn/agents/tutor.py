@@ -85,7 +85,7 @@ def build_memory_instructions(store: MemoryStore) -> str | None:
     """
     lines: list[str] = []
     used = 0
-    for note in reversed(store.list_notes()):
+    for note in reversed(store.active_notes()):
         if len(lines) >= MAX_MEMORY_NOTES or used + len(note.text) > MAX_MEMORY_CHARS:
             break
         used += len(note.text)

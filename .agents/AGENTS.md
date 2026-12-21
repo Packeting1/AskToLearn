@@ -22,6 +22,7 @@
 
 ## 通用
 
+- 提交消息用中文，不带 `Co-authored-by` 这类自动署名的尾巴（用户要求关掉；`~/.factory/settings.json` 的 `includeCoAuthoredByDroid` 也是 `false`）。
 - 改动小而聚焦；不顺手重构无关代码；新增依赖前先确认必要。
 - Python 完整类型标注，通过 `ruff` 和 `pyright`；异步优先（FastAPI + `async`）。
 - TypeScript `strict`、ESLint；不用 `any`，确需时写明原因。

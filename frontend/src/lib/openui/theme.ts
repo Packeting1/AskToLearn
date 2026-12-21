@@ -1,32 +1,27 @@
-import { createTheme } from "@openuidev/react-ui";
+import type { Theme } from "@openuidev/intelligent-ui-library";
 
 const FONT = `-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif`;
 
-/** iOS 系统色：图表按这个顺序取色，深浅色下都够清楚。 */
-const CHART_COLORS = ["#007aff", "#ff9500", "#34c759", "#af52de", "#ff3b30", "#5ac8fa", "#ffcc00", "#ff2d55"];
-
 /**
- * 把 OpenUI 的设计 token 对到本项目的 token（见 App.css）。值是 CSS 变量，随深浅色自动换；
- * 没写的 token 用 OpenUI 自带的（深色时 ThemeProvider 换成它的深色默认值）。
+ * 把组件库的设计 token 对到本项目的 token（见 App.css）。值是 CSS 变量，随深浅色自动换，
+ * 所以深浅两套主题共用这一份；没写的 token 用组件库自带的。
+ * 文字、卡片底和描边跟着 react-components 的键走，图表色、强调色用组件库自己的 intelligent* 键。
  */
-export const studyTheme = createTheme({
-  background: "var(--bg)",
+export const studyTheme: Theme = {
   foreground: "var(--panel)",
-  popoverBackground: "var(--panel)",
   textNeutralPrimary: "var(--label)",
   textNeutralSecondary: "var(--muted)",
-  textNeutralTertiary: "var(--label-tertiary)",
-  textNeutralLink: "var(--accent)",
-  textBrand: "var(--accent)",
-  textAccentPrimary: "var(--label-on-accent)",
-  interactiveAccentDefault: "var(--accent)",
-  interactiveAccentHover: "color-mix(in srgb, var(--accent) 85%, transparent)",
-  interactiveAccentPressed: "color-mix(in srgb, var(--accent) 70%, black)",
-  interactiveAccentDisabled: "color-mix(in srgb, var(--accent) 40%, transparent)",
-  borderDefault: "var(--separator-hairline)",
-  fontBody: FONT,
-  fontHeading: FONT,
-  fontLabel: FONT,
-  fontNumbers: FONT,
-  defaultChartPalette: CHART_COLORS,
-});
+  intelligentFont: FONT,
+  intelligentInfo: "var(--accent)",
+  intelligentInfoSoft: "color-mix(in srgb, var(--accent) 12%, transparent)",
+  intelligentFocus: "var(--accent)",
+  intelligentRangeThumb: "var(--accent)",
+  intelligentBorder: "var(--separator-hairline)",
+  // iOS 系统色：图表按这个顺序取色，深浅色下都够清楚。
+  intelligentChart1: "#007aff",
+  intelligentChart2: "#ff9500",
+  intelligentChart3: "#34c759",
+  intelligentChart4: "#af52de",
+  intelligentChart5: "#ff3b30",
+  intelligentChart6: "#5ac8fa",
+};

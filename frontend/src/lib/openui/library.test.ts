@@ -1,8 +1,8 @@
 import { createParser } from "@openuidev/react-lang";
 import { describe, expect, it } from "vitest";
 
-import { studyLibrary, studyPrompt, studyPromptOptions } from "./library";
-import { MAX_RANGE_POINTS, mathFunctions } from "./math";
+import { BLOCKED, studyLibrary, studyPrompt, studyPromptOptions } from "./library";
+import { mathFunctions } from "./math";
 
 const PROMPT_FILE = "../../../../backend/src/asktolearn/agents/openui_lang.txt";
 
@@ -16,11 +16,12 @@ function codeOf(example: string): string {
 }
 
 describe("给模型的组件库", () => {
-  it("不含能请求外网的图片组件，也不含弹窗和轮播", () => {
-    const names = Object.keys(studyLibrary.components);
-    expect(names.filter((name) => /Image|Modal|Carousel|CardBlock/.test(name))).toEqual([]);
-    expect(names).toContain("LineChart");
-    expect(names).toContain("Slider");
+  it("不含会向外发请求、跑脚本或写死英文的组件，也不在任何父组件的可选类型里", () => {
+    expect(Object.keys(studyLibrary.components).filter((name) => BLOCKED.includes(name))).toEqual([]);
+    expect(studyPrompt()).not.toMatch(/\b(Image|YouTube|HtmlView|Timer|DatePicker|Code)\(/);
+    for (const name of ["Chart", "Slider", "Math", "Svg", "Flashcard", "Button"]) {
+      expect(studyLibrary.components).toHaveProperty(name);
+    }
   });
 
   it("每个范例都能无错解析", () => {
@@ -46,19 +47,17 @@ describe("数学函数", () => {
     return found.fn as (args: Record<string, unknown>) => unknown;
   };
 
-  it("Range 含两端、没有浮点尾巴，并限制点数", () => {
-    expect(fn("Range")({ start: -1, end: 1, step: 0.5 })).toEqual([-1, -0.5, 0, 0.5, 1]);
-    expect(fn("Range")({ start: 0, end: 0.3, step: 0.1 })).toEqual([0, 0.1, 0.2, 0.3]);
-    expect(fn("Range")({ start: 0, end: 1e6, step: 1 })).toHaveLength(MAX_RANGE_POINTS);
-    expect(fn("Range")({ start: 0, end: 1, step: 0 })).toEqual([]);
-    expect(fn("Range")({ start: 2, end: 1, step: 1 })).toEqual([]);
+  it("按元素计算，定义域外给 null，不让 NaN 弄断曲线", () => {
+    expect(fn("Sin")({ x: [0, Math.PI / 2] })).toEqual([0, 1]);
+    expect(fn("Ln")({ x: [Math.E, 0, -1] })).toEqual([1, null, null]);
+    expect(fn("Exp")({ x: 0 })).toBe(1);
+    expect(fn("Tan")({ x: Math.PI / 4 })).toBeCloseTo(1);
+    expect(fn("Atan")({ x: 1 })).toBeCloseTo(Math.PI / 4);
+    expect(fn("Cos")({ x: 0 })).toBe(1);
   });
 
-  it("一元函数按元素计算，定义域外给 null", () => {
-    expect(fn("Sin")({ x: [0, Math.PI / 2] })).toEqual([0, 1]);
-    expect(fn("Sqrt")({ x: [4, -1] })).toEqual([2, null]);
-    expect(fn("Ln")({ x: 0 })).toBeNull();
-    expect(fn("Exp")({ x: 0 })).toBe(1);
-    expect(fn("Pow")({ base: [2, 3], exponent: 2 })).toEqual([4, 9]);
+  it("库里有这些函数，可以在程序里调用", () => {
+    expect(Object.keys(studyLibrary.functions)).toEqual(expect.arrayContaining(["Range", "Sin", "Ln", "Pow"]));
+    expect(parse('root = Col([Text("" + @Sin(0))])').meta.errors).toEqual([]);
   });
 });

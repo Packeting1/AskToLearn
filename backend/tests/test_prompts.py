@@ -48,11 +48,14 @@ def test_the_basic_sections_are_always_there() -> None:
 
 def test_the_generative_ui_section_carries_the_component_reference() -> None:
     # 参考文件由前端组件库生成；这里只确认它被读进来、并且限制了会外泄数据的组件。
-    assert "root = Stack(" in prompts.GENERATIVE_UI
+    assert "root = Col(" in prompts.GENERATIVE_UI
     assert "@ToAssistant" in prompts.GENERATIVE_UI
     assert "```openui" in prompts.GENERATIVE_UI
     assert "一次回答最多一个围栏" in prompts.GENERATIVE_UI
-    assert "ImageBlock(" not in prompts.GENERATIVE_UI
+    assert "Svg(" in prompts.GENERATIVE_UI
+    assert "Math(" in prompts.GENERATIVE_UI
+    for blocked in ("Image(", "YouTube(", "HtmlView(", "Timer(", "DatePicker(", "Code("):
+        assert blocked not in prompts.GENERATIVE_UI
 
 
 def test_the_board_section_needs_vision() -> None:

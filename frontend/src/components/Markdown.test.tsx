@@ -48,7 +48,7 @@ describe("Markdown", () => {
   });
 
   it("openui 围栏交给生成式界面，不当成代码块显示", () => {
-    const html = render("先看图：\n\n```openui\nroot = Stack([])\n```\n\n再看结论。");
+    const html = render("先看图：\n\n```openui\nroot = Col([])\n```\n\n再看结论。");
     expect(html).toContain('class="genui"');
     expect(html).not.toContain("root = Stack");
     expect(html).toContain("再看结论");

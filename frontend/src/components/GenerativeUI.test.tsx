@@ -29,12 +29,12 @@ const LOAD = { timeout: 15_000 };
 vi.setConfig({ testTimeout: 20_000 });
 
 describe("GenerativeUI", () => {
-  it("渲染 openui-lang，按钮把话当作学生的下一条提问", async () => {
+  it("\u6E32\u67D3 openui-lang\uFF0C\u6309\u94AE\u628A\u8BDD\u5F53\u4F5C\u5B66\u751F\u7684\u4E0B\u4E00\u6761\u63D0\u95EE", async () => {
     const onAsk = vi.fn();
     const code = [
-      "root = Stack([t, b])",
-      't = TextContent("洛必达法则")',
-      'b = Button("再举个例子", @ToAssistant("再举一个同阶无穷小的例子"))',
+      "root = Col([t, b])",
+      't = Title("\u6D1B\u5FC5\u8FBE\u6CD5\u5219")',
+      'b = Button("\u518D\u4E3E\u4E2A\u4F8B\u5B50", @ToAssistant("\u518D\u4E3E\u4E00\u4E2A\u540C\u9636\u65E0\u7A77\u5C0F\u7684\u4F8B\u5B50"))',
     ].join("\n");
     const view = await mount(
       <GenerativeActionsProvider onAsk={onAsk}>
@@ -42,53 +42,57 @@ describe("GenerativeUI", () => {
       </GenerativeActionsProvider>,
     );
 
-    await vi.waitFor(() => expect(view.textContent).toContain("洛必达法则"), LOAD);
-    const button = [...view.querySelectorAll("button")].find((item) => item.textContent === "再举个例子");
+    await vi.waitFor(() => expect(view.textContent).toContain("\u6D1B\u5FC5\u8FBE\u6CD5\u5219"), LOAD);
+    const button = [...view.querySelectorAll("button")].find((item) => item.textContent === "\u518D\u4E3E\u4E2A\u4F8B\u5B50");
     await act(async () => button?.click());
 
-    expect(onAsk).toHaveBeenCalledWith("再举一个同阶无穷小的例子");
+    expect(onAsk).toHaveBeenCalledWith("\u518D\u4E3E\u4E00\u4E2A\u540C\u9636\u65E0\u7A77\u5C0F\u7684\u4F8B\u5B50");
   });
 
-  it("滑块和曲线（@Range / @Each / 绑定变量）能一起画出来", async () => {
+  it("\u6ED1\u5757\u7ED1\u5B9A\u53D8\u91CF\uFF1A\u62D6\u52A8\u540E\u6587\u5B57\u8DDF\u7740\u53D8\uFF0C\u66F2\u7EBF\uFF08@Range / @Each\uFF09\u4E5F\u753B\u5F97\u51FA\u6765", async () => {
     const code = [
-      "root = Stack([amp, chart])",
-      "$a = [2]",
-      'amp = Slider("a", "continuous", 1, 3, 1, [2], "振幅", null, $a)',
-      'chart = LineChart(labels, [Series("y", ys)], "natural")',
-      "xs = @Range(0, 2, 1)",
-      'labels = @Each(xs, "x", "" + x)',
-      'ys = @Each(xs, "x", $a[0] * x)',
+      "root = Col([amp, now, chart])",
+      "$a = 1",
+      'amp = Slider($a, 1, 3, 1, "\u632F\u5E45")',
+      'now = Text("a = " + $a)',
+      'chart = Chart("line", rows, "x", ["y"])',
+      'rows = @Each(@Range(0, 3, 1), "x", {x: x, y: $a * x})',
     ].join("\n");
     const view = await mount(<GenerativeUI code={code} streaming={false} />);
 
-    await vi.waitFor(() => expect(view.textContent).toContain("振幅"), LOAD);
-    expect(view.querySelector('[role="slider"]')).not.toBeNull();
-    expect(view.querySelector(".recharts-wrapper, svg")).not.toBeNull();
+    await vi.waitFor(() => expect(view.textContent).toContain("a = 1"), LOAD);
+    expect(view.querySelector('svg[role="img"]')).not.toBeNull();
+    const slider = view.querySelector<HTMLInputElement>('input[type="range"]');
+    expect(slider).not.toBeNull();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(slider, "3");
+      slider?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await vi.waitFor(() => expect(view.textContent).toContain("a = 3"), LOAD);
   });
 
-  it("公式写成 $$…$$、反斜杠写两次，TextContent / Callout / Steps 里都渲染", async () => {
+  it("\u516C\u5F0F\u5199\u5728 Math \u91CC\u3001\u53CD\u659C\u6760\u5199\u4E24\u6B21\uFF1B\u5757\u7EA7\u548C\u884C\u5185\u90FD\u6E32\u67D3", async () => {
     const code = [
-      "root = Stack([t, c, s])",
-      't = TextContent("$$x^2$$")',
-      'c = Callout("info", "提醒", "正文 $$\\\\frac{1}{2}$$")',
-      's = Steps([StepsItem("一", "$$\\\\tan x$$")])',
+      "root = Col([m, t])",
+      'm = Math("x^2")',
+      't = Text(["\u5DF2\u77E5 ", Math("\\\\frac{1}{2}", true), " \u8FDE\u7EED"])',
     ].join("\n");
     const view = await mount(<GenerativeUI code={code} streaming={false} />);
 
-    await vi.waitFor(() => expect(view.querySelectorAll(".katex")).toHaveLength(3), LOAD);
+    await vi.waitFor(() => expect(view.querySelectorAll(".katex")).toHaveLength(2), LOAD);
     const sources = [...view.querySelectorAll("annotation")].map((item) => item.textContent);
-    expect(sources).toEqual(["x^2", "\\frac{1}{2}", "\\tan x"]);
+    expect(sources).toEqual(["x^2", "\\frac{1}{2}"]);
   });
 
   it("写完仍画不出来（根没有）时把代码摆出来，不留空白", async () => {
-    const code = 'title = TextContent("没有 root")';
+    const code = 'title = Text("没有 root")';
     const view = await mount(<GenerativeUI code={code} streaming={false} />);
 
     await vi.waitFor(() => expect(view.querySelector("pre.code-plain")?.textContent).toBe(code), LOAD);
   });
 
   it("还在流式、根没写到时显示「正在生成界面」，不显示半截代码", async () => {
-    const view = await mount(<GenerativeUI code={'title = TextContent("先写了别的")'} streaming />);
+    const view = await mount(<GenerativeUI code={'title = Text("先写了别的")'} streaming />);
 
     await vi.waitFor(() => expect(view.textContent).toContain("正在生成界面"), LOAD);
     expect(view.querySelector("pre")).toBeNull();

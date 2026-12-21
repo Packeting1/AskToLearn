@@ -8,7 +8,7 @@
 
 - 客户端优先适配 iPad 和分屏窗口，Windows 桌面端共用工作区布局。iPad 端只需配置后端地址和访问令牌。
 - 在「资料」导入 PDF、DOCX 或图片，可从笔记回到摘录所在的 PDF 页。打开「学习 → AI 短练」，或选中讲义文字，按回忆、解释、迁移的顺序练两题。改动和验证记录见[产品改进跟踪](docs/PRODUCT-PROGRESS.md)。
-- 已完成：前后端脚手架；文字 / 图片提问 → 流式回答（markstream 渲染 Markdown、代码、LaTeX）；访问令牌；可配置后端地址；STT 语音输入、TTS 边生成边朗读（变速不变调、公式转中文）；联网搜索与网页抓取；按条思考强度；`/capabilities` 能力探测；配置页 `/admin`（保存即热更新）；长期记忆；长对话压缩；教学工具（出题卡、询问卡、看画板、思维导图、讲解细度）；生成式界面（回答里的 ```openui 围栏渲染成图表 / 可拖动滑块的曲线 / 表格 / 分步卡片 / 可点的小测验）；作答记录、FSRS 掌握度、错题本、学生画像；题库（导入 / 校对 / 统计 / 判分 / 检索 / 语义检索）、主观题批改、模拟考试；笔记本、学习计划（日 / 月、进度、AI 评价）、问卷与学习分析、AI 建议卡、会话学科分组；界面已统一到 iOS 设计语言（antd 6 + `@ant-design/x` 2）。
+- 已完成：前后端脚手架；文字 / 图片提问 → 流式回答（markstream 渲染 Markdown、代码、LaTeX）；访问令牌；可配置后端地址；STT 语音输入、TTS 边生成边朗读（变速不变调、公式转中文）；联网搜索与网页抓取；按条思考强度；`/capabilities` 能力探测；配置页 `/admin`（保存即热更新）；长期记忆；长对话压缩；教学工具（出题卡、询问卡、看画板、思维导图、讲解细度）；生成式界面（回答里的 ```openui 围栏渲染成图表 / 可拖动滑块的曲线和几何图 / 表格 / 分步卡片 / 翻转记忆卡 / 可点的小测验）；作答记录、FSRS 掌握度、错题本、学生画像；题库（导入 / 校对 / 统计 / 判分 / 检索 / 语义检索）、主观题批改、模拟考试；笔记本、学习计划（日 / 月、进度、AI 评价）、问卷与学习分析、AI 建议卡、会话学科分组；界面已统一到 iOS 设计语言（antd 6 + `@ant-design/x` 2）。
 - 未完成：Harness 的 Guardrails 与 Planning、sidecar 打包（桌面端需手动先启动后端）、令牌安全存储（现在存前端 localStorage）。
 - 已决定：LLM 用 OpenCode Go 上的 `deepseek-v4.1-flash`（思考不关闭）；STT / TTS 用远程 OpenAI 兼容服务（mlx-audio：Qwen3-ASR / fish-audio-drama-3 克隆音色）；模型、厂商、密钥只在后端配置；默认离线模型 `test`（固定文本，用于调试界面）。
 - 文档与代码不一致时以代码为准，并同步更新 `README.md` 与 `AGENTS.md`。
@@ -22,7 +22,7 @@
 | 前端 | Tauri 2 + Vite + TypeScript + React，`pnpm` | AI SDK 的 `useChat` 对接后端 |
 | 组件库 | `antd` 6 + `@ant-design/x` 2 | 布局用 antd，消息 / 输入 / 会话 / 欢迎页用 x |
 | Markdown | `markstream-react` + `katex` + `stream-diffs`；代码用 x 的 `CodeHighlighter`，图表用 `Mermaid` | 见“前端 → 渲染” |
-| 生成式界面 | `@openuidev/react-lang` + `@openuidev/react-ui` | 回答里的 ```openui 围栏，见“前端 → 渲染” |
+| 生成式界面 | `@openuidev/react-lang` + `@openuidev/intelligent-ui-library` | 回答里的 ```openui 围栏，见“前端 → 渲染” |
 | 存储 | SQLite（记忆 / 学习 / 摘要 / 题库） | 对话历史在前端 IndexedDB |
 | 打包 | Tauri sidecar（PyInstaller） | iPad 不可用 |
 
@@ -38,7 +38,7 @@ FastAPI 后端
    ├─ /capabilities  → {vision, stt, tts, thinking, learning, quiz, board_view, ask_student, board_glance, bank, embedding, suggest}
    ├─ /board/glance  → 画板旁观（单轮、无工具、最低思考档）
    ├─ /classify      → 会话学科分类（政治 / 数学二 / 英语二 / 408 / 其他）
-   ├─ /suggest       → 追问建议（最多 3 条短问句）
+   ├─ /suggest       → 追问建议（最多 3 条短问句，方向错开）
    ├─ /bank          → 题库：试卷 / 题目 / 统计 / 作答 / 批改 / 模拟考 / 检索
    ├─ /learning /memory /notebook /plan /survey /learning/analysis → 学习类数据
    ├─ /admin         → 配置页 + /admin/api
@@ -191,7 +191,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 
 ### 追问建议 / 学科分类 / 画板旁观
 
-- `/suggest`：最近 6 条文字消息 + 画像 / 薄弱点 → 结构化 `{questions}`，最多 3 条、每条 ≤18 字、点到具体对象；`run_once` + 最低思考档 + 10 秒超时；失败 503，前端静默。前端按“最后一条回答的 id”存结果，同一条只请求一次。
+- `/suggest`：最近 6 条文字消息 + 画像 / 薄弱点 → 结构化 `{questions}`，最多 3 条、每条 ≤18 字、点到具体对象，方向错开（追问细节 / 要例子或换讲法 / 请你出题练习），追问不写死在前端；`run_once` + 最低思考档 + 10 秒超时；失败 503，前端静默。前端按“最后一条回答的 id”存结果，同一条只请求一次。
 - `/classify`：`{text ≤2000, title?}` → `{subject, topic, confidence, source}`。模型优先，失败 / 超时（8 秒）/ 校验失败退回关键词启发式；不写库、不记记忆。前端任何失败都当 `null`。
 - `/board/glance`：要 vision；收 data URI 图片 + 可选题干 / 上下文，单轮无工具无记忆、最低思考档、20 秒超时；只指第一处明显错误，没可核对内容回 `OK` → `{note: null}`。同一进程两次至少隔 10 秒（429）。
 
@@ -340,10 +340,10 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 显式引入 `markstream-react/index.css` 和 `katex/dist/katex.min.css`。
 - 代码块 / Mermaid 用 `setCustomComponents` 换成 x 的 `CodeHighlighter`（`prismLightMode={false}`）和懒加载的 `Mermaid`；围栏没写语言当纯文本。
 - markstream 根节点的 `content-visibility: auto` 已在 `App.css` 覆盖。
-- 生成式界面（`components/GenerativeUI.tsx`、`lib/openui/`）：模型在回答里写 ```openui 围栏（openui-lang，[OpenUI](https://github.com/thesysdev/openui)），`Markdown.tsx` 的 `CodeBlock` 认出围栏后用懒加载的 `GenerativeRenderer`（约 1.2MB 单独分包）渲染；流式中未写完显示“正在生成界面”，写完仍画不出或渲染报错就退回成代码块。
-  - 组件白名单在 `lib/openui/library.ts`（排除 Image / Modal / Carousel 等能发请求或太花哨的）；给模型的组件参考由它生成成 `backend/src/asktolearn/agents/openui_lang.txt`，前端测试用文件快照保证两边一致，改了组件库要 `pnpm exec vitest run src/lib/openui -u` 重新生成并提交。`Callout` / `Steps` 在 `lib/openui/overrides.tsx` 里换成带 KaTeX 的渲染，`lib/openui/math.ts` 提供 `@Range` / `@Sin` 等函数，主题变量映射在 `lib/openui/theme.ts`。
+- 生成式界面（`components/GenerativeUI.tsx`、`lib/openui/`）：模型在回答里写 ```openui 围栏（openui-lang，[OpenUI](https://github.com/thesysdev/openui)），`Markdown.tsx` 的 `CodeBlock` 认出围栏后用懒加载的 `GenerativeRenderer`（约 1.1MB 单独分包）渲染；流式中未写完显示“正在生成界面”，写完仍画不出或渲染报错就退回成代码块。
+  - 组件库是 thesys 的 [`@openuidev/intelligent-ui-library`](https://github.com/thesysdev/open-intelligent-ui)（版式、文字、公式、表单控件、图表、表格、翻转卡、SVG 绘图和 59 个 `@函数`），`lib/openui/library.ts` 在它的基础上用 `extend` 去掉不放行的组件：Image / YouTube（地址由模型写，能当外发通道）、HtmlView（在 iframe 里跑模型写的脚本）、Timer / DatePicker / Code（按钮文字是写死的英文，也不是答疑常用的）。范例、规则和中文约定也写在那里；给模型的组件参考由它生成成 `backend/src/asktolearn/agents/openui_lang.txt`，前端测试用文件快照保证两边一致，改了组件库要 `pnpm exec vitest run src/lib/openui -u` 重新生成并提交。`lib/openui/math.ts` 补 `@Sin` / `@Cos` / `@Tan` / `@Atan` / `@Exp` / `@Ln`（库自带 `@Range` / `@Pow` / `@Sqrt` 等），主题变量映射在 `lib/openui/theme.ts`。
   - 动作只走 `lib/openui/actions.ts`：`@ToAssistant` 把那句话当作学生的下一条提问（经 `GenerativeActionsProvider` 回到 `onStart`，表单内会带上字段值，最多 400 字），`@OpenUrl` 只放行 https 并交给系统浏览器；模型拿不到任何别的界面动作。
-  - 复制 / 收藏 / 朗读 / 追问建议用的正文先经 `stripGenerativeUi` 去掉围栏。注意 openui-lang 的字符串按 JSON 解析：公式要写成 `$$…$$` 且反斜杠写两次；`Slider` 步长小于 1 会被取整成 1（要小数就用整数滑块再除）。触屏上控件按 `--row-min`（44pt）放大。
+  - 复制 / 收藏 / 朗读 / 追问建议用的正文先经 `stripGenerativeUi` 去掉围栏。注意 openui-lang 的字符串按 JSON 解析：公式写在 `Math("…")`（行内 `Math("…", true)`）里，LaTeX 反斜杠要写两次。组件库内置的少量英文（`Flashcard` 的“Tap to flip”、`Select` 的“Choose…”）靠规则要求模型传中文提示。触屏上控件按 `--row-min`（44pt）放大。
 
 ### 外壳与会话
 
@@ -353,8 +353,8 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 搜索（标题 + 正文，快照高亮）：默认只在新对话旁边显示搜索按钮，点开才出现输入框，同时新对话收成「+」；关闭搜索清空关键词。结果按主会话归并。有正文命中时会定位到首条匹配的提问或回答，命中子会话时会一起打开。另有置顶、分页（每页 20）、图片编辑（旋转 / 裁剪）。
 - 输入框草稿（`lib/drafts.ts`）只存本机，停手 500ms 或切走时写入，最多保留最近 30 天的 50 条，每条文字最多 20000 字。未发送过消息的新对话在会话列表上方提供草稿入口，恢复输入文字及随草稿保存的引用，不恢复图片。单独删除草稿需要确认，清空本机全部会话会一并清空草稿。
 - 子会话（BTW）：只继承主会话到开草稿那一刻的消息（`contextCount`），第一次提问保存才建记录；不显示欢迎语，不进侧栏分组。
-- 回答操作栏：复制 / 重新生成 / 朗读 / 收藏；最后一条带“加入复习”。五个按钮统一 30×28 的圆角描边样式；收藏成功后仍可再点（后端按同会话同文字去重）。一键追问、追问建议（输入框上方一行）、就地编辑最后一条提问。
-- 只有正文（`.markdown`、用户提问、Word/PDF 文本层、输入框）可以长按选中；按钮、追问胶囊、会话标题和侧栏入口全局 `user-select: none`。触屏自绘选区也只允许从正文开始。
+- 回答操作栏：复制 / 重新生成 / 朗读 / 收藏；最后一条带“加入复习”。五个按钮统一 30×28 的圆角描边样式；收藏成功后仍可再点（后端按同会话同文字去重）。追问建议（AI 生成，输入框上方一行，三条方向错开：追问细节 / 要例子或换讲法 / 请你出题练习）、就地编辑最后一条提问。
+- 只有正文（`.markdown`、用户提问、Word/PDF 文本层、输入框）可以长按选中；按钮、追问建议、会话标题和侧栏入口全局 `user-select: none`。触屏自绘选区也只允许从正文开始。
 - 流式输出时滚轮上滚、手指下拉或 `scrollTop` 变小会立即停止自动贴底；只有回到距底部 8px 内才恢复跟随，避免边生成边把用户拽回底部。
 - 常驻导航提供对话、学习、真题、笔记、资料与设置。宽度达到 950px 时导航在左侧，其余窗口在底部。切换页面时保留主会话与输入，设置和个人资料仍使用独立面板。
 - 错误条：保留已生成正文，给“重试 / 关闭”；断网优先提示，恢复自动消失。
@@ -419,7 +419,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - API Key 只在后端（环境变量、`config.json`、系统凭据）；`.env` 与 `backend/data/` 已 gitignore。
 - 日志默认不记提问 / 回答全文。用户内容只发给配置内的服务。
 - 题库素材接口要令牌，先拒绝绝对路径和 `..`，再限制在素材目录内。
-- 生成式界面不放开 Image / Modal 等会发请求的组件；`@OpenUrl` 只放行 https；模型只能经 `@ToAssistant` 发起提问，不能直接执行界面动作。
+- 生成式界面不放开 Image / YouTube / HtmlView 等会发请求或跑脚本的组件；`@OpenUrl` 只放行 https；模型只能经 `@ToAssistant` 发起提问，不能直接执行界面动作。
 - 桌面端拦掉 WebView 右键菜单，但输入框保留；外链交给系统浏览器（`lib/links.ts`）。
 - iPad 上不能跑 Python / sidecar，只能连远程后端；桌面端 sidecar 只监听 `127.0.0.1`、随机端口、启动生成令牌传给前端。
 - 后端一旦允许非本机访问，必须有鉴权和 HTTPS。

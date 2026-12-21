@@ -4,12 +4,12 @@ import { GENERATIVE_LANGUAGES, stripGenerativeUi } from "./fence";
 
 describe("stripGenerativeUi", () => {
   it("去掉 openui 围栏，保留前后的文字", () => {
-    const text = "先看图：\n\n```openui\nroot = Stack([a])\na = TextContent(\"x\")\n```\n\n注意 a 的取值。";
+    const text = "先看图：\n\n```openui\nroot = Col([a])\na = Text(\"x\")\n```\n\n注意 a 的取值。";
     expect(stripGenerativeUi(text)).toBe("先看图：\n\n注意 a 的取值。");
   });
 
   it("没写完的围栏连同后面的内容一起去掉", () => {
-    expect(stripGenerativeUi("讲解\n```openui\nroot = Stack([")).toBe("讲解");
+    expect(stripGenerativeUi("讲解\n```openui\nroot = Col([")).toBe("讲解");
   });
 
   it("别的代码块和不含围栏的文字原样保留", () => {

@@ -271,7 +271,7 @@ Perplexity 的问题：
 
 审查结论：核心学习闭环（提问、讲解、出题、错题、FSRS、计划、真题、模拟考、批改）已完整，主要缺口在「聊天本身的基础操作」和「数据安全感」。用户要求落地第 1–9 项，第 3 项（本机数据导出 / 导入备份）明确不做。
 
-- [x] **第 1 点（聊天核心）**：回答下方操作栏从「只有朗读」扩成复制 Markdown、重新生成、朗读、收藏整条回答，并留一个 `extra` 位放「加入复习」；最后一条回答下面给「再讲简单点 / 举个例子 / 考我一道题」三个追问胶囊；最后一条用户消息可就地编辑重发（截断后重发，图片和引用保持原样）；错误条加「重试」和「关闭」、保留已生成的部分，网络类错误给专门文案，断网时输入框上方一条状态提示；「思考中…」显示已用秒数；生成中输入框有内容时回车 = 停止并追问。
+- [x] **第 1 点（聊天核心）**：回答下方操作栏从「只有朗读」扩成复制 Markdown、重新生成、朗读、收藏整条回答，并留一个 `extra` 位放「加入复习」；最后一条回答下面曾给「再讲简单点 / 举个例子 / 考我一道题」三个写死的追问胶囊（第十二节改成了 AI 生成，已删除）；最后一条用户消息可就地编辑重发（截断后重发，图片和引用保持原样）；错误条加「重试」和「关闭」、保留已生成的部分，网络类错误给专门文案，断网时输入框上方一条状态提示；「思考中…」显示已用秒数；生成中输入框有内容时回车 = 停止并追问。
 - [x] **第 2 点（会话管理）**：侧栏搜索（250ms 防抖、先标题后 IndexedDB 正文、最多 50 条、命中片段高亮、子会话命中归到父会话）；会话置顶（`pinned` 可选字段不升 DB 版本，侧栏最上面单独「置顶」组）；每个会话单独的输入框草稿（localStorage，最多 50 条 / 30 天，切会话和切后台都不丢）；图片选/拍后能转 90° 和拖动裁剪。
 - [x] **第 4 点（生成反馈）**：并入第 1 点。
 - [x] **第 5 点（输入框草稿与图片裁剪）**：并入第 2 点。
@@ -299,15 +299,28 @@ Perplexity 的问题：
 
 - [x] **做法**：不走工具，模型在回答里写 ```openui 围栏（openui-lang），前端在 Markdown 的 `CodeBlock` 里认出围栏、用懒加载的 Renderer 渲染（`components/GenerativeUI.tsx`、`lib/openui/`）。写到一半显示「正在生成界面」，写完仍画不出或渲染报错就退回成代码块。思维导图 `show_mindmap` 保留。
 - [x] **删除**：`show_visual` 工具、`VisualFrame`、`visualDoc`、`parseVisual`、`/capabilities.visual`、提示词里的画图范例；`.visual-card` 等样式只留思维导图用到的部分（搬进 `MindMap.css`）。
-- [x] **组件白名单**（`lib/openui/library.ts`）：版式、卡片、表格、图表（折线 / 柱 / 饼 / 雷达 / 散点…）、表单与单选 / 多选 / 滑块、按钮、标签。排除 Image / Modal / Carousel 等能发请求或太花哨的，防止提示注入借图片地址把学生的话带出去。`@Range / @Sin / @Pow` 等数学函数在 `lib/openui/math.ts`。
-- [x] **提示词**：`agents/prompts.py` 的 `GENERATIVE_UI` 段 + 由前端组件库生成、提交进仓库的 `agents/openui_lang.txt`（约 22KB，每次对话的系统提示都带它）；前端测试用文件快照保证两边一致。
+- [x] **组件白名单**（第一版，用 `@openuidev/react-ui` 的 `openuiLibrary`；已被第十二节换成 intelligent-ui-library）。
+- [x] **提示词**：`agents/prompts.py` 的 `GENERATIVE_UI` 段 + 由前端组件库生成、提交进仓库的 `agents/openui_lang.txt`（第一版约 22KB，现在约 32KB，每次对话的系统提示都带它）；前端测试用文件快照保证两边一致。
 - [x] **动作**：`@ToAssistant("…")` 当作学生的下一条提问发出（表单内带字段值，最多 400 字）；`@OpenUrl` 只放行 https，交给系统浏览器；别的动作模型拿不到。
-- [x] **浏览器实测发现并修掉的坑**（用本地 mock 模型，Chromium 桌面 + 820×1180 触屏模拟）：
-  - `Slider` 步长小于 1 会被上游取整成 1（要小数就用整数滑块再除），已写进提示词规则和示例。
-  - openui-lang 的字符串按 JSON 解析：`\f`、`\t` 这类会被当转义吃掉，公式里的反斜杠要写两次；`TextContent` 只认 `$$…$$`（单个 `$` 不是公式）。已写进规则和示例。
-  - 上游 `Callout` / `Steps` 的正文不渲染公式，在 `lib/openui/overrides.tsx` 换成带 KaTeX 的渲染。
-  - 触屏上上游控件只有 28–36px：`GenerativeUI.css` 里在 `pointer: coarse` 下统一到 `--row-min`，滑块手柄放大到 28px。
+- [x] **浏览器实测发现并修掉的坑**（用本地 mock 模型，Chromium 桌面 + 820×1180 触屏模拟；以下是第一版组件库的，换库后的见第十二节）：
+  - openui-lang 的字符串按 JSON 解析：`\f`、`\t` 这类会被当转义吃掉，公式里的反斜杠要写两次（这条换库后仍然成立）。
+  - 触屏上上游控件只有 28–36px：`GenerativeUI.css` 里在 `pointer: coarse` 下统一到 `--row-min`（这条换库后仍然需要）。
 - [x] **验证**：滑块联动曲线、表格、单选 + 「看解析」、`@ToAssistant` 触发新提问、公式、深浅色、无效代码退回代码块、复制 / 追问建议里不含围栏。
 - [ ] **后端要重新部署**才有新提示词；真实 DeepSeek 在这套提示词下会不会写对 openui-lang、会不会滥用围栏，**没评估过**（实测用的是脚本化 mock），上线后看几轮真实回答再调规则和示例。
-- [ ] **iPad / iPhone 真机验证**：各控件触屏尺寸和手感、滑块拖动时页面是否跟着滚、公式首次出现时会不会先闪一下代码块（上游先挂载、再异步加载 KaTeX）、深浅色切换、图表和公式在 Safari 里的显示、`@ToAssistant` 按钮、懒加载分包（Renderer 约 1.2MB + 357KB CSS）首次出现的等待。
+- [ ] **iPad / iPhone 真机验证**：各控件触屏尺寸和手感、滑块拖动时页面是否跟着滚、公式首次出现时会不会先闪一下代码块（上游先挂载、再异步加载 KaTeX）、深浅色切换、图表和公式在 Safari 里的显示、`@ToAssistant` 按钮、懒加载分包（Renderer 约 1.1MB，样式在 JS 里）首次出现的等待。
 - [ ] 每次推 `main` 都会触发一次 macOS runner 打 IPA（5–16 分钟），频繁推送前想一下。
+
+## 十二、2026-12-21 追问改 AI 生成，生成式界面换成 intelligent-ui-library
+
+用户原话：「'再讲简单点'、'举个例子'、'考我一道题' 这个不应该写死，这个应该由AI自己生成。然后我主要是想使用接入 https://github.com/thesysdev/open-intelligent-ui 这个项目，它是基于你刚刚接入的OpenUI，这样AI就可以做各种生成式用户界面了。」
+
+- [x] **追问胶囊改 AI 生成**：原来有两套（回答下方写死的三个胶囊 + 输入框上方 `/suggest` 的 AI 建议）。删掉写死的那套（`lib/followUps.ts`、`FollowUps`、`showFollowUps`、`.follow-up` 样式），只留 `/suggest`。`SUGGEST_INSTRUCTIONS` 要求三条方向错开：追问细节或原因、要例子 / 反例 / 换讲法、请你出题练习，每条点出具体对象；有题在等学生作答时（`awaitsAnswer`）不出建议。失败或没就绪时静默不显示，不再退回写死项。
+- [x] **换组件库**：`@openuidev/react-ui` 的 `openuiLibrary`（文字 / 图表 / 表单 / 标签的白名单）→ `@openuidev/intelligent-ui-library`（0.0.6，同样基于 OpenUI，面向“AI 做整页交互”：49 个组件 + 59 个内置 `@函数`，含 `Svg` 绘图、`Math` 公式、`Flashcard` 翻转卡、`Carousel`、`Form`、`SegmentedControl`、`RadioGroup`、`Popover` 等）。`@openuidev/react-ui` 依赖和 `overrides.tsx`（给 Callout / Steps 补公式）都删了：新库的 `Math` 自带 KaTeX。
+- [x] **屏蔽的组件**（`lib/openui/library.ts` 的 `BLOCKED`，用 `library.extend({components:{remove}})`）：`Image` / `YouTube`（地址由模型写，等于能向任意网址发请求）、`HtmlView`（iframe 里跑模型写的脚本）、`Timer` / `DatePicker` / `Code`（按钮文字是库里写死的英文，不是答疑常用的）。升级库版本时，提示词快照测试会把新增组件亮出来，逐个评审。
+- [x] **提示词**：库自带的语法 / 组件 / 函数说明 + 自己写的 6 个学习向范例（概念卡、滑块 + 曲线、自测揭示解析、翻转卡、分步推导、割线逼近切线的 Svg）和中文规则（可见文字用中文、公式写法、画函数曲线、触发新提问的 `@ToAssistant`、自测不计分、保持小巧等），生成在 `agents/openui_lang.txt`（约 32KB）。`GENERATIVE_UI` 段去掉了“没有画布画不了几何图”，改为可用 `Svg` 画几何 / 受力 / 割线切线；流程和关系仍用 mermaid。
+- [x] **主题**：`lib/openui/theme.ts` 把库的 token 映射到本项目的 CSS 变量（卡片底、文字、描边、图表色用 iOS 系统色，滑块手柄用强调色），深浅色自动跟随；触屏上控件统一到 `--row-min`（分段控件自己写了 `min-height: 0`，样式多叠一层类压过它）。
+- [x] **验证**（本地 mock 模型，820×1180 触屏模拟）：概念卡 + 公式 + 按钮、滑块联动曲线和几何图（小数步长正常，旧库的“取整成 1”问题不再有）、自测揭示解析、翻转卡、分步推导、全控件尺寸（≥44pt，复选框整行可点）、`@ToAssistant` 发出新提问、坏代码退回代码块、深浅色。
+- [ ] **库内置的英文**：`Flashcard` 的“Tap to flip”（`hint` 参数能换，已要求模型传“点击翻面”）、`Select` 的默认占位 “Choose…”（`placeholder` 能换，同样写进规则）。模型漏传时会露出英文。
+- [ ] **提示词变大**（约 +10KB，每次对话都带）：库的 59 个内置函数占了 11KB，`extend` 只能加不能删函数。DeepSeek 有前缀缓存，影响应该不大，上线后看首字延迟；要瘦身就改成手工 `createLibrary` 挑函数。
+- [ ] **后端要重新部署**；真实 DeepSeek 在这套提示词下会不会写对（尤其 `Svg` 坐标、`@Each` 画曲线）**没评估过**；iPad 真机没测。
+

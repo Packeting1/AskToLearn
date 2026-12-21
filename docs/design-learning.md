@@ -18,7 +18,7 @@
 - 题目贴合考研大纲与学生记忆里的薄弱点；干扰项要对应典型错误想法；`concept` 填规范知识点名（如"洛必达法则"），同一知识点前后命名一致。
 - 收到作答结果后：答对→一句肯定 + 提一个更深一层的要点或进入下一步；答错→不说教，点出所选项背后的误解，讲正确思路，再出一道变式题复测（最多两次）；跳过→不追问，继续。
 生成式界面（```openui 围栏）：
-- 讲到适合"看"或"动手试"的内容（函数图像、参数变化、对比、分布、分步推导、概念卡、几道自测）时，在回答里放一个小而聚焦的界面，围栏前后照常用 Markdown 讲解，围栏后用一句话点出看点；不要为了用而用，一次回答最多一个围栏。组件参考由前端组件库生成（`agents/openui_lang.txt`）。
+- 讲到适合"看"或"动手试"的内容（函数图像、参数变化、几何作图、对比、分布、分步推导、概念卡、记忆卡片、几道自测）时，在回答里放一个小而聚焦的界面，围栏前后照常用 Markdown 讲解，围栏后用一句话点出看点；不要为了用而用，一次回答最多一个围栏。组件参考由前端组件库生成（`agents/openui_lang.txt`）。
 记忆（保留并扩展）：
 - 记忆条目带编号 `[#12]`；学生的情况变了（如已掌握、目标改变）用 `remember(text, replaces=编号)` 更新而不是追加；不再成立的用 `forget(id)`。
 - 提示里会列出"薄弱知识点""到期待复习"；学生没有具体问题、只是开场时，可以主动建议复习 1–2 个到期点（给一道题，别讲一大堆）。
@@ -39,8 +39,8 @@ pydantic-ai 的 deferred/external tool + Vercel AI SDK 客户端工具（见 pyd
 - API（都在访问令牌保护下）：`GET /learning` → `{due: Concept[], weak: Concept[], recent: Concept[], stats: {attempts, correct}}`；`DELETE /learning/concepts/{name}`；记忆：`GET /memory`（已有）、`PATCH /memory/{id}`（改文字）、`DELETE /memory/{id}`（已有）、`DELETE /memory`（清空，已有）。`/capabilities` 增加 `quiz`、`board_view`（= vision）布尔（前端据此显示功能）。
 
 ## 四、可视化（已由生成式界面取代）
-- 最初的做法是 `show_visual` 工具：模型写自包含 HTML/SVG/JS，放进断网的沙箱 iframe。2026-12-21 起改为 OpenUI（`@openuidev/react-lang`）：模型在回答里写 ```openui 围栏，前端用白名单组件库渲染成图表、可拖动滑块的曲线、表格、分步卡片和可点的小测验，不再执行模型写的脚本。`show_visual`、`VisualFrame`、`visualDoc` 都已删除。
-- 组件白名单、提示词、动作（`@ToAssistant` 当作学生的下一条提问）和已知坑见 `docs/TODO.md` 第十一节。
+- 最初的做法是 `show_visual` 工具：模型写自包含 HTML/SVG/JS，放进断网的沙箱 iframe。2026-12-21 起改为 OpenUI（`@openuidev/react-lang`，组件库用 thesys 的 `@openuidev/intelligent-ui-library`）：模型在回答里写 ```openui 围栏，前端渲染成图表、可拖动滑块的曲线和几何图、表格、分步卡片、翻转记忆卡和可点的小测验，不再执行模型写的脚本。`show_visual`、`VisualFrame`、`visualDoc` 都已删除。
+- 屏蔽的组件、提示词、动作（`@ToAssistant` 当作学生的下一条提问）和已知坑见 `docs/TODO.md` 第十一节。
 
 ## 五、前端
 - `components/QuizCard.tsx`：渲染 ask_question 的 tool part（状态 input-streaming 时显示"出题中…"，input-available 时可作答，output-available 显示作答结果：正误高亮 + 解析 + 概念标签）。选项为大按钮（iPad ≥44pt），题干/选项/解析走现有 Markdown 渲染（含公式）；点选后**立即本地揭晓对错与解析**（答案在入参里），同时 `addToolOutput`（`@ai-sdk/react` useChat），`sendAutomaticallyWhen` 让模型接着点评。

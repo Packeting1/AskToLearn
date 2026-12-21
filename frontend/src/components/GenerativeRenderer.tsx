@@ -1,6 +1,5 @@
+import { ThemeProvider } from "@openuidev/intelligent-ui-library";
 import { Renderer, type ActionEvent } from "@openuidev/react-lang";
-import { ThemeProvider } from "@openuidev/react-ui";
-import "@openuidev/react-ui/index.css";
 import { useCallback, useState } from "react";
 
 import { actionOf } from "../lib/openui/actions";
@@ -19,7 +18,7 @@ interface GenerativeRendererProps {
   onAsk?: (text: string) => void;
 }
 
-/** 渲染模型写的 openui-lang。单独成块，是为了让组件库和它的样式（约 360KB）等第一次用到界面时才加载。 */
+/** 渲染模型写的 openui-lang。单独成块，是为了让组件库（含图表、公式）等第一次用到界面时才加载。 */
 export default function GenerativeRenderer({ code, streaming, dark, onAsk }: GenerativeRendererProps) {
   // null：解析结果还没回来，先什么都不显示，免得已写完的界面闪一下代码。
   const [drawn, setDrawn] = useState<boolean | null>(null);

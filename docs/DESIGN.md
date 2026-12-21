@@ -164,7 +164,7 @@ antd 的 `ConfigProvider` token（`App.tsx`）和这里对齐：同一个主色�
 - **hover 必须门禁**：所有 `:hover` 写在 `@media (hover: hover) and (pointer: fine)` 里。iPad 上点一下会留下 sticky hover，这是"网页感"最大的来源。
 - **不依赖 Tooltip**：触屏上 antd 的 Tooltip 被整条隐藏（`@media (hover: none)`）。任何只有当悬停才知道的功能都算缺陷；按钮要有 `aria-label`，必要时用文字标签（输入条的动作就是这样）。
 - **缩放手势**（`lib/visualZoom.ts`，`components/FileViewer.tsx` 用）：单指平移、双指捏合、双击放大 / 复位，工具栏的 `−` / `+` / 重置照常可用，触屏上按钮 ≥44pt。缩放 1–4 倍、平移夹在边界内（内容永远填满容器），换内容或关掉弹窗复位；**不做缩放动画**，重置立即复位。**不要为此动全局 viewport**（`maximum-scale=1` 是有意的），也不要让手势层盖住它容器以外的区域。
-- **生成式界面**（模型写的 ```openui 围栏，`components/GenerativeUI.tsx`）：颜色、圆角、字体都经 `lib/openui/theme.ts` 映射到本页的 tokens，深浅色跟随主题，不要在里面另写一套色值；触屏（`pointer: coarse`）上按钮、单选 / 多选行、输入框、标签页的最小高度取 `--row-min`，滑块可拖动区 44pt、手柄 28px，规则写在 `GenerativeUI.css`。组件库升级后要在 iPad 上看这些尺寸有没有被上游样式盖回去。
+- **生成式界面**（模型写的 ```openui 围栏，`components/GenerativeUI.tsx`）：颜色、圆角、字体都经 `lib/openui/theme.ts` 映射到本页的 tokens，深浅色跟随主题，不要在里面另写一套色值；触屏（`pointer: coarse`）上按钮、分段控件、单选 / 多选行、输入框、下拉、滑块的最小高度取 `--row-min`，规则写在 `GenerativeUI.css`；组件库（`@openuidev/intelligent-ui-library`）的样式是 CSS-in-JS，分段控件自己写了 `min-height: 0`，所以那条规则多叠了一层类。组件库升级后要在 iPad 上看这些尺寸有没有被上游样式盖回去。滑块手柄用强调色，其余实心控件沿用库的黑 / 白单色。
 - **焦点**：可交互的自绘元素要有 `:focus-visible`（2px 主色描边 + 2px 偏移）。面板打开时焦点进面板，关闭后回到打开它的按钮（`Sheet`、`BoardPanel` 已实现）。
 - **选中/禁用**：选中用主色描边 + 主色淡底（`is-picked` / `is-correct` / `is-wrong` 已有各自的色）；禁用只降透明度、不改光标语义。
 
@@ -232,7 +232,7 @@ antd 的 `ConfigProvider` token（`App.tsx`）和这里对齐：同一个主色�
 - **输入框字号 16px**：低于 16px iOS 会在聚焦时放大整页，且不会缩回去。
 - **`maximum-scale=1` 是有意的**：这是装进 Tauri / 主屏的应用，双击缩放会破坏固定布局。代价是不能捏合缩放文字，所以正文字号给了设置项。
 - **点击延迟 / 长按 / 手势**：`touch-action: manipulation`、`-webkit-tap-highlight-color: transparent`、控件 `user-select: none`（正文保留可选中）。
-- **只有正文可选**：`body` 全局 `user-select: none`，只有 `.markdown`（AI 回答、题干、解析、收藏正文）、`.question-text` / `.question-quote`、Word / PDF 的 `.textLayer` 和输入框恢复 `user-select: text`。按钮、会话标题、侧栏入口、追问胶囊（`.follow-up`）一律不可长按选中。
+- **只有正文可选**：`body` 全局 `user-select: none`，只有 `.markdown`（AI 回答、题干、解析、收藏正文）、`.question-text` / `.question-quote`、Word / PDF 的 `.textLayer` 和输入框恢复 `user-select: text`。按钮、会话标题、侧栏入口、追问建议（`.suggested-chip`）一律不可长按选中。
 - **聊天区的文字选择**：触屏上不用系统选区——iOS 的「拷贝 / 查询 / 翻译」菜单没法改也没法单独关掉，会和我们的操作条叠在一起，长按空白处还会顺手选中附近的字。`.chat-scroll` 在 `pointer: coarse` 下 `user-select: none`，由 `useSelectionQuote` 自己接管：长按 450ms 只允许从 `.markdown` / `.question-text` / `.question-quote` 开始选词（`Intl.Segmenter` 分词），按钮和追问胶囊上长按直接忽略；范围按 `Range.getClientRects()` 一行铺一层淡强调色（`SelectionHandles` 用 portal 画在 body 上，`position: fixed`、视口坐标；不用 CSS Custom Highlight API，它在有些 WebView 里不上色），两端各一颗 44pt 命中区的圆点，拖它们按词边界加长 / 缩短。圆点、底色都用 tokens 里的 `--accent` / `--panel`，不另写颜色；文件阅读器（PDF / Word）保留原生选区，那是唯一的取字方式。
 - **流式输出时用户往上翻**：只要滚轮向上、触摸手指往下拖、或 `scrollTop` 变小，立即把 `stickRef` 置为 false，停止自动贴底；不要等“远离底部 120px”的阈值，否则流式增量会在阈值内反复把用户拽回底部，表现为抖动、滚不上去。只有真正回到距底部 8px 以内才恢复跟随。
 - **快捷提问浮窗**（`.quick-chat`）：右下角 440×680，宽度封顶 `100vw - 32px`、高度按 `--vv-height` 收；头一行是标题 + 「关闭不保留」 + 全屏 / 关闭两个 44pt 图标按钮。它 portal 到 body、z-index 1250（压过抽屉 1000 和考场 1100），内容层实色，不要毛玻璃。从真题「问问 AI」打开时，题干、选项、材料和附加图里的题图要一起取成 `File` 交给 `ChatView.autoSendFiles`，不能只发文字；快捷提问接收自己的输入焦点，关闭时回到题目操作。

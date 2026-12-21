@@ -9,27 +9,21 @@
   margin: 0;
 }
 
-/* 触屏上模型生成的控件也要够 44pt；滑块的手柄和可拖动区一起放大。 */
+/* 触屏上模型生成的控件也要够 44pt。分段控件的选项自己写了 min-height: 0（三个类），这里多叠一层类压过它。 */
 @media (pointer: coarse) {
-  .genui .openui-button-base,
-  .genui .openui-chip-item,
-  .genui .openui-radio-item-container,
-  .genui .openui-checkbox-item-container,
-  .genui .openui-select-trigger,
+  .genui .openui-button.openui-intelligent-button,
+  .genui .openui-button.openui-intelligent-button.openui-intelligent-segmented-control-option,
+  .genui .openui-intelligent-icon-button,
+  .genui .openui-intelligent-radio-group-option,
   .genui .openui-input,
-  .genui .openui-tabs-trigger,
-  .genui .openui-accordion-trigger,
-  .genui .openui-slider-block__controls input,
-  .genui .openui-slider-block__controls button {
+  .genui .openui-select-trigger,
+  .genui .openui-intelligent-popover-trigger,
+  .genui .openui-intelligent-slider-range,
+  .genui .openui-check-box-item-container {
     min-height: var(--row-min);
   }
 
-  .genui .openui-slider-root {
-    height: var(--row-min);
-  }
-
-  .genui .openui-slider-thumb-handle {
-    width: 28px;
-    height: 28px;
+  .genui .openui-intelligent-icon-button {
+    min-width: var(--row-min);
   }
 }

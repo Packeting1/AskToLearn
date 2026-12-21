@@ -2,7 +2,7 @@
 import type { UIMessage } from "ai";
 import { IDBFactory } from "fake-indexeddb";
 import { openHistory } from "../lib/history";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -18,6 +18,17 @@ import { MessageList } from "./MessageList";
 import type { TeacherBrief } from "./TodayBrief";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// 生成式界面那包组件库是懒加载的，这里换成只念出地址集合的探针：本文件要看的是 MessageList 传了什么进去，
+// 过滤规则本身在 GenerativeUI.test.tsx 里验。
+vi.mock("./GenerativeUI", async () => {
+  const { createElement, useContext } = await import("react");
+  const { ImageSourcesContext } = await import("../lib/openui/image");
+  return {
+    GenerativeUI: () => createElement("div", { className: "genui" }, [...useContext(ImageSourcesContext)].join(" ")),
+    GenerativeActionsProvider: ({ children }: { children: ReactNode }) => children,
+  };
+});
 
 const containers: HTMLElement[] = [];
 
@@ -50,58 +61,66 @@ function quoteAnchor(messageId: string, quote: string): ConversationSummary["anc
   return { kind: "message", messageId, quote };
 }
 
-function render(
-  messages: UIMessage[],
-  options: {
-    childSessions?: ConversationSummary[];
-    onOpenChild?: (id: string) => void;
-    showWelcome?: boolean;
-    scrollToMessageId?: string;
-    starters?: Starter[];
-    onStart?: (text: string) => void;
-    todayPlan?: TodayPlan | null;
-    brief?: TeacherBrief;
-    onToolOutput?: (tool: ToolCall, output: unknown) => void;
-    onAction?: (action: UiAction | Suggestion) => boolean;
-    status?: "ready" | "submitted" | "streaming";
-    speaking?: SpeakerState | null;
-    tts?: boolean;
-    onRegenerate?: () => void;
-    onBookmarkAnswer?: (messageId: string, text: string) => Promise<boolean | void> | void;
-    onEditQuestion?: (messageId: string, text: string) => void;
-    answerExtra?: (message: UIMessage) => ReactNode;
-  } = {},
-): HTMLElement {
+interface RenderOptions {
+  childSessions?: ConversationSummary[];
+  onOpenChild?: (id: string) => void;
+  showWelcome?: boolean;
+  scrollToMessageId?: string;
+  starters?: Starter[];
+  onStart?: (text: string) => void;
+  todayPlan?: TodayPlan | null;
+  brief?: TeacherBrief;
+  onToolOutput?: (tool: ToolCall, output: unknown) => void;
+  onAction?: (action: UiAction | Suggestion) => boolean;
+  status?: "ready" | "submitted" | "streaming";
+  speaking?: SpeakerState | null;
+  tts?: boolean;
+  onRegenerate?: () => void;
+  onBookmarkAnswer?: (messageId: string, text: string) => Promise<boolean | void> | void;
+  onEditQuestion?: (messageId: string, text: string) => void;
+  answerExtra?: (message: UIMessage) => ReactNode;
+}
+
+function answerList(messages: UIMessage[], options: RenderOptions = {}): ReactElement {
+  return (
+    <MessageList
+      messages={messages}
+      status={options.status ?? "ready"}
+      capabilities={{ ...NO_CAPABILITIES, tts: options.tts ?? false }}
+      speaking={options.speaking ?? null}
+      showThinking
+      childSessions={options.childSessions ?? []}
+      onSpeak={() => {}}
+      onStopSpeak={() => {}}
+      onOpenChild={options.onOpenChild ?? (() => {})}
+      onToolOutput={options.onToolOutput}
+      onAction={options.onAction}
+      onRegenerate={options.onRegenerate}
+      onBookmarkAnswer={options.onBookmarkAnswer}
+      onEditQuestion={options.onEditQuestion}
+      answerExtra={options.answerExtra}
+      showWelcome={options.showWelcome}
+      scrollToMessageId={options.scrollToMessageId}
+      starters={options.starters}
+      onStart={options.onStart}
+      todayPlan={options.todayPlan}
+      brief={options.brief}
+      endRef={{ current: null }}
+    />
+  );
+}
+
+function createContainer(): HTMLElement {
   const container = document.createElement("div");
   document.body.append(container);
   containers.push(container);
+  return container;
+}
+
+function render(messages: UIMessage[], options: RenderOptions = {}): HTMLElement {
+  const container = createContainer();
   act(() => {
-    createRoot(container).render(
-      <MessageList
-        messages={messages}
-        status={options.status ?? "ready"}
-        capabilities={{ ...NO_CAPABILITIES, tts: options.tts ?? false }}
-        speaking={options.speaking ?? null}
-        showThinking
-        childSessions={options.childSessions ?? []}
-        onSpeak={() => {}}
-        onStopSpeak={() => {}}
-        onOpenChild={options.onOpenChild ?? (() => {})}
-        onToolOutput={options.onToolOutput}
-        onAction={options.onAction}
-        onRegenerate={options.onRegenerate}
-        onBookmarkAnswer={options.onBookmarkAnswer}
-        onEditQuestion={options.onEditQuestion}
-        answerExtra={options.answerExtra}
-        showWelcome={options.showWelcome}
-        scrollToMessageId={options.scrollToMessageId}
-        starters={options.starters}
-        onStart={options.onStart}
-        todayPlan={options.todayPlan}
-        brief={options.brief}
-        endRef={{ current: null }}
-      />,
-    );
+    createRoot(container).render(answerList(messages, options));
   });
   return container;
 }
@@ -178,6 +197,26 @@ describe("MessageList", () => {
     expect(order.every((index) => index >= 0)).toBe(true);
     expect(order[0]).not.toBe(order[3]);
     expect(order).toEqual([...order].sort((x, y) => x - y));
+  });
+
+  it("生成式界面拿到的是这条回答里工具结果出现过的地址", () => {
+    const fence = ["```openui", "root = Col([t])", 't = Title("示意")', "```"].join("\n");
+    const container = render([
+      user("u1", "这个图怎么理解"),
+      assistant("a1", [
+        // 界面写在工具结果前面也一样：地址来自整条回答，不靠先后顺序。
+        { type: "text", text: fence, state: "done" },
+        {
+          type: "tool-web_fetch",
+          toolCallId: "t1",
+          state: "output-available",
+          input: { url: "https://a.com/p" },
+          output: "找到一张图：https://img.example.com/b.png",
+        },
+      ]),
+    ]);
+
+    expect(container.querySelector(".genui")?.textContent).toBe("https://img.example.com/b.png");
   });
 
   it("子会话的气泡一个一个排在回答末尾，带引用前 12 字和轮数", () => {

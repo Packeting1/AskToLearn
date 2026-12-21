@@ -19,12 +19,21 @@ import type { DailyWrapText } from "../lib/wrap";
 import { askNote, isEmptyBoard, parseMindmap } from "../lib/clientTools";
 import type { ConversationSummary } from "../lib/history";
 import { LocalStudyCard } from "./LocalStudyCard";
-import { LOCAL_STUDY, type AnswerBlock, type ToolCall, answerBlocks, imagesOf, textOf } from "../lib/messages";
+import {
+  LOCAL_STUDY,
+  type AnswerBlock,
+  type ToolCall,
+  answerBlocks,
+  imageSourcesOf,
+  imagesOf,
+  textOf,
+} from "../lib/messages";
 import { outgoingMessage, splitQuote } from "../lib/quote";
 import { waitingLabel } from "../lib/duration";
 import { useElapsedSeconds } from "../hooks/useElapsedSeconds";
 import type { SpeakerState } from "../hooks/useSpeaker";
 import { stripGenerativeUi } from "../lib/openui/fence";
+import { ImageSourcesContext } from "../lib/openui/image";
 import { AnswerActions } from "./AnswerActions";
 import { GenerativeActionsProvider } from "./GenerativeUI";
 import { Markdown } from "./Markdown";
@@ -600,18 +609,21 @@ export function MessageList({
             variant="borderless"
             content={
               <div className="answer" data-message-id={message.id}>
-                {blocks.map((block, index) => (
-                  <AnswerPart
-                    sessionId={sessionId}
-                    key={index}
-                    block={block}
-                    streaming={streaming}
-                    restoredToolIds={restoredToolIds}
-                    onToolOutput={onToolOutput}
-                    onAction={onAction}
-                    onStart={onStart}
-                  />
-                ))}
+                {/* 这条回答里工具结果给过的地址：生成式界面的 Image 只画这些。 */}
+                <ImageSourcesContext.Provider value={imageSourcesOf(message)}>
+                  {blocks.map((block, index) => (
+                    <AnswerPart
+                      sessionId={sessionId}
+                      key={index}
+                      block={block}
+                      streaming={streaming}
+                      restoredToolIds={restoredToolIds}
+                      onToolOutput={onToolOutput}
+                      onAction={onAction}
+                      onStart={onStart}
+                    />
+                  ))}
+                </ImageSourcesContext.Provider>
                 {mine.length > 0 && <ChildChips sessions={mine} onOpen={onOpenChild} />}
                 {/* 生成中不显示；边生成边读时只剩朗读按钮，用户才能中途停掉。
                     「加入复习」只给最后一条，历史回答上不摆一排挤在一起。 */}

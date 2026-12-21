@@ -5,6 +5,7 @@ import {
   answerBlocks,
   faviconOf,
   forStorage,
+  imageSourcesOf,
   pendingAskStudent,
   resumeTrigger,
   skipPending,
@@ -329,6 +330,37 @@ describe("toolCallIds", () => {
   it("收集所有消息里的工具调用 id", () => {
     const ids = toolCallIds([assistant([tool("ask_question", "q1", "input-available"), search()])]);
     expect([...ids].sort()).toEqual(["q1", "t1"]);
+  });
+});
+
+describe("imageSourcesOf", () => {
+  it("只收工具结果里的 http(s) 地址：正文、出错、还没回来的都不算", () => {
+    const message = assistant([
+      { type: "text", text: "图在 https://made-up.example.com/a.png", state: "done" },
+      tool("web_search", "t1", "output-available", {
+        output: [{ url: "https://a.com/page", title: "甲" }],
+      }),
+      tool("web_fetch", "t2", "output-available", {
+        output: "见图 https://img.example.com/b.png。",
+      }),
+      tool("web_fetch", "t3", "output-error", { errorText: "超时" }),
+      tool("web_fetch", "t4", "input-available", { input: { url: "https://c.com/x.png" } }),
+    ]);
+
+    expect([...imageSourcesOf(message)].sort()).toEqual([
+      "https://a.com/page",
+      "https://img.example.com/b.png",
+    ]);
+  });
+
+  it("Markdown 图片语法里的地址也认：收尾的括号不算地址", () => {
+    const message = assistant([
+      tool("web_fetch", "t1", "output-available", {
+        output: "![受力图](https://img.example.com/b.png)",
+      }),
+    ]);
+
+    expect(imageSourcesOf(message).has("https://img.example.com/b.png")).toBe(true);
   });
 });
 

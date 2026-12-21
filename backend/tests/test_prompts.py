@@ -56,6 +56,7 @@ def test_the_generative_ui_section_carries_the_component_reference() -> None:
     assert "Math(" in prompts.GENERATIVE_UI
     assert "HtmlView(" in prompts.GENERATIVE_UI
     assert "Image(" in prompts.GENERATIVE_UI
+    assert "Image 只放联网搜索、抓网页的结果里出现过的图片地址" in prompts.GENERATIVE_UI
     for blocked in ("YouTube(", "Timer(", "DatePicker(", "Code("):
         assert blocked not in prompts.GENERATIVE_UI
 

@@ -244,6 +244,29 @@ export function toolCallIds(messages: UIMessage[]): Set<string> {
   return ids;
 }
 
+/** 网址里不会出现的字符就停：中文标点、引号、反斜杠。 */
+const URL_IN_TEXT = /https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+/g;
+
+/** 工具结果里的地址常被包在 Markdown 或句子标点里（`![图](https://a.com/b.png)`），收尾这些不算地址。 */
+const TRAILING_PUNCTUATION = /[.,;:!?)\]}"']+$/;
+
+/**
+ * 一条消息里工具结果（联网搜索、抓网页……）出现过的 http(s) 地址。
+ * 生成式界面的 Image 只画这些：模型编的地址、学生的话都不会进这个集合。
+ */
+export function imageSourcesOf(message: UIMessage): ReadonlySet<string> {
+  const urls = new Set<string>();
+  for (const part of message.parts) {
+    if (!isToolUIPart(part) || part.state !== "output-available" || !("output" in part)) continue;
+    const text = JSON.stringify(part.output) ?? "";
+    for (const match of text.matchAll(URL_IN_TEXT)) {
+      urls.add(match[0]);
+      urls.add(match[0].replace(TRAILING_PUNCTUATION, ""));
+    }
+  }
+  return urls;
+}
+
 export function imagesOf(message: UIMessage): FileUIPart[] {
   return message.parts.filter(
     (part): part is FileUIPart => part.type === "file" && part.mediaType.startsWith("image/"),

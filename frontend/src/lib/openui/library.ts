@@ -1,6 +1,7 @@
 import { library } from "@openuidev/intelligent-ui-library";
 import type { PromptOptions } from "@openuidev/react-lang";
 
+import { sourcedImage } from "./image";
 import { mathFunctions } from "./math";
 
 /**
@@ -8,7 +9,7 @@ import { mathFunctions } from "./math";
  * - YouTube：内嵌第三方播放器，地址由模型写。
  * - Timer / DatePicker / Code：按钮文字是库里写死的英文（Start、Select a date、Copy），改不了，也不是答疑常用的；代码照常写 Markdown 代码块。
  * 放行但要知道代价的两个：
- * - Image：地址由模型写，能向任意网址发 GET，所以规则要求只用学生或工具给的地址（不是在技术上拦住）。
+ * - Image：换成 ./image.ts 里的那份，只画工具结果里出现过的地址，别的地址不渲染、不发请求。
  * - HtmlView：模型写的 HTML / 脚本在库的 iframe 里跑，靠 sandbox="allow-scripts"（不给 allow-same-origin，取不到本应用的令牌和存储）
  *   和页内 CSP（只放行 CDN 脚本与 https 图片）隔离，见 GenerativeUI.test.tsx 里对 sandbox 属性的检查。
  * 其余是组件库的整套。升级库版本时，提示词快照测试会把新增的组件亮出来，逐个评审后再放行。
@@ -17,7 +18,7 @@ export const BLOCKED = ["YouTube", "Timer", "DatePicker", "Code"];
 
 /** 给模型的组件库。渲染和生成提示词用同一份，两边不会漂。 */
 export const studyLibrary = library.extend({
-  components: { remove: BLOCKED },
+  components: { remove: BLOCKED, override: [sourcedImage] },
   functions: { add: mathFunctions },
 });
 
@@ -91,7 +92,7 @@ note = Text("射程 = v²·sin2θ / g，θ = 45° 时最远。", "sm")`,
   ],
   additionalRules: [
     "Use only the components listed above. YouTube, Timer, DatePicker and Code do not exist here: never write them. Show things with an Icon, Badges, a Chart, a Table or an Svg drawing; code goes in a Markdown code block outside the fence.",
-    "Image(src, alt): only a URL the student gave or a tool result (web search or fetch) returned, never one you made up, and never put the student's words or personal details in a URL. Formulas, diagrams and charts are Math, Svg and Chart, not pictures.",
+    "Image(src, alt): only an image URL that a web search or fetch result returned, copied as it appears in the tool output. The app draws no other address, so never invent one, never use one the student typed, and never put the student's words in a URL. Formulas, diagrams and charts are Math, Svg and Chart, not pictures.",
     "HtmlView(html, height?, title?) is a sandboxed page for what the other components cannot do: a canvas animation, a physics or probability simulation (projectile, pendulum, Monte Carlo), a small game. Try Slider + Chart / Svg first. It cannot reach the app (no @ToAssistant from inside) and has no network except script CDNs. The html is one string literal: use only single quotes inside it (a double quote ends the string), join lines with \\n, leave height null so it fits its content (a number in px only for a fixed-size canvas), keep the page short, write its text in Chinese, make buttons and sliders at least 44px tall (the student uses a touch screen) and set touch-action:none on a canvas that is dragged.",
     "Two components show English unless you pass Chinese: a Flashcard's hint (third argument) is always \"点击翻面\", and a Select's placeholder is a Chinese phrase such as \"请选择\".",
     "Write all visible text in Chinese.",

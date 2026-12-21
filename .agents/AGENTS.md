@@ -76,7 +76,7 @@
 - `/chat` 保持 `X-Accel-Buffering: no` 和 `Cache-Control: no-cache`；CORS 放行 DELETE / PUT / PATCH。
 - 只能用环境变量的项（监听地址、端口、令牌、CORS、体积、数据文件路径）不要放进配置页。
 - 配置页的 `admin.js` 用 `textContent` 展示返回内容，不改 `innerHTML`。
-- 生成式界面用 `@openuidev/intelligent-ui-library`，在 `frontend/src/lib/openui/library.ts` 里 `extend` 去掉 YouTube 和 Timer / DatePicker / Code（写死英文）；升级库版本时先看提示词快照多了哪些组件，评审后再放行。`HtmlView` 放行的前提是 iframe 保持 `sandbox="allow-scripts"`（不加 `allow-same-origin`），升级库后看 `GenerativeUI.test.tsx` 里的检查是否还过；`Image` 只用学生或工具给的地址（靠规则，不是技术拦截）。`@OpenUrl` 只放 https，模型只能经 `@ToAssistant` 发起提问。
+- 生成式界面用 `@openuidev/intelligent-ui-library`，在 `frontend/src/lib/openui/library.ts` 里 `extend` 去掉 YouTube 和 Timer / DatePicker / Code（写死英文）；升级库版本时先看提示词快照多了哪些组件，评审后再放行。`HtmlView` 放行的前提是 iframe 保持 `sandbox="allow-scripts"`（不加 `allow-same-origin`），升级库后看 `GenerativeUI.test.tsx` 里的检查是否还过；`Image` 换成 `lib/openui/image.ts` 那一份，只渲染这条回答的工具结果里出现过的地址（`messages.imageSourcesOf` + `ImageSourcesContext`），别的地址不渲染也不发请求，改这两处时同时看 `GenerativeUI.test.tsx` 和 `MessageList.test.tsx`。`@OpenUrl` 只放 https，模型只能经 `@ToAssistant` 发起提问。
 
 ## 前端
 

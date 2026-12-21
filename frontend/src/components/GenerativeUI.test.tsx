@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ImageSourcesContext } from "../lib/openui/image";
 import { GenerativeActionsProvider, GenerativeUI } from "./GenerativeUI";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -96,14 +97,31 @@ describe("GenerativeUI", () => {
     expect(frame?.getAttribute("referrerpolicy")).toBe("no-referrer");
   });
 
-  it("Image 不带来源页地址，别的协议（javascript:）不当图片加载", async () => {
-    const code = ['root = Col([a, b])', 'a = Image("https://example.com/a.png", "示例图")', 'b = Image("javascript:alert(1)", "坏地址")'].join("\n");
-    const view = await mount(<GenerativeUI code={code} streaming={false} />);
+  it("Image 只画工具结果给过的地址：编造的、javascript: 的都不渲染（不发请求），加载时不带来源页", async () => {
+    const code = [
+      "root = Col([a, b, c])",
+      'a = Image("https://img.example.com/b.png", "来源截图")',
+      'b = Image("https://made-up.example.com/a.png", "编的地址")',
+      'c = Image("javascript:alert(1)", "坏地址")',
+    ].join("\n");
+    const view = await mount(
+      <ImageSourcesContext.Provider value={new Set(["https://img.example.com/b.png"])}>
+        <GenerativeUI code={code} streaming={false} />
+      </ImageSourcesContext.Provider>,
+    );
 
     await vi.waitFor(() => expect(view.querySelector("img")).not.toBeNull(), LOAD);
     const images = [...view.querySelectorAll("img")];
-    expect(images.map((item) => item.getAttribute("src"))).toEqual(["https://example.com/a.png"]);
+    expect(images.map((item) => item.getAttribute("src"))).toEqual(["https://img.example.com/b.png"]);
     expect(images[0]?.getAttribute("referrerpolicy")).toBe("no-referrer");
+  });
+
+  it("没有工具结果（没套 Provider）时 Image 什么都不画", async () => {
+    const code = ['root = Col([t, a])', 't = Title("没有来源")', 'a = Image("https://img.example.com/b.png", "截图")'].join("\n");
+    const view = await mount(<GenerativeUI code={code} streaming={false} />);
+
+    await vi.waitFor(() => expect(view.textContent).toContain("没有来源"), LOAD);
+    expect(view.querySelector("img")).toBeNull();
   });
   it("写完仍画不出来（根没有）时把代码摆出来，不留空白", async () => {
     const code = 'title = Text("没有 root")';

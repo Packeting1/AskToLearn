@@ -69,7 +69,6 @@ function render(
     onRegenerate?: () => void;
     onBookmarkAnswer?: (messageId: string, text: string) => Promise<boolean | void> | void;
     onEditQuestion?: (messageId: string, text: string) => void;
-    onFollowUp?: (text: string) => void;
     answerExtra?: (message: UIMessage) => ReactNode;
   } = {},
 ): HTMLElement {
@@ -93,7 +92,6 @@ function render(
         onRegenerate={options.onRegenerate}
         onBookmarkAnswer={options.onBookmarkAnswer}
         onEditQuestion={options.onEditQuestion}
-        onFollowUp={options.onFollowUp}
         answerExtra={options.answerExtra}
         showWelcome={options.showWelcome}
         scrollToMessageId={options.scrollToMessageId}
@@ -575,22 +573,6 @@ describe("回答的操作栏、追问与编辑提问", () => {
     const container = render(turns(), { answerExtra: (message) => <span className="probe">{message.id}</span> });
     expect(container.querySelector('[data-message-id="a1"] .probe')).toBeNull();
     expect(container.querySelector('[data-message-id="a2"] .probe')?.textContent).toBe("a2");
-  });
-
-  it("一键追问只挂在最后一条回答下，点了交出对应提问", () => {
-    const onFollowUp = vi.fn();
-    const container = render(turns(), { onFollowUp });
-    expect(container.querySelectorAll('[data-message-id="a1"] .follow-up')).toHaveLength(0);
-    const buttons = [...container.querySelectorAll('[data-message-id="a2"] .follow-up')];
-    expect(buttons.map((button) => button.textContent)).toEqual(["再讲简单点", "举个例子", "考我一道题"]);
-
-    act(() => (buttons[2] as HTMLElement).click());
-    expect(onFollowUp).toHaveBeenCalledExactlyOnceWith("围绕刚才讲的内容，考我一道题。");
-
-    // 子会话、快捷提问不给这个回调，就不显示。
-    expect(render(turns()).querySelector(".follow-up")).toBeNull();
-    // 生成中也不显示。
-    expect(render(turns(), { onFollowUp, status: "streaming" }).querySelector(".follow-up")).toBeNull();
   });
 
   it("编辑最后一条提问：预填原文、保留引用，确认后交出改过的文字", () => {

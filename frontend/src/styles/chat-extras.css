@@ -1,4 +1,4 @@
-/* 回答操作栏的补充、一键追问、编辑提问、断网提示。基础的 .answer-actions 在 App.css。 */
+/* 回答操作栏的补充、编辑提问、断网提示。基础的 .answer-actions 在 App.css。 */
 
 /* 消息区自己吸收滚动：到顶 / 到底时不把整页（和 iOS 的橡皮筋）一起拖。 */
 .chat-scroll {
@@ -19,51 +19,6 @@
     position: absolute;
     inset: -4px -2px;
     content: "";
-  }
-}
-
-.follow-ups {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
-}
-
-.follow-up {
-  min-height: 32px;
-  padding: 0 var(--space-3);
-  font-family: inherit;
-  font-size: var(--text-footnote);
-  color: var(--accent);
-  cursor: pointer;
-  background: var(--quote);
-  border: 0.5px solid var(--separator-hairline);
-  border-radius: var(--radius-pill);
-  transition:
-    transform var(--dur-press) var(--ease-out),
-    background-color var(--dur-press) var(--ease-out),
-    border-color var(--dur-press) var(--ease-out);
-}
-
-.follow-up:active {
-  background: var(--fill);
-  transform: scale(0.96);
-}
-
-.follow-up:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .follow-up:hover {
-    border-color: var(--accent);
-  }
-}
-
-@media (pointer: coarse) {
-  .follow-up {
-    min-height: var(--row-min);
   }
 }
 
@@ -192,14 +147,6 @@
 @media (pointer: coarse) {
   .chat-alert .ant-btn {
     min-height: var(--row-min);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .follow-up,
-  .follow-up:active {
-    transition: none;
-    transform: none;
   }
 }
 

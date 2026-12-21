@@ -1255,7 +1255,6 @@ function Workspace({
           autoSend={session.autoSend}
           initialQuote={session.quote}
           scrollToMessageId={session.scrollTo}
-          showFollowUps
           suggest={capabilities.suggest && preferences.suggest}
           // 加入复习后到期数会变，侧栏徽标和起手按钮要跟着换
           answerExtra={

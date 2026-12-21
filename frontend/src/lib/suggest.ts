@@ -2,7 +2,7 @@ import type { UIMessage } from "ai";
 
 import type { FetchLike } from "./backend";
 import { backendRequest, call } from "./http";
-import { textOf } from "./messages";
+import { awaitsAnswer, textOf } from "./messages";
 import { stripGenerativeUi } from "./openui/fence";
 
 /** 送去猜建议的对话：最近几轮、每轮截多长（和后端的上限一致）。 */
@@ -29,12 +29,12 @@ export function recentTurns(messages: UIMessage[], limit = SUGGEST_TURNS): Sugge
   return turns.slice(-limit);
 }
 
-/** 最后一条已经回答完的消息 id：建议只挂在它下面，换了回答就换一批。 */
+/** 最后一条已经回答完的消息 id：建议只挂在它下面，换了回答就换一批。有题在等学生作答时不给。 */
 export function answeredId(messages: UIMessage[], status: string): string | undefined {
   if (status !== "ready") return undefined;
   const last = [...messages].reverse().find((message) => message.role !== "system");
   if (!last || last.role !== "assistant") return undefined;
-  return textOf(last).trim() ? last.id : undefined;
+  return textOf(last).trim() && !awaitsAnswer(last) ? last.id : undefined;
 }
 
 export async function fetchSuggestions(

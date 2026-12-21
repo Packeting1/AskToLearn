@@ -103,8 +103,6 @@ interface ChatViewProps {
   onQuoteChild?: (quote: string, messageId: string) => void;
   /** 收藏选中的文字或整条回答（有的话带上所属消息的 id）；后端不支持笔记本时不传。返回 false 表示没收藏成。 */
   onBookmark?: (text: string, messageId?: string) => void | Promise<boolean | void>;
-  /** 最后一条回答下面显示一键追问；子会话和快捷提问不要开。 */
-  showFollowUps?: boolean;
   /** 回答结束后在输入框上方猜几条下一步想问的；主会话且后端支持时才开。 */
   suggest?: boolean;
   /** 回答操作栏里额外放的按钮（加入复习等）。 */
@@ -163,7 +161,6 @@ export function ChatView({
   onOpenChild = () => {},
   onQuoteChild,
   onBookmark,
-  showFollowUps = false,
   suggest = false,
   answerExtra,
   showWelcome = true,
@@ -758,7 +755,6 @@ export function ChatView({
             onRegenerate={regenerateLast}
             onBookmarkAnswer={onBookmark && bookmarkAnswer}
             onEditQuestion={editQuestion}
-            onFollowUp={showFollowUps ? (text) => send(text) : undefined}
             answerExtra={answerExtra}
             endRef={endRef}
           />

@@ -864,29 +864,6 @@ describe("ChatView 的出错重试、断网与追问", () => {
     expect(host.querySelector(".ant-bubble-loading")).toBeNull();
   });
 
-  it("一键追问只挂在最后一条回答下，点了直接发出对应提问", async () => {
-    render({ initialMessages: answered, showFollowUps: true });
-    await tick();
-    const buttons = [...host.querySelectorAll(".follow-up")];
-    expect(buttons.map((button) => button.textContent)).toEqual([
-      "再讲简单点",
-      "举个例子",
-      "考我一道题",
-    ]);
-
-    act(() => (buttons[1] as HTMLElement).click());
-    await settle(1);
-    const sent = requests()[0];
-    const last = sent.messages[sent.messages.length - 1];
-    expect(last.parts[0]).toMatchObject({ type: "text", text: "举一个具体的例子。" });
-  });
-
-  it("子会话（不给 onFollowUp）不显示一键追问", async () => {
-    render({ initialMessages: answered });
-    await tick();
-    expect(host.querySelector(".follow-up")).toBeNull();
-  });
-
   it("编辑最后一条提问：截掉它和后面的回答，用改过的文字重发", async () => {
     const messages: UIMessage[] = [
       { id: "u0", role: "user", parts: [{ type: "text", text: "> 引用的原文\n\n原来的问题" }] },

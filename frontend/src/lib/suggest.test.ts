@@ -54,4 +54,14 @@ describe("answeredId", () => {
     expect(answeredId([...answered, user("u2", "再问")], "ready")).toBeUndefined();
     expect(answeredId([user("u1", "问"), assistant("a1", [])], "ready")).toBeUndefined();
   });
+
+  it("有题在等学生作答时不给，答完了就给", () => {
+    const quiz = (state: string) =>
+      assistant("a2", [
+        { type: "text", text: "来一道" },
+        { type: "tool-ask_question", toolCallId: "q", state, input: {} } as UIMessage["parts"][number],
+      ]);
+    expect(answeredId([user("u1", "问"), quiz("input-available")], "ready")).toBeUndefined();
+    expect(answeredId([user("u1", "问"), quiz("output-available")], "ready")).toBe("a2");
+  });
 });

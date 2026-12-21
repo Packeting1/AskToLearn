@@ -20,7 +20,6 @@ import { askNote, isEmptyBoard, parseMindmap } from "../lib/clientTools";
 import type { ConversationSummary } from "../lib/history";
 import { LocalStudyCard } from "./LocalStudyCard";
 import { LOCAL_STUDY, type AnswerBlock, type ToolCall, answerBlocks, imagesOf, textOf } from "../lib/messages";
-import { FOLLOW_UPS, followUpTarget } from "../lib/followUps";
 import { outgoingMessage, splitQuote } from "../lib/quote";
 import { waitingLabel } from "../lib/duration";
 import { useElapsedSeconds } from "../hooks/useElapsedSeconds";
@@ -76,8 +75,6 @@ interface MessageListProps {
   onBookmarkAnswer?: (messageId: string, text: string) => Promise<boolean | void> | void;
   /** 编辑最后一条提问并重发；不传就没有「编辑」。 */
   onEditQuestion?: (messageId: string, text: string) => void;
-  /** 传了才在最后一条回答下面显示一键追问；子会话和快捷提问不传。 */
-  onFollowUp?: (text: string) => void;
   /** 回答操作栏里额外放的按钮。 */
   answerExtra?: (message: UIMessage) => ReactNode;
   endRef: RefObject<HTMLDivElement | null>;
@@ -210,18 +207,6 @@ function WaitingHint() {
     <span className="thinking" role="status">
       {waitingLabel(seconds)}
     </span>
-  );
-}
-
-function FollowUps({ onPick }: { onPick: (text: string) => void }) {
-  return (
-    <div className="follow-ups" role="group" aria-label="继续追问">
-      {FOLLOW_UPS.map((item) => (
-        <button key={item.label} type="button" className="follow-up" onClick={() => onPick(item.text)}>
-          {item.label}
-        </button>
-      ))}
-    </div>
   );
 }
 
@@ -535,7 +520,6 @@ export function MessageList({
   onRegenerate,
   onBookmarkAnswer,
   onEditQuestion,
-  onFollowUp,
   answerExtra,
   endRef,
 }: MessageListProps) {
@@ -562,7 +546,6 @@ export function MessageList({
   const lastBlocks = last?.role === "assistant" ? answerBlocks(last) : [];
   const lastHasContent = lastBlocks.some((block) => isShown(block, showThinking));
   const waiting = busy && !lastHasContent;
-  const followTarget = onFollowUp ? followUpTarget(messages, busy) : undefined;
   const lastUser = [...messages].reverse().find((message) => message.role === "user");
 
   if (messages.length === 0) {
@@ -654,7 +637,6 @@ export function MessageList({
                     extra={!generating && answerExtra && isLast ? answerExtra(message) : undefined}
                   />
                 )}
-                {followTarget === message.id && onFollowUp && <FollowUps onPick={onFollowUp} />}
               </div>
             }
           />

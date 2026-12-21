@@ -54,7 +54,9 @@ def test_the_generative_ui_section_carries_the_component_reference() -> None:
     assert "一次回答最多一个围栏" in prompts.GENERATIVE_UI
     assert "Svg(" in prompts.GENERATIVE_UI
     assert "Math(" in prompts.GENERATIVE_UI
-    for blocked in ("Image(", "YouTube(", "HtmlView(", "Timer(", "DatePicker(", "Code("):
+    assert "HtmlView(" in prompts.GENERATIVE_UI
+    assert "Image(" in prompts.GENERATIVE_UI
+    for blocked in ("YouTube(", "Timer(", "DatePicker(", "Code("):
         assert blocked not in prompts.GENERATIVE_UI
 
 

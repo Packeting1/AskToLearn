@@ -16,10 +16,10 @@ function codeOf(example: string): string {
 }
 
 describe("给模型的组件库", () => {
-  it("不含会向外发请求、跑脚本或写死英文的组件，也不在任何父组件的可选类型里", () => {
+  it("不含内嵌第三方播放器或写死英文的组件，也不在任何父组件的可选类型里", () => {
     expect(Object.keys(studyLibrary.components).filter((name) => BLOCKED.includes(name))).toEqual([]);
-    expect(studyPrompt()).not.toMatch(/\b(Image|YouTube|HtmlView|Timer|DatePicker|Code)\(/);
-    for (const name of ["Chart", "Slider", "Math", "Svg", "Flashcard", "Button"]) {
+    expect(studyPrompt()).not.toMatch(/\b(YouTube|Timer|DatePicker|Code)\(/);
+    for (const name of ["Chart", "Slider", "Math", "Svg", "Flashcard", "Button", "Image", "HtmlView"]) {
       expect(studyLibrary.components).toHaveProperty(name);
     }
   });

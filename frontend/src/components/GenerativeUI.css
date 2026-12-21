@@ -9,6 +9,16 @@
   margin: 0;
 }
 
+/* HtmlView 在流式时显示的等待字样是库里写死的英文，换成中文。 */
+.genui .openui-intelligent-html-view-wait {
+  font-size: 0;
+}
+
+.genui .openui-intelligent-html-view-wait::after {
+  content: "正在准备交互视图…";
+  font-size: 13px;
+}
+
 /* 触屏上模型生成的控件也要够 44pt。分段控件的选项自己写了 min-height: 0（三个类），这里多叠一层类压过它。 */
 @media (pointer: coarse) {
   .genui .openui-button.openui-intelligent-button,

@@ -50,7 +50,7 @@
 - `api/chat.py` 的 `AI_SDK_VERSION` 必须和前端 `ai` 主版本一致；升级时同时改两边并用真实客户端验证。
 - Harness 只用 `Memory` / Compaction / Guardrails / Planning；禁止 `Coder` / `Shell` / `FileSystem` / `LocalWorkspace` 等能读写文件或执行命令的能力。
 - 改提示词要同步改对应的段和 `tests/test_prompts.py`。
-- 模型能力只通过“建议 + 前端已有入口”扩展；不要给模型任意脚本或直接执行界面动作的能力。
+- 模型能力只通过“建议 + 前端已有入口”扩展；不要给模型任意脚本或直接执行界面动作的能力（生成式界面的 `HtmlView` 是例外，脚本只在库自带的沙箱 iframe 里跑，见“前端”一节）。
 - 外部工具继续用 `output_type=[str, DeferredToolRequests]` + `CallDeferred`；新的工具结果要在 `present_history` 里转成模型能读的文字。
 - 出题 / 批改 / 考试的对错和分数由服务端判，不信客户端。
 - 自编题（`ask_question`）的选项在发给前端前按题目稳定洗牌，正确项不能总在第一个；判分和历史都用洗牌后的同一份 options / answer，不要只在前端换展示顺序。
@@ -76,7 +76,7 @@
 - `/chat` 保持 `X-Accel-Buffering: no` 和 `Cache-Control: no-cache`；CORS 放行 DELETE / PUT / PATCH。
 - 只能用环境变量的项（监听地址、端口、令牌、CORS、体积、数据文件路径）不要放进配置页。
 - 配置页的 `admin.js` 用 `textContent` 展示返回内容，不改 `innerHTML`。
-- 生成式界面用 `@openuidev/intelligent-ui-library`，在 `frontend/src/lib/openui/library.ts` 里 `extend` 去掉 Image / YouTube / HtmlView（外发通道、跑脚本）和 Timer / DatePicker / Code（写死英文）；升级库版本时先看提示词快照多了哪些组件，评审后再放行。`@OpenUrl` 只放 https，模型只能经 `@ToAssistant` 发起提问。
+- 生成式界面用 `@openuidev/intelligent-ui-library`，在 `frontend/src/lib/openui/library.ts` 里 `extend` 去掉 YouTube 和 Timer / DatePicker / Code（写死英文）；升级库版本时先看提示词快照多了哪些组件，评审后再放行。`HtmlView` 放行的前提是 iframe 保持 `sandbox="allow-scripts"`（不加 `allow-same-origin`），升级库后看 `GenerativeUI.test.tsx` 里的检查是否还过；`Image` 只用学生或工具给的地址（靠规则，不是技术拦截）。`@OpenUrl` 只放 https，模型只能经 `@ToAssistant` 发起提问。
 
 ## 前端
 

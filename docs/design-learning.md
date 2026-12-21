@@ -39,7 +39,7 @@ pydantic-ai 的 deferred/external tool + Vercel AI SDK 客户端工具（见 pyd
 - API（都在访问令牌保护下）：`GET /learning` → `{due: Concept[], weak: Concept[], recent: Concept[], stats: {attempts, correct}}`；`DELETE /learning/concepts/{name}`；记忆：`GET /memory`（已有）、`PATCH /memory/{id}`（改文字）、`DELETE /memory/{id}`（已有）、`DELETE /memory`（清空，已有）。`/capabilities` 增加 `quiz`、`board_view`（= vision）布尔（前端据此显示功能）。
 
 ## 四、可视化（已由生成式界面取代）
-- 最初的做法是 `show_visual` 工具：模型写自包含 HTML/SVG/JS，放进断网的沙箱 iframe。2026-12-21 起改为 OpenUI（`@openuidev/react-lang`，组件库用 thesys 的 `@openuidev/intelligent-ui-library`）：模型在回答里写 ```openui 围栏，前端渲染成图表、可拖动滑块的曲线和几何图、表格、分步卡片、翻转记忆卡和可点的小测验，不再执行模型写的脚本。`show_visual`、`VisualFrame`、`visualDoc` 都已删除。
+- 最初的做法是 `show_visual` 工具：模型写自包含 HTML/SVG/JS，放进断网的沙箱 iframe。2026-12-21 起改为 OpenUI（`@openuidev/react-lang`，组件库用 thesys 的 `@openuidev/intelligent-ui-library`）：模型在回答里写 ```openui 围栏，前端渲染成图表、可拖动滑块的曲线和几何图、表格、分步卡片、翻转记忆卡和可点的小测验。模型写的脚本只能在 `HtmlView` 的沙箱 iframe（`sandbox="allow-scripts"`、断开同源）里跑，用于 canvas 动画和模拟。`show_visual`、`VisualFrame`、`visualDoc` 都已删除。
 - 屏蔽的组件、提示词、动作（`@ToAssistant` 当作学生的下一条提问）和已知坑见 `docs/TODO.md` 第十一节。
 
 ## 五、前端

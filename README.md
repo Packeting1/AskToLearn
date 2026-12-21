@@ -341,7 +341,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 代码块 / Mermaid 用 `setCustomComponents` 换成 x 的 `CodeHighlighter`（`prismLightMode={false}`）和懒加载的 `Mermaid`；围栏没写语言当纯文本。
 - markstream 根节点的 `content-visibility: auto` 已在 `App.css` 覆盖。
 - 生成式界面（`components/GenerativeUI.tsx`、`lib/openui/`）：模型在回答里写 ```openui 围栏（openui-lang，[OpenUI](https://github.com/thesysdev/openui)），`Markdown.tsx` 的 `CodeBlock` 认出围栏后用懒加载的 `GenerativeRenderer`（约 1.1MB 单独分包）渲染；流式中未写完显示“正在生成界面”，写完仍画不出或渲染报错就退回成代码块。
-  - 组件库是 thesys 的 [`@openuidev/intelligent-ui-library`](https://github.com/thesysdev/open-intelligent-ui)（版式、文字、公式、表单控件、图表、表格、翻转卡、SVG 绘图和 59 个 `@函数`），`lib/openui/library.ts` 在它的基础上用 `extend` 去掉不放行的组件：Image / YouTube（地址由模型写，能当外发通道）、HtmlView（在 iframe 里跑模型写的脚本）、Timer / DatePicker / Code（按钮文字是写死的英文，也不是答疑常用的）。范例、规则和中文约定也写在那里；给模型的组件参考由它生成成 `backend/src/asktolearn/agents/openui_lang.txt`，前端测试用文件快照保证两边一致，改了组件库要 `pnpm exec vitest run src/lib/openui -u` 重新生成并提交。`lib/openui/math.ts` 补 `@Sin` / `@Cos` / `@Tan` / `@Atan` / `@Exp` / `@Ln`（库自带 `@Range` / `@Pow` / `@Sqrt` 等），主题变量映射在 `lib/openui/theme.ts`。
+  - 组件库是 thesys 的 [`@openuidev/intelligent-ui-library`](https://github.com/thesysdev/open-intelligent-ui)（版式、文字、公式、表单控件、图表、表格、翻转卡、SVG 绘图和 59 个 `@函数`），`lib/openui/library.ts` 在它的基础上用 `extend` 去掉不放行的组件：YouTube（内嵌第三方播放器）、Timer / DatePicker / Code（按钮文字是写死的英文，也不是答疑常用的）。`Image`（只用学生或工具给的地址，规则约束）和 `HtmlView`（canvas 动画、模拟；库用 `sandbox="allow-scripts"` 的 iframe 加页内 CSP 隔离，拿不到本应用的令牌和存储，`GenerativeUI.test.tsx` 检查这个属性）是放行的。范例、规则和中文约定也写在那里；给模型的组件参考由它生成成 `backend/src/asktolearn/agents/openui_lang.txt`，前端测试用文件快照保证两边一致，改了组件库要 `pnpm exec vitest run src/lib/openui -u` 重新生成并提交。`lib/openui/math.ts` 补 `@Sin` / `@Cos` / `@Tan` / `@Atan` / `@Exp` / `@Ln`（库自带 `@Range` / `@Pow` / `@Sqrt` 等），主题变量映射在 `lib/openui/theme.ts`。
   - 动作只走 `lib/openui/actions.ts`：`@ToAssistant` 把那句话当作学生的下一条提问（经 `GenerativeActionsProvider` 回到 `onStart`，表单内会带上字段值，最多 400 字），`@OpenUrl` 只放行 https 并交给系统浏览器；模型拿不到任何别的界面动作。
   - 复制 / 收藏 / 朗读 / 追问建议用的正文先经 `stripGenerativeUi` 去掉围栏。注意 openui-lang 的字符串按 JSON 解析：公式写在 `Math("…")`（行内 `Math("…", true)`）里，LaTeX 反斜杠要写两次。组件库内置的少量英文（`Flashcard` 的“Tap to flip”、`Select` 的“Choose…”）靠规则要求模型传中文提示。触屏上控件按 `--row-min`（44pt）放大。
 
@@ -419,7 +419,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - API Key 只在后端（环境变量、`config.json`、系统凭据）；`.env` 与 `backend/data/` 已 gitignore。
 - 日志默认不记提问 / 回答全文。用户内容只发给配置内的服务。
 - 题库素材接口要令牌，先拒绝绝对路径和 `..`，再限制在素材目录内。
-- 生成式界面不放开 Image / YouTube / HtmlView 等会发请求或跑脚本的组件；`@OpenUrl` 只放行 https；模型只能经 `@ToAssistant` 发起提问，不能直接执行界面动作。
+- 生成式界面：模型写的脚本只能在 `HtmlView` 的沙箱 iframe 里跑（不给 `allow-same-origin`），`Image` 能向任意网址发 GET，所以规则要求只用学生或工具给的地址；不放开 YouTube；`@OpenUrl` 只放行 https；模型只能经 `@ToAssistant` 发起提问，不能直接执行界面动作。
 - 桌面端拦掉 WebView 右键菜单，但输入框保留；外链交给系统浏览器（`lib/links.ts`）。
 - iPad 上不能跑 Python / sidecar，只能连远程后端；桌面端 sidecar 只监听 `127.0.0.1`、随机端口、启动生成令牌传给前端。
 - 后端一旦允许非本机访问，必须有鉴权和 HTTPS。

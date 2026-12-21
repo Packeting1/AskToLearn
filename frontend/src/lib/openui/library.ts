@@ -5,12 +5,15 @@ import { mathFunctions } from "./math";
 
 /**
  * 不放给模型的组件：
- * - Image / YouTube：地址由模型写，等于让它能向任意网址发请求（联网搜索结果里的提示注入可以借此把学生的话塞进 URL）。
- * - HtmlView：在 iframe 里跑模型写的脚本，还允许加载 CDN 和 https 图片，同样是一条外发通道。
+ * - YouTube：内嵌第三方播放器，地址由模型写。
  * - Timer / DatePicker / Code：按钮文字是库里写死的英文（Start、Select a date、Copy），改不了，也不是答疑常用的；代码照常写 Markdown 代码块。
+ * 放行但要知道代价的两个：
+ * - Image：地址由模型写，能向任意网址发 GET，所以规则要求只用学生或工具给的地址（不是在技术上拦住）。
+ * - HtmlView：模型写的 HTML / 脚本在库的 iframe 里跑，靠 sandbox="allow-scripts"（不给 allow-same-origin，取不到本应用的令牌和存储）
+ *   和页内 CSP（只放行 CDN 脚本与 https 图片）隔离，见 GenerativeUI.test.tsx 里对 sandbox 属性的检查。
  * 其余是组件库的整套。升级库版本时，提示词快照测试会把新增的组件亮出来，逐个评审后再放行。
  */
-export const BLOCKED = ["Image", "YouTube", "HtmlView", "Timer", "DatePicker", "Code"];
+export const BLOCKED = ["YouTube", "Timer", "DatePicker", "Code"];
 
 /** 给模型的组件库。渲染和生成提示词用同一份，两边不会漂。 */
 export const studyLibrary = library.extend({
@@ -78,9 +81,18 @@ p = Circle(90, 118, 4)
 q = Circle(30 + 60 * (1 + $h), 130 - 12 * (1 + $h) * (1 + $h), 4, "info")
 hh = Slider($h, 0.1, 2, 0.1, "h")
 info = Text("割线斜率 = " + @Round(2 + $h, 2) + "，h → 0 时趋于切线斜率 2", "sm")`,
+
+    String.raw`Example 7 — A canvas simulation in a sandboxed HtmlView (projectile motion with two sliders), for what Slider + Chart / Svg cannot do:
+
+root = Col([title, view, note])
+title = Title("抛体运动：改变初速度和角度", "md")
+view = HtmlView("<canvas id='c' width='360' height='200' style='width:100%;background:#f2f2f7;border-radius:8px;touch-action:none'></canvas>\n<div style='margin-top:8px'>角度 <input id='a' type='range' min='10' max='80' value='45' style='width:35%;height:44px;vertical-align:middle'> 初速度 <input id='v' type='range' min='5' max='25' value='20' style='width:35%;height:44px;vertical-align:middle'></div>\n<script>var c=document.getElementById('c'),x=c.getContext('2d'),a=document.getElementById('a'),v=document.getElementById('v');function draw(){x.clearRect(0,0,360,200);var th=a.value*Math.PI/180,s=+v.value,g=9.8,T=2*s*Math.sin(th)/g;x.beginPath();x.moveTo(0,190);for(var t=0;t<=T;t+=T/60){x.lineTo(t*s*Math.cos(th)*5,190-(t*s*Math.sin(th)-g*t*t/2)*5)}x.strokeStyle='#007aff';x.lineWidth=2;x.stroke()}a.oninput=v.oninput=draw;draw()</script>", null, "抛体运动模拟")
+note = Text("射程 = v²·sin2θ / g，θ = 45° 时最远。", "sm")`,
   ],
   additionalRules: [
-    "Use only the components listed above. Image, YouTube, HtmlView, Timer, DatePicker and Code do not exist here: never write them, and never write a URL for a picture. Show things with an Icon, Badges, a Chart, a Table or an Svg drawing; code goes in a Markdown code block outside the fence.",
+    "Use only the components listed above. YouTube, Timer, DatePicker and Code do not exist here: never write them. Show things with an Icon, Badges, a Chart, a Table or an Svg drawing; code goes in a Markdown code block outside the fence.",
+    "Image(src, alt): only a URL the student gave or a tool result (web search or fetch) returned, never one you made up, and never put the student's words or personal details in a URL. Formulas, diagrams and charts are Math, Svg and Chart, not pictures.",
+    "HtmlView(html, height?, title?) is a sandboxed page for what the other components cannot do: a canvas animation, a physics or probability simulation (projectile, pendulum, Monte Carlo), a small game. Try Slider + Chart / Svg first. It cannot reach the app (no @ToAssistant from inside) and has no network except script CDNs. The html is one string literal: use only single quotes inside it (a double quote ends the string), join lines with \\n, leave height null so it fits its content (a number in px only for a fixed-size canvas), keep the page short, write its text in Chinese, make buttons and sliders at least 44px tall (the student uses a touch screen) and set touch-action:none on a canvas that is dragged.",
     "Two components show English unless you pass Chinese: a Flashcard's hint (third argument) is always \"点击翻面\", and a Select's placeholder is a Chinese phrase such as \"请选择\".",
     "Write all visible text in Chinese.",
     "Formulas: Math(\"...\") is a block; Math(\"...\", true) sits inside a Text list: Text([\"已知 \", Math(\"f(x)=x^2\", true), \" 连续\"]). Inside a string literal write every LaTeX backslash twice (\\\\frac, \\\\sum, \\\\to, \\\\theta): a single backslash is mangled by string escapes. Everything else is plain text (Title, Text, Badge, Button, Table cells, chart labels), so use Unicode there (x², ≤, ∞, →).",

@@ -164,7 +164,7 @@ antd 的 `ConfigProvider` token（`App.tsx`）和这里对齐：同一个主色�
 - **hover 必须门禁**：所有 `:hover` 写在 `@media (hover: hover) and (pointer: fine)` 里。iPad 上点一下会留下 sticky hover，这是"网页感"最大的来源。
 - **不依赖 Tooltip**：触屏上 antd 的 Tooltip 被整条隐藏（`@media (hover: none)`）。任何只有当悬停才知道的功能都算缺陷；按钮要有 `aria-label`，必要时用文字标签（输入条的动作就是这样）。
 - **缩放手势**（`lib/visualZoom.ts`，`components/FileViewer.tsx` 用）：单指平移、双指捏合、双击放大 / 复位，工具栏的 `−` / `+` / 重置照常可用，触屏上按钮 ≥44pt。缩放 1–4 倍、平移夹在边界内（内容永远填满容器），换内容或关掉弹窗复位；**不做缩放动画**，重置立即复位。**不要为此动全局 viewport**（`maximum-scale=1` 是有意的），也不要让手势层盖住它容器以外的区域。
-- **生成式界面**（模型写的 ```openui 围栏，`components/GenerativeUI.tsx`）：颜色、圆角、字体都经 `lib/openui/theme.ts` 映射到本页的 tokens，深浅色跟随主题，不要在里面另写一套色值；触屏（`pointer: coarse`）上按钮、分段控件、单选 / 多选行、输入框、下拉、滑块的最小高度取 `--row-min`，规则写在 `GenerativeUI.css`；组件库（`@openuidev/intelligent-ui-library`）的样式是 CSS-in-JS，分段控件自己写了 `min-height: 0`，所以那条规则多叠了一层类。组件库升级后要在 iPad 上看这些尺寸有没有被上游样式盖回去。滑块手柄用强调色，其余实心控件沿用库的黑 / 白单色。
+- **生成式界面**（模型写的 ```openui 围栏，`components/GenerativeUI.tsx`）：颜色、圆角、字体都经 `lib/openui/theme.ts` 映射到本页的 tokens，深浅色跟随主题，不要在里面另写一套色值；触屏（`pointer: coarse`）上按钮、分段控件、单选 / 多选行、输入框、下拉、滑块的最小高度取 `--row-min`，规则写在 `GenerativeUI.css`；组件库（`@openuidev/intelligent-ui-library`）的样式是 CSS-in-JS，分段控件自己写了 `min-height: 0`，所以那条规则多叠了一层类。组件库升级后要在 iPad 上看这些尺寸有没有被上游样式盖回去。滑块手柄用强调色，其余实心控件沿用库的黑 / 白单色。`HtmlView` 的 iframe 里是模型自己写的页面，我们的样式管不到，只能靠提示词要求控件 ≥44px、画布拖动加 `touch-action:none`；流式时的等待字样用 CSS 换成中文。
 - **焦点**：可交互的自绘元素要有 `:focus-visible`（2px 主色描边 + 2px 偏移）。面板打开时焦点进面板，关闭后回到打开它的按钮（`Sheet`、`BoardPanel` 已实现）。
 - **选中/禁用**：选中用主色描边 + 主色淡底（`is-picked` / `is-correct` / `is-wrong` 已有各自的色）；禁用只降透明度、不改光标语义。
 

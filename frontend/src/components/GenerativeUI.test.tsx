@@ -84,6 +84,27 @@ describe("GenerativeUI", () => {
     expect(sources).toEqual(["x^2", "\\frac{1}{2}"]);
   });
 
+  it("HtmlView 只在 sandbox=allow-scripts 的 iframe 里跑：不给 allow-same-origin，拿不到本应用的令牌和存储", async () => {
+    const code = ['root = Col([v])', 'v = HtmlView("<p>你好</p>", 120, "示例")'].join("\n");
+    const view = await mount(<GenerativeUI code={code} streaming={false} />);
+
+    await vi.waitFor(() => expect(view.querySelector("iframe")).not.toBeNull(), LOAD);
+    const frame = view.querySelector("iframe");
+    expect(frame?.getAttribute("sandbox")).toBe("allow-scripts");
+    expect(frame?.getAttribute("srcdoc")).toContain("Content-Security-Policy");
+    expect(frame?.getAttribute("srcdoc")).toContain("default-src 'none'");
+    expect(frame?.getAttribute("referrerpolicy")).toBe("no-referrer");
+  });
+
+  it("Image 不带来源页地址，别的协议（javascript:）不当图片加载", async () => {
+    const code = ['root = Col([a, b])', 'a = Image("https://example.com/a.png", "示例图")', 'b = Image("javascript:alert(1)", "坏地址")'].join("\n");
+    const view = await mount(<GenerativeUI code={code} streaming={false} />);
+
+    await vi.waitFor(() => expect(view.querySelector("img")).not.toBeNull(), LOAD);
+    const images = [...view.querySelectorAll("img")];
+    expect(images.map((item) => item.getAttribute("src"))).toEqual(["https://example.com/a.png"]);
+    expect(images[0]?.getAttribute("referrerpolicy")).toBe("no-referrer");
+  });
   it("写完仍画不出来（根没有）时把代码摆出来，不留空白", async () => {
     const code = 'title = Text("没有 root")';
     const view = await mount(<GenerativeUI code={code} streaming={false} />);

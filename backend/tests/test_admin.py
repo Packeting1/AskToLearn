@@ -19,13 +19,30 @@ from asktolearn.app import create_app
 from asktolearn.bank.schema import SCHEMA
 from asktolearn.config import OFFLINE_MODEL, Settings
 from asktolearn.runtime import SECRET_FIELDS, VALUE_FIELDS, ConfigError
+from asktolearn.services.admin_auth import AdminAuth
 
 LOCAL = "http://localhost"
 SECRET = "sk-very-secret"
+ADMIN_USER = "admin"
+ADMIN_PASS = "admin-secret"
 
 
-def _client(settings: Settings | None = None, **kwargs: Any) -> TestClient:
-    return TestClient(create_app(settings or Settings(llm_model=OFFLINE_MODEL), **kwargs), LOCAL)
+def _client(
+    settings: Settings | None = None, *, authenticated: bool = True, **kwargs: Any
+) -> TestClient:
+    app = create_app(
+        settings or Settings(llm_model=OFFLINE_MODEL),
+        admin_auth=AdminAuth(ADMIN_USER, ADMIN_PASS),
+        **kwargs,
+    )
+    client = TestClient(app, LOCAL)
+    if authenticated:
+        login = client.post(
+            "/admin/api/login", json={"username": ADMIN_USER, "password": ADMIN_PASS}
+        )
+        assert login.status_code == 200, login.text
+        client.headers.update({"Authorization": f"Bearer {login.json()['token']}"})
+    return client
 
 
 def _config_file() -> Path:
@@ -411,21 +428,45 @@ def test_a_broken_config_file_stops_startup_with_the_path() -> None:
         create_app(Settings(llm_model=OFFLINE_MODEL))
 
 
-def test_admin_api_requires_the_access_token() -> None:
-    client = _client(Settings(llm_model=OFFLINE_MODEL, access_token=SECRET))  # type: ignore[arg-type]
-    auth = {"Authorization": f"Bearer {SECRET}"}
+def test_admin_api_requires_admin_login() -> None:
+    client = _client(authenticated=False)
 
     assert client.get("/admin").status_code == 200
     assert client.get("/admin/api/config").status_code == 401
     assert client.put("/admin/api/config", json={}).status_code == 401
     assert client.post("/admin/api/test/llm", json={}).status_code == 401
     assert (
-        client.get("/admin/api/config", headers={"Authorization": "Bearer nope"}).status_code == 401
+        client.get("/admin/api/config", headers={"Authorization": "Bearer nope"}).status_code
+        == 401
     )
+    assert (
+        client.post(
+            "/admin/api/login", json={"username": ADMIN_USER, "password": "wrong"}
+        ).status_code
+        == 401
+    )
+    login = client.post(
+        "/admin/api/login", json={"username": ADMIN_USER, "password": ADMIN_PASS}
+    )
+    assert login.status_code == 200
+    auth = {"Authorization": f"Bearer {login.json()['token']}"}
     assert client.get("/admin/api/config", headers=auth).status_code == 200
+    assert client.post("/admin/api/logout", headers=auth).status_code == 204
+    assert client.get("/admin/api/config", headers=auth).status_code == 401
 
 
-def test_admin_api_rejects_other_websites_and_rebinding_hosts() -> None:
+def test_admin_login_needs_env_credentials() -> None:
+    client = TestClient(create_app(Settings(llm_model=OFFLINE_MODEL)), LOCAL)
+
+    response = client.post(
+        "/admin/api/login", json={"username": ADMIN_USER, "password": ADMIN_PASS}
+    )
+    assert response.status_code == 503
+    assert "ASKTOLEARN_ADMIN_USERNAME" in response.json()["detail"]
+    assert client.get("/admin/api/config").status_code == 401
+
+
+def test_admin_api_rejects_other_websites_but_accepts_configured_host() -> None:
     client = _client()
 
     cross_site = client.put(
@@ -435,18 +476,28 @@ def test_admin_api_rejects_other_websites_and_rebinding_hosts() -> None:
     same_site = client.get("/admin/api/config", headers={"Origin": LOCAL})
     assert same_site.status_code == 200
 
-    rebinding = client.get("/admin/api/config", headers={"Host": "evil.example:8000"})
-    assert rebinding.status_code == 403
-    for host in ("localhost:8000", "127.0.0.1:8000", "[::1]:8000"):
+    for host in ("localhost:8000", "127.0.0.1:8000", "[::1]:8000", "yoswitassistant.mob-mob.com"):
         assert client.get("/admin/api/config", headers={"Host": host}).status_code == 200
 
 
-def test_the_host_check_does_not_replace_the_token_on_exposed_servers() -> None:
-    settings = Settings(llm_model=OFFLINE_MODEL, host="0.0.0.0", access_token=SECRET)  # type: ignore[arg-type]
+def test_exposed_server_requires_admin_login_not_access_token() -> None:
+    settings = Settings(
+        llm_model=OFFLINE_MODEL,
+        host="0.0.0.0",
+        admin_username=ADMIN_USER,
+        admin_password=ADMIN_PASS,  # type: ignore[arg-type]
+    )
     client = TestClient(create_app(settings), "http://192.168.1.5:8000")
 
     assert client.get("/admin/api/config").status_code == 401
-    ok = client.get("/admin/api/config", headers={"Authorization": f"Bearer {SECRET}"})
+    login = client.post(
+        "/admin/api/login", json={"username": ADMIN_USER, "password": ADMIN_PASS}
+    )
+    assert login.status_code == 200
+    ok = client.get(
+        "/admin/api/config",
+        headers={"Authorization": f"Bearer {login.json()['token']}"},
+    )
     assert ok.status_code == 200
 
 

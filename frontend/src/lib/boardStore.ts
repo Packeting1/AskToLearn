@@ -1,6 +1,7 @@
 /** 画板笔迹存本机：一个会话一块画板，和会话历史分开存，清空画板不影响对话。 */
 
 import { FIXED_PRESSURE, type Stroke } from "./board";
+import { scopedDatabaseName } from "./userScope";
 
 const DB_NAME = "asktolearn-board";
 const DB_VERSION = 1;
@@ -58,9 +59,9 @@ function transactionDone(transaction: IDBTransaction): Promise<void> {
   });
 }
 
-function openDatabase(factory: IDBFactory): Promise<IDBDatabase> {
+function openDatabase(factory: IDBFactory, name: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = factory.open(DB_NAME, DB_VERSION);
+    const request = factory.open(name, DB_VERSION);
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(STORE)) {
         request.result.createObjectStore(STORE, { keyPath: "id" });
@@ -73,8 +74,9 @@ function openDatabase(factory: IDBFactory): Promise<IDBDatabase> {
 
 export async function openBoardStore(
   factory: IDBFactory = globalThis.indexedDB,
+  name: string = scopedDatabaseName(DB_NAME),
 ): Promise<BoardStore> {
-  const database = await openDatabase(factory);
+  const database = await openDatabase(factory, name);
 
   return {
     async load(conversationId) {

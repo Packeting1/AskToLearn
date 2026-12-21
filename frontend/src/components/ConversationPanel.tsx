@@ -5,6 +5,7 @@ import {
   DownOutlined,
   EditOutlined,
   LineChartOutlined,
+  LogoutOutlined,
   PlusOutlined,
   PushpinFilled,
   PushpinOutlined,
@@ -75,7 +76,16 @@ interface ConversationPanelProps {
   /** 导入了题库才有"真题"。 */
   onOpenBank?: () => void;
   /** 侧栏最上面的个人资料行。 */
-  profile?: { initial: string; title: string; subtitle: string; onOpen: () => void };
+  profile?: {
+    initial: string;
+    title: string;
+    subtitle: string;
+    /** 后端头像地址；没有时退回 `initial` 字母头像。 */
+    avatarSrc?: string;
+    onOpen: () => void;
+  };
+  /** 退出当前账号（放在头像菜单底部）。 */
+  onLogout?: () => void;
 }
 
 export function ConversationPanel({
@@ -99,6 +109,7 @@ export function ConversationPanel({
   onOpenNotebook,
   onOpenBank,
   profile,
+  onLogout,
 }: ConversationPanelProps) {
   const { modal } = AntApp.useApp();
   const [drafts, setDrafts] = useState(() => listDrafts());
@@ -208,7 +219,24 @@ export function ConversationPanel({
       items.push({ key: "bank", icon: <SolutionOutlined />, label: "真题", onClick: onOpenBank });
     }
     items.push({ key: "settings", icon: <SettingOutlined />, label: "设置", onClick: onOpenSettings });
+    if (onLogout) {
+      items.push(
+        { type: "divider" },
+        { key: "logout", icon: <LogoutOutlined />, label: "退出登录", onClick: onLogout },
+      );
+    }
     return items;
+  }
+
+  function avatarNode() {
+    if (!profile) return null;
+    return profile.avatarSrc ? (
+      <span className="profile-avatar profile-avatar-image">
+        <img src={profile.avatarSrc} alt="" draggable={false} />
+      </span>
+    ) : (
+      <span className="profile-avatar">{profile.initial}</span>
+    );
   }
 
   // 抽屉收起（选会话、点遮罩、开新对话）时搜索也一起收起；下次打开不带着旧关键词。
@@ -583,7 +611,7 @@ export function ConversationPanel({
           <div className="sidebar-profile">
             <Dropdown menu={{ items: footerMenu() }} trigger={["click"]} placement="topLeft">
               <button type="button" className="sidebar-avatar-button" aria-label="打开账号菜单">
-                <span className="profile-avatar">{profile.initial}</span>
+                {avatarNode()}
               </button>
             </Dropdown>
             <button type="button" className="sidebar-profile-text" onClick={profile.onOpen}>

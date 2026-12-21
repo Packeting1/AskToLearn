@@ -963,16 +963,14 @@ def test_grading_an_image_answer_needs_vision(tmp_path: Path) -> None:
 
 def test_errors_are_404_409_and_422(tmp_path: Path) -> None:
     _seed(tmp_path)
-    client = _client(tmp_path, access_token="secret")
+    client = _client(tmp_path)
 
-    assert client.get("/bank/exams").status_code == 401
-    headers = {"Authorization": "Bearer secret"}
-    assert client.get("/bank/exams", headers=headers).json() == {"exams": []}
-    assert client.get("/bank/exams/nope", headers=headers).status_code == 404
-    assert client.delete("/bank/exams/nope", headers=headers).status_code == 404
+    assert client.get("/bank/exams").json() == {"exams": []}
+    assert client.get("/bank/exams/nope").status_code == 404
+    assert client.delete("/bank/exams/nope").status_code == 404
     assert (
         client.post(
-            "/bank/exams", json={"kind": "real", "subject": "math2"}, headers=headers
+            "/bank/exams", json={"kind": "real", "subject": "math2"}
         ).status_code
         == 422
     )
@@ -980,14 +978,12 @@ def test_errors_are_404_409_and_422(tmp_path: Path) -> None:
         client.post(
             "/bank/exams",
             json={"kind": "real", "subject": "cs408", "paper_id": "math2-2020"},
-            headers=headers,
         ).status_code
         == 422
     )
     created = client.post(
         "/bank/exams",
         json={"kind": "real", "subject": "math2", "paper_id": "math2-2020"},
-        headers=headers,
     )
     assert created.status_code == 200, created.text
     exam = created.json()
@@ -995,7 +991,6 @@ def test_errors_are_404_409_and_422(tmp_path: Path) -> None:
         client.put(
             f"/bank/exams/{exam['id']}/answers",
             json={"question_id": "math2-2020-1", "choice": 9},
-            headers=headers,
         ).status_code
         == 422
     )
@@ -1003,25 +998,23 @@ def test_errors_are_404_409_and_422(tmp_path: Path) -> None:
         client.put(
             f"/bank/exams/{exam['id']}/answers",
             json={"question_id": "math2-2020-4"},
-            headers=headers,
         ).status_code
         == 422
     )
-    assert client.get(f"/bank/exams/{exam['id']}/result", headers=headers).status_code == 409
-    assert client.post(f"/bank/exams/{exam['id']}/grade", headers=headers).status_code == 409
-    client.post(f"/bank/exams/{exam['id']}/submit", headers=headers)
-    assert client.post(f"/bank/exams/{exam['id']}/submit", headers=headers).status_code == 409
+    assert client.get(f"/bank/exams/{exam['id']}/result").status_code == 409
+    assert client.post(f"/bank/exams/{exam['id']}/grade").status_code == 409
+    client.post(f"/bank/exams/{exam['id']}/submit")
+    assert client.post(f"/bank/exams/{exam['id']}/submit").status_code == 409
     assert (
         client.put(
             f"/bank/exams/{exam['id']}/answers",
             json={"question_id": "math2-2020-1", "choice": 1},
-            headers=headers,
         ).status_code
         == 409
     )
 
-    assert client.delete(f"/bank/exams/{exam['id']}", headers=headers).status_code == 204
-    assert client.get(f"/bank/exams/{exam['id']}", headers=headers).status_code == 404
+    assert client.delete(f"/bank/exams/{exam['id']}").status_code == 204
+    assert client.get(f"/bank/exams/{exam['id']}").status_code == 404
 
 
 def test_a_missing_bank_is_404(tmp_path: Path) -> None:

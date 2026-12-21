@@ -13,6 +13,8 @@ export const UNCLASSIFIED_LABEL = "未分类";
 /** 后端给了学科但没给考点时的兜底标题。 */
 export const UNTITLED_TOPIC_LABEL = "其他考点";
 /** 折叠状态存 localStorage 的键（只存收起的组，默认全展开）。 */
+import { scopedStorageKey } from "./userScope";
+
 export const COLLAPSED_STORAGE_KEY = "asktolearn.groups.collapsed";
 
 export interface TopicGroup {
@@ -131,7 +133,7 @@ export function groupKeysOf(item: ConversationSummary | undefined): string[] {
 export function loadCollapsed(storage?: Pick<Storage, "getItem">): string[] {
   try {
     const target = storage ?? (typeof localStorage === "undefined" ? undefined : localStorage);
-    const raw = target?.getItem(COLLAPSED_STORAGE_KEY);
+    const raw = target?.getItem(scopedStorageKey(COLLAPSED_STORAGE_KEY));
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.filter((key): key is string => typeof key === "string") : [];
@@ -144,7 +146,7 @@ export function loadCollapsed(storage?: Pick<Storage, "getItem">): string[] {
 export function saveCollapsed(keys: string[], storage?: Pick<Storage, "setItem">): void {
   try {
     const target = storage ?? (typeof localStorage === "undefined" ? undefined : localStorage);
-    target?.setItem(COLLAPSED_STORAGE_KEY, JSON.stringify(keys));
+    target?.setItem(scopedStorageKey(COLLAPSED_STORAGE_KEY), JSON.stringify(keys));
   } catch {
     // 存不下也没关系，下次还是默认全展开。
   }

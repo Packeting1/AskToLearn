@@ -1,5 +1,7 @@
 /** 老师的本地记忆：上次什么时候来过、上次停在哪、哪些提示已经关掉。只存摘要，不存对话。 */
 
+import { scopedStorageKey } from "./userScope";
+
 export const COACH_STORAGE_KEY = "asktolearn.coach";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -85,7 +87,7 @@ function readPlace(value: unknown): CoachPlace | undefined {
 
 export function loadCoach(storage: ReadableStorage): CoachState {
   try {
-    const raw = storage.getItem(COACH_STORAGE_KEY);
+    const raw = storage.getItem(scopedStorageKey(COACH_STORAGE_KEY));
     if (!raw) return EMPTY_COACH;
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return EMPTY_COACH;
@@ -113,7 +115,7 @@ export function loadCoach(storage: ReadableStorage): CoachState {
 
 export function saveCoach(storage: WritableStorage, state: CoachState): void {
   try {
-    storage.setItem(COACH_STORAGE_KEY, JSON.stringify(state));
+    storage.setItem(scopedStorageKey(COACH_STORAGE_KEY), JSON.stringify(state));
   } catch {
     // 隐私模式 / 存储满了：老师少记一点，不影响使用。
   }

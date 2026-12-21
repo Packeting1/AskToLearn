@@ -10,15 +10,12 @@ function cacheAt(ttl = 1000) {
 }
 
 describe("题库只读缓存", () => {
-  it("缓存 key 按后端地址和令牌隔离", () => {
-    expect(scopedKey("http://a", "t1", "papers:all")).not.toBe(
-      scopedKey("http://b", "t1", "papers:all"),
+  it("缓存 key 按后端地址隔离", () => {
+    expect(scopedKey("http://a", "papers:all")).not.toBe(
+      scopedKey("http://b", "papers:all"),
     );
-    expect(scopedKey("http://a", "t1", "papers:all")).not.toBe(
-      scopedKey("http://a", "t2", "papers:all"),
-    );
-    expect(scopedKey("http://a", "t1", "papers:all")).toBe(
-      scopedKey("http://a", "t1", "papers:all"),
+    expect(scopedKey("http://a", "papers:all")).toBe(
+      scopedKey("http://a", "papers:all"),
     );
   });
 

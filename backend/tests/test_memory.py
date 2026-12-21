@@ -482,16 +482,9 @@ def _chat_body(text: str) -> dict[str, object]:
     }
 
 
-def test_memory_endpoints_require_the_token(tmp_path: Path) -> None:
-    client = _client(tmp_path, memory_enabled=True, access_token="secret")
-
-    assert client.get("/memory").status_code == 401
-    assert client.post("/memory", json={"text": "记住这个"}).status_code == 401
-    assert client.delete("/memory/1").status_code == 401
-    assert client.delete("/memory").status_code == 401
-
-    auth = {"Authorization": "Bearer secret"}
-    assert client.get("/memory", headers=auth).status_code == 200
+def test_memory_endpoints_work_when_enabled(tmp_path: Path) -> None:
+    client = _client(tmp_path, memory_enabled=True)
+    assert client.get("/memory").status_code == 200
 
 
 def test_notes_can_be_added_listed_and_deleted(tmp_path: Path) -> None:

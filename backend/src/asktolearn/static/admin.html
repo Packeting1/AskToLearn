@@ -42,13 +42,21 @@
             <p class="hint">先确认后端连得上、哪些功能已开启，再按分组改设置。这里只列已保存的值，不能直接编辑。</p>
           </div>
 
-          <section class="card" id="token-box" hidden>
-            <h3>访问令牌</h3>
-            <p class="hint">后端设置了访问令牌（ASKTOLEARN_ACCESS_TOKEN）。令牌只保存在这个标签页里。</p>
+          <section class="card" id="login-box" hidden>
+            <h3>后台登录</h3>
+            <p class="hint">使用环境变量 <code>ASKTOLEARN_ADMIN_USERNAME</code> 和 <code>ASKTOLEARN_ADMIN_PASSWORD</code> 配置的账号密码登录；后台登录与普通用户账号分开。</p>
+            <label class="field">
+              <span>后台账号</span>
+              <input id="admin-username" autocomplete="username" placeholder="后台账号">
+            </label>
+            <label class="field">
+              <span>后台密码</span>
+              <input id="admin-password" type="password" autocomplete="current-password" placeholder="后台密码">
+            </label>
             <div class="row">
-              <input id="token" type="password" autocomplete="off" placeholder="访问令牌">
-              <button type="button" id="token-use">使用</button>
+              <button type="button" id="login-use">登录后台</button>
             </div>
+            <p class="hint fail" id="login-status" role="alert"></p>
           </section>
 
           <section class="card">
@@ -280,7 +288,7 @@
             <h2 id="section-bank-title">题库</h2>
             <p class="hint">
               题库由导入命令写进后端数据目录，这里只看导入结果和校对答案。题目列表和练习接口不会带出答案，
-              只有这里和作答接口能看。图片按后端访问令牌读取，点“图”会在下面展开缩略图。
+              只有这里和作答接口能看。图片按当前登录令牌读取，点“图”会在下面展开缩略图。
             </p>
           </div>
 
@@ -480,7 +488,9 @@
                 <code>ASKTOLEARN_CONFIG_FILE</code>：本页保存的设置与 API Key（默认相对启动目录的
                 <code>data/config.json</code>），也是上面「设置保存在」那里显示的路径。
               </li>
-              <li><code>ASKTOLEARN_ACCESS_TOKEN</code>：访问令牌。监听地址不是回环地址时后端会强制要求设置。</li>
+              <li><code>ASKTOLEARN_ADMIN_USERNAME</code> / <code>ASKTOLEARN_ADMIN_PASSWORD</code>：登录本后台的账号密码，只能通过环境变量配置。</li>
+              <li><code>ASKTOLEARN_USERS_PATH</code>：普通用户的账号数据库（默认 <code>data/users.db</code>）；各用户的记忆与学习库在旁边的 <code>users/</code> 下。</li>
+              <li><code>ASKTOLEARN_REDIS_URL</code>：Redis（必需，默认 <code>redis://127.0.0.1:6379/0</code>），图形验证码和登录会话都存在 Redis；Docker 镜像会自动安装并启动本机 Redis。</li>
               <li>
                 <code>ASKTOLEARN_MEMORY_PATH</code>：长期记忆、学习记录、问卷与计划的 SQLite
                 （默认 <code>data/memory.db</code>）。开关和条数上限在「记忆与学习」里改，路径只能在
@@ -499,8 +509,8 @@
             <h3>访问与安全</h3>
             <ul class="env-list">
               <li>本页只加载同源的脚本和样式（严格 CSP），不允许被其他网页嵌入，表单也不会真正提交到别处。</li>
-              <li>访问令牌只存在这个标签页的 <code>sessionStorage</code> 里，关掉标签页就没了；密钥只写不读。</li>
-              <li>健康检查是 <code>/health</code>，不需要令牌；其他接口（含 <code>/admin/api</code> 和题库图片）都要令牌。</li>
+              <li>后台登录令牌只存在这个标签页的 <code>sessionStorage</code> 里，关掉标签页或进程重启就没了；密钥只写不读。</li>
+              <li>健康检查、注册登录和头像接口不需要用户登录；普通数据接口用用户登录令牌，配置页和共享题库管理接口用后台登录令牌。</li>
               <li>放在反向代理后面时要保留原始 <code>Host</code> 头，否则跨站检查会拒绝保存和请求。</li>
               <li>部署在容器里时，<code>/data</code> 要挂成持久卷并且对 uid 10001 可写，否则保存会失败。</li>
             </ul>

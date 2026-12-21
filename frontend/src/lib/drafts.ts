@@ -1,5 +1,7 @@
 /** 输入框里还没发出去的文字，按会话 id 存在 localStorage 的一个键里：切会话、切后台被回收都还在。 */
 
+import { scopedStorageKey } from "./userScope";
+
 export const DRAFTS_STORAGE_KEY = "asktolearn.drafts";
 export const MAX_DRAFTS = 50;
 export const DRAFT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -45,7 +47,7 @@ export function pruneDrafts(drafts: Drafts, now: number): Drafts {
 
 function readAll(storage: DraftStorage | undefined): Drafts {
   try {
-    const raw = storage?.getItem(DRAFTS_STORAGE_KEY);
+    const raw = storage?.getItem(scopedStorageKey(DRAFTS_STORAGE_KEY));
     if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
@@ -57,7 +59,7 @@ function readAll(storage: DraftStorage | undefined): Drafts {
 
 function writeAll(storage: DraftStorage | undefined, drafts: Drafts): void {
   try {
-    storage?.setItem(DRAFTS_STORAGE_KEY, JSON.stringify(drafts));
+    storage?.setItem(scopedStorageKey(DRAFTS_STORAGE_KEY), JSON.stringify(drafts));
   } catch {
     // 存不下（隐私模式、配额满）就算了，草稿只是方便。
   }

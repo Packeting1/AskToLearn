@@ -38,16 +38,13 @@ function mount(survey?: { status: "none" | "partial" | "done"; onOpen: () => voi
     root.render(
       <AntApp>
         <SettingsView
-          config={{ baseUrl: "http://127.0.0.1:8000", token: "" }}
           preferences={DEFAULT_PREFERENCES}
           capabilities={CAPABILITIES}
-          online
           hasHistory={false}
           profile={{ initial: "我", title: "设置个人资料", subtitle: "填一下目标院校和考试日期" }}
           survey={survey}
           onOpenLearning={() => {}}
           onOpenProfile={() => {}}
-          onSaveConfig={() => {}}
           onPreferences={() => {}}
           onClose={() => {}}
           onClearHistory={() => {}}

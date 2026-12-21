@@ -9,7 +9,6 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
-from asktolearn.api.auth import require_access_token
 from asktolearn.api.deps import get_services
 from asktolearn.config import OFFLINE_MODEL
 from asktolearn.runtime import Services
@@ -29,7 +28,7 @@ from asktolearn.services.survey import (
 )
 from asktolearn.services.survey_generation import generate_section
 
-router = APIRouter(prefix="/survey", dependencies=[Depends(require_access_token)])
+router = APIRouter(prefix="/survey")
 
 
 class SectionView(BaseModel):

@@ -68,6 +68,10 @@
 
 ## 数据与接口
 
+- 用户系统以归一化邮箱为账号主键，密码只存 PBKDF2 摘要；注册必须校验图形验证码、昵称和后端自带头像列表里的文件名。头像文件随后端放在 `static/avatars/`，数据库只记文件名；图形验证码用 `captcha` / Pillow，不手写画字。Redis 是必需组件（`ASKTOLEARN_REDIS_URL` 默认本机 6379）：图形验证码（5 分钟）和登录会话（30 天）只存 Redis，不落 SQLite；连不上返回 503，不降级。Docker 镜像必须自动安装并启动 `redis-server`。
+- 用户修改密码走 `POST /auth/change-password`（校验当前密码和新密码 ≥8 位，更新 PBKDF2 摘要）；不提供改邮箱或改头像接口的绕过。
+- 后端没有全局访问令牌。普通数据接口统一 `require_current_user`（`Authorization: Bearer <用户会话>`），`/health`、`/capabilities`、`/auth/*`、`/avatars/*` 和 `/admin` 页面公开。用户数据按请求级 `user_context` 的 `user_key` 隔离：记忆 / 学习 / 计划 / 问卷 / 分析 / 摘要用 `ScopedPath` 落到 `users/<user_key>/`，题库的 `attempts` / `exams` / `question_marks` 必须带 `owner` 过滤 / 写入，不能跨用户读到。
+- `/admin` 后台账号密码只能来自环境变量 `ASKTOLEARN_ADMIN_USERNAME` / `ASKTOLEARN_ADMIN_PASSWORD`，不写库、不进配置页；`POST /admin/api/login` 换内存后台令牌（带过期，进程重启失效），`/admin/api/*` 校验后台令牌；后台令牌只能用于配置和共享题库管理（由 `require_current_user` 识别成独立管理员伪用户，不读取任何真实用户数据）。没配置后台凭据时登录返回 503。
 - 题库列表 / 详情 / 搜索不带答案；交卷前考试接口不能出现 `answer` / `explanation` / `solution` / `correct`。
 - 主观题分数只由服务端按命中程度换算，不让模型直接给分。
 - 图片只收 data URI（png / jpeg），拒绝远程 URL；取素材要令牌并限制在素材目录内。
@@ -86,6 +90,9 @@
 - 代码块 / Mermaid 继续用 x 的组件，不要换回 markstream 自带实现。
 - 回答里的 ```openui 围栏只在 `Markdown.tsx` 的 `CodeBlock` 里认，渲染器懒加载、出错退回代码；改了组件库、示例或规则，要重新生成 `backend/src/asktolearn/agents/openui_lang.txt`（`pnpm exec vitest run src/lib/openui -u`）并一起提交，同步 `tests/test_prompts.py`。复制 / 收藏 / 朗读 / 追问建议的正文先用 `stripGenerativeUi` 去掉围栏。
 - 追问建议只来自 `/suggest`（AI 生成，三条方向错开），前端不写死追问句；失败或没就绪就不显示。
+- 导航、个人资料和侧栏头像用登录用户的后端头像（`/avatars/<文件名>`）并显示昵称 / 邮箱，不要退回只按目标院校首字生成的字母头像（没有头像时才用 `initial` 兜底）。
+- 返回 / 启动一律用固定后端地址 `https://yoswitassistant.mob-mob.com/`（`lib/backend.ts`），移除自定义连接、地址输入和访问令牌输入；请求只带用户/后台登录会话的 `Authorization: Bearer`，没有会话令牌字段。
+- 本机多账号数据必须经 `lib/userScope.ts` 加作用域：IndexedDB 用 `scopedDatabaseName`（历史 / 画板 / 资料库），localStorage 用 `scopedStorageKey`（草稿 / 老师记忆 / 折叠状态 / 短练草稿）；新增本机存储键时照做。会话令牌由 `lib/session.ts` 存 localStorage，退出或接口 401 清掉并回登录页。设置页的「修改密码」调用 `/auth/change-password`。
 - 新样式从 `App.css` 的 tokens 取颜色 / 圆角 / 间距 / 时长，不写死。
 - 不要在运行时切换 antd 的 `motion` token（会重挂整棵组件树）。
 - 每个会话复用一个 `AudioContext`，并在用户手势里 `prime()`；不要每句新建。
@@ -100,9 +107,9 @@
 - 全 app 的加载指示用 `Loading`，不要再写 antd `Spin`。
 - 触屏：隐藏 Tooltip、控件 44pt；消息区原生选区交给自绘手柄。
 - 整屏浮层用 `--vv-*-safe`；iOS 软键盘不要跟 `offsetTop` 下移。
-- iPad 端只提供后端地址和令牌，不加 LLM / STT / TTS 的配置入口。
+- iPad 端只做登录 / 注册和账号密码修改，不加 LLM / STT / TTS 的配置入口，也没有自定义后端地址入口。
 - 桌面端右键菜单只拦非输入框区域；外链走系统浏览器。
-- 后端一旦允许非本机访问，必须有鉴权和 HTTPS；不要为了省事绑 `0.0.0.0` 且不设令牌。
+- 后端数据接口必须有用户登录会话、后台必须有环境变量后台登录并配 HTTPS；不要为了省事裸奔暴露数据接口。
 
 ## 测试
 

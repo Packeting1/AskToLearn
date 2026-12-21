@@ -1,6 +1,5 @@
 import json
 
-import pytest
 from fastapi.testclient import TestClient
 
 from asktolearn.app import create_app
@@ -50,26 +49,9 @@ def test_chat_response_disables_proxy_buffering() -> None:
     assert response.headers["cache-control"] == "no-cache"
 
 
-def test_chat_requires_token_when_configured() -> None:
-    settings = Settings(llm_model=OFFLINE_MODEL, access_token="secret")  # type: ignore[arg-type]
-    client = TestClient(create_app(settings))
-
-    assert client.post("/chat", json=_chat_body("hi")).status_code == 401
-    wrong = client.post("/chat", json=_chat_body("hi"), headers={"Authorization": "Bearer nope"})
-    assert wrong.status_code == 401
-    ok = client.post("/chat", json=_chat_body("hi"), headers={"Authorization": "Bearer secret"})
-    assert ok.status_code == 200
-
-
-def test_health_stays_open_with_token() -> None:
-    settings = Settings(llm_model=OFFLINE_MODEL, access_token="secret")  # type: ignore[arg-type]
-    assert TestClient(create_app(settings)).get("/health").status_code == 200
-
-
-def test_non_loopback_host_requires_token() -> None:
-    with pytest.raises(ValueError, match="ACCESS_TOKEN"):
-        Settings(host="0.0.0.0")
-    Settings(host="0.0.0.0", access_token="secret")  # type: ignore[arg-type]
+def test_non_loopback_host_does_not_need_access_token() -> None:
+    # 访问数据必须登录；后端不再有全局访问令牌。
+    Settings(host="0.0.0.0")
     Settings(host="127.0.0.1")
     Settings(host="localhost")
 

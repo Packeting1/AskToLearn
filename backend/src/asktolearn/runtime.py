@@ -22,6 +22,7 @@ from asktolearn.bank.embeddings import Embedder, build_embedder
 from asktolearn.bank.store import BankStore
 from asktolearn.config import Settings
 from asktolearn.services.analysis import AnalysisStore
+from asktolearn.services.database import ScopedPath
 from asktolearn.services.learning import LearningStore
 from asktolearn.services.memory import MemoryStore
 from asktolearn.services.notebook import NotebookStore
@@ -115,17 +116,22 @@ def build_services(
     memory: MemoryStore | None = None,
 ) -> Services:
     """`stt`、`tts`、`memory` 用于测试时替换；未传入时按配置创建。"""
+    # 用户数据统一跟随账号库所在目录，避免单独改 memory_path 后落到不同卷或只读层。
+    root = settings.users_path.parent if settings.users_path is not None else None
     if not settings.memory_enabled:  # 开关关着时，就算调用方给了 store 也不用
         memory = None
     elif memory is None and settings.memory_path is not None:
-        memory = MemoryStore(settings.memory_path, max_notes=settings.memory_max_notes)
+        memory = MemoryStore(
+            ScopedPath(settings.memory_path, root), max_notes=settings.memory_max_notes
+        )
     learning = notebook = plan = survey = analysis = None
     if memory is not None and settings.memory_path is not None:
-        learning = LearningStore(settings.memory_path)
-        notebook = NotebookStore(settings.memory_path)
-        plan = PlanStore(settings.memory_path)
-        survey = SurveyStore(settings.memory_path)
-        analysis = AnalysisStore(settings.memory_path)
+        scoped = ScopedPath(settings.memory_path, root)
+        learning = LearningStore(scoped)
+        notebook = NotebookStore(scoped)
+        plan = PlanStore(scoped)
+        survey = SurveyStore(scoped)
+        analysis = AnalysisStore(scoped)
     bank = None
     if settings.bank_path is not None and settings.bank_assets is not None:
         bank = BankStore(settings.bank_path, settings.bank_assets, settings.bank_report)
@@ -148,7 +154,8 @@ def build_services(
         raise ConfigError(f"模型配置无效：{error}") from error
     summaries = None
     if settings.compaction_enabled and settings.compaction_path is not None:
-        summaries = SummaryStore(settings.compaction_path)
+        root = settings.users_path.parent if settings.users_path is not None else None
+        summaries = SummaryStore(ScopedPath(settings.compaction_path, root))
     return Services(
         settings=settings,
         tutor_agent=tutor_agent,

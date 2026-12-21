@@ -23,9 +23,9 @@ afterEach(() => {
 });
 
 describe("classifyConversation 的请求", () => {
-  it("POST /classify，带访问令牌和第一条问题（标题可选）", async () => {
+  it("POST /classify，带第一条问题（标题可选）", async () => {
     const fetchImpl = vi.fn(async () => json(GOOD));
-    const request = backendFetch(() => ({ baseUrl: "https://example.test", token: "tok" }), fetchImpl);
+    const request = backendFetch(() => ({ baseUrl: "https://example.test" }), fetchImpl);
 
     const result = await classifyConversation({ text: "  求这个极限  ", title: " 极限题 " }, request);
 
@@ -35,7 +35,7 @@ describe("classifyConversation 的请求", () => {
     expect(String(url)).toBe("https://example.test/classify");
     expect(init.method).toBe("POST");
     expect(init.headers).toBeInstanceOf(Headers);
-    expect((init.headers as Headers).get("Authorization")).toBe("Bearer tok");
+    expect((init.headers as Headers).has("Authorization")).toBe(false);
     expect((init.headers as Headers).get("Content-Type")).toBe("application/json");
     expect(JSON.parse(String(init.body))).toEqual({ text: "求这个极限", title: "极限题" });
   });

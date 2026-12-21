@@ -142,14 +142,14 @@ def _client(tmp_path: Path, **overrides: object) -> TestClient:
     return TestClient(create_app(settings))
 
 
-def test_endpoints_require_the_token(tmp_path: Path) -> None:
+def test_endpoints_need_the_bank(tmp_path: Path) -> None:
     _seed(tmp_path)
-    client = _client(tmp_path, access_token="secret")
+    client = _client(tmp_path)
 
-    assert client.get("/bank/papers").status_code == 401
-    assert client.get(BANK_ASSET_PATH).status_code == 401
-    ok = client.get("/bank/papers", headers={"Authorization": "Bearer secret"})
-    assert ok.status_code == 200
+    assert client.get("/bank/papers").status_code == 200
+    assert client.get(BANK_ASSET_PATH).status_code == 200
+    missing = TestClient(create_app(Settings(llm_model=OFFLINE_MODEL, bank_path=None)))
+    assert missing.get("/bank/papers").status_code == 404
 
 
 def test_a_missing_bank_is_404_not_500(tmp_path: Path) -> None:

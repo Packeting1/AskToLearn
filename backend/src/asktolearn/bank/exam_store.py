@@ -20,6 +20,7 @@ from asktolearn.bank.schema import SCHEMA
 from asktolearn.bank.store import BankMissing, BankStore, migrate_chapter
 from asktolearn.bank.topics import attach as attach_topic_functions
 from asktolearn.services.database import Database
+from asktolearn.services.user_context import current_user_key
 
 
 @dataclass(frozen=True)
@@ -141,6 +142,7 @@ SELECT eq.question_id, eq.number, eq.score, q.paper_id, q.section_id, p.subject,
 FROM exam_questions eq
 JOIN questions q ON q.id = eq.question_id
 JOIN papers p ON p.id = q.paper_id
+JOIN exams e ON e.id = eq.exam_id AND e.owner = ?
 WHERE eq.exam_id = ?
 ORDER BY eq.number
 """
@@ -152,6 +154,12 @@ class ExamStore:
         self.path = bank.path
         self.assets = bank.assets
         self._db = Database(bank.path, SCHEMA, migrate_chapter)
+
+    def owner(self) -> str:
+        return current_user_key()
+
+    def _owned(self, exam_id: str) -> bool:
+        return self.get(exam_id) is not None
 
     def _connect(self) -> sqlite3.Connection:
         if not self.path.exists():
@@ -221,11 +229,13 @@ class ExamStore:
         now = _now()
         with contextlib.closing(self._connect()) as connection, connection:
             connection.execute(
-                "INSERT INTO exams (id, title, subject, kind, paper_ids, blueprint, duration_min,"
-                " total_score, status, started_at, submitted_at, graded_at, score, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'in_progress', ?, NULL, NULL, NULL, ?)",
+                "INSERT INTO exams (id, owner, title, subject, kind, paper_ids, blueprint,"
+                " duration_min, total_score, status, started_at, submitted_at, graded_at, score,"
+                " created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'in_progress', ?, NULL, NULL, NULL, ?)",
                 (
                     exam_id,
+                    self.owner(),
                     title,
                     subject,
                     kind,
@@ -250,21 +260,21 @@ class ExamStore:
     def get(self, exam_id: str) -> ExamRow | None:
         with contextlib.closing(self._connect()) as connection:
             row = connection.execute(
-                f"SELECT {_EXAM_COLUMNS} FROM exams e WHERE e.id = ?", (exam_id,)
+                f"SELECT {_EXAM_COLUMNS} FROM exams e WHERE e.id = ? AND e.owner = ?",
+                (exam_id, self.owner()),
             ).fetchone()
         return _exam(row) if row is not None else None
 
     def history(
         self, *, subject: str | None = None, limit: int = 50, submitted_only: bool = False
     ) -> list[ExamRow]:
-        sql = f"SELECT {_EXAM_COLUMNS} FROM exams e"
-        params: list[Any] = []
+        sql = f"SELECT {_EXAM_COLUMNS} FROM exams e WHERE e.owner = ?"
+        params: list[Any] = [self.owner()]
         if subject is not None:
-            sql += " WHERE e.subject = ?"
+            sql += " AND e.subject = ?"
             params.append(subject)
         if submitted_only:
-            sql += (" AND " if subject is not None else " WHERE ") + "e.submitted_at IS NOT NULL"
-            sql += " ORDER BY e.submitted_at DESC LIMIT ?"
+            sql += " AND e.submitted_at IS NOT NULL ORDER BY e.submitted_at DESC LIMIT ?"
         else:
             sql += " ORDER BY e.created_at DESC LIMIT ?"
         params.append(limit)
@@ -274,7 +284,7 @@ class ExamStore:
 
     def questions(self, exam_id: str) -> list[ExamQuestion]:
         with contextlib.closing(self._connect()) as connection:
-            rows = connection.execute(_QUESTION_SQL, (exam_id,)).fetchall()
+            rows = connection.execute(_QUESTION_SQL, (self.owner(), exam_id)).fetchall()
         return [
             ExamQuestion(
                 id=str(row[0]),
@@ -302,8 +312,10 @@ class ExamStore:
         with contextlib.closing(self._connect()) as connection:
             rows = connection.execute(
                 "SELECT q.id, q.answer, q.explanation, q.solution FROM questions q"
-                " JOIN exam_questions eq ON eq.question_id = q.id WHERE eq.exam_id = ?",
-                (exam_id,),
+                " JOIN exam_questions eq ON eq.question_id = q.id"
+                " JOIN exams e ON e.id = eq.exam_id AND e.owner = ?"
+                " WHERE eq.exam_id = ?",
+                (self.owner(), exam_id),
             ).fetchall()
         return {
             str(row[0]): QuestionKey(
@@ -319,9 +331,10 @@ class ExamStore:
     def answers(self, exam_id: str) -> dict[str, ExamAnswer]:
         with contextlib.closing(self._connect()) as connection:
             rows = connection.execute(
-                "SELECT question_id, choice, text, image_path, elapsed_ms, correct, score,"
-                " observation FROM exam_answers WHERE exam_id = ?",
-                (exam_id,),
+                "SELECT a.question_id, a.choice, a.text, a.image_path, a.elapsed_ms, a.correct,"
+                " a.score, a.observation FROM exam_answers a"
+                " JOIN exams e ON e.id = a.exam_id AND e.owner = ? WHERE a.exam_id = ?",
+                (self.owner(), exam_id),
             ).fetchall()
         return {str(row[0]): _answer(row) for row in rows}
 
@@ -336,6 +349,8 @@ class ExamStore:
         elapsed_ms: int | None,
         observation: dict[str, Any] | None = None,
     ) -> None:
+        if not self._owned(exam_id):
+            raise BankMissing("exam not found")
         """按整题覆盖：前端每次提交这一题当前的作答，反复改就是反复覆盖。"""
         with contextlib.closing(self._connect()) as connection, connection:
             connection.execute(
@@ -358,6 +373,8 @@ class ExamStore:
             )
 
     def save_observation(self, exam_id: str, question_id: str, observation: dict[str, Any]) -> None:
+        if not self._owned(exam_id):
+            raise BankMissing("exam not found")
         """只记行为（还没作答的题也要记）；不会碰作答、分数和批改结果。"""
         with contextlib.closing(self._connect()) as connection, connection:
             connection.execute(
@@ -369,12 +386,16 @@ class ExamStore:
             )
 
     def save_board_image(self, exam_id: str, image_path: str) -> None:
+        if not self._owned(exam_id):
+            raise BankMissing("exam not found")
         with contextlib.closing(self._connect()) as connection, connection:
             connection.execute(
                 "UPDATE exams SET board_image = ? WHERE id = ?", (image_path, exam_id)
             )
 
     def save_observation_summary(self, exam_id: str, text: str) -> None:
+        if not self._owned(exam_id):
+            raise BankMissing("exam not found")
         payload = {"text": text, "generated_at": _now()}
         with contextlib.closing(self._connect()) as connection, connection:
             connection.execute(
@@ -391,6 +412,8 @@ class ExamStore:
         score: float | None,
         grade: dict[str, Any] | None,
     ) -> None:
+        if not self._owned(exam_id):
+            raise BankMissing("exam not found")
         """交卷判分或批改后写回，行不存在（没作答）就先建一行。"""
         with contextlib.closing(self._connect()) as connection, connection:
             connection.execute(
@@ -408,28 +431,43 @@ class ExamStore:
             )
 
     def submit(self, exam_id: str, *, score: float) -> None:
+        if not self._owned(exam_id):
+            raise BankMissing("exam not found")
         with contextlib.closing(self._connect()) as connection, connection:
             connection.execute(
-                "UPDATE exams SET status = 'submitted', submitted_at = ?, score = ? WHERE id = ?",
-                (_now(), score, exam_id),
+                "UPDATE exams SET status = 'submitted', submitted_at = ?, score = ?"
+                " WHERE id = ? AND owner = ?",
+                (_now(), score, exam_id, self.owner()),
             )
 
     def update_score(self, exam_id: str, *, score: float) -> None:
-        with contextlib.closing(self._connect()) as connection, connection:
-            connection.execute("UPDATE exams SET score = ? WHERE id = ?", (score, exam_id))
-
-    def mark_graded(self, exam_id: str, *, score: float) -> None:
+        if not self._owned(exam_id):
+            raise BankMissing("exam not found")
         with contextlib.closing(self._connect()) as connection, connection:
             connection.execute(
-                "UPDATE exams SET status = 'graded', graded_at = ?, score = ? WHERE id = ?",
-                (_now(), score, exam_id),
+                "UPDATE exams SET score = ? WHERE id = ? AND owner = ?",
+                (score, exam_id, self.owner()),
+            )
+
+    def mark_graded(self, exam_id: str, *, score: float) -> None:
+        if not self._owned(exam_id):
+            raise BankMissing("exam not found")
+        with contextlib.closing(self._connect()) as connection, connection:
+            connection.execute(
+                "UPDATE exams SET status = 'graded', graded_at = ?, score = ?"
+                " WHERE id = ? AND owner = ?",
+                (_now(), score, exam_id, self.owner()),
             )
 
     def delete(self, exam_id: str) -> bool:
+        if not self._owned(exam_id):
+            return False
         with contextlib.closing(self._connect()) as connection, connection:
             for table in ("exam_answers", "exam_questions"):
                 connection.execute(f"DELETE FROM {table} WHERE exam_id = ?", (exam_id,))
-            deleted = connection.execute("DELETE FROM exams WHERE id = ?", (exam_id,)).rowcount
+            deleted = connection.execute(
+                "DELETE FROM exams WHERE id = ? AND owner = ?", (exam_id, self.owner())
+            ).rowcount
         return deleted > 0
 
 

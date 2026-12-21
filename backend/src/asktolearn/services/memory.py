@@ -11,10 +11,9 @@ import json
 import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Literal, get_args
 
-from asktolearn.services.database import Database
+from asktolearn.services.database import Database, PathSource
 
 # 一条记忆是一句话。太长会挤掉题目本身，也太难让模型用上。
 MAX_NOTE_CHARS = 500
@@ -69,7 +68,7 @@ class Note:
 class MemoryStore:
     """记忆条目。`max_notes` 是条数上限，超了删最旧的。"""
 
-    def __init__(self, path: Path, *, max_notes: int = DEFAULT_MAX_NOTES) -> None:
+    def __init__(self, path: PathSource, *, max_notes: int = DEFAULT_MAX_NOTES) -> None:
         self._db = Database(path, _SCHEMA, _add_kind_column)
         self.max_notes = max(1, max_notes)
 

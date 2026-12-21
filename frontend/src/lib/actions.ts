@@ -47,7 +47,6 @@ const PROFILE_TABS = ["analysis", "memory", "answers", "exams"] as const;
 type ProfileTab = (typeof PROFILE_TABS)[number];
 type ProfileFocus = Extract<ProfileTab, "analysis" | "memory">;
 const SETTINGS_TABS = [
-  "connection",
   "theme",
   "font",
   "detail",

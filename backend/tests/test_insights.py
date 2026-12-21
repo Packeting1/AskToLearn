@@ -192,16 +192,10 @@ def test_the_insights_endpoint_returns_the_same_numbers(tmp_path: Path) -> None:
     assert body["weakest"] == []
 
 
-def test_the_insights_endpoint_checks_the_timezone_and_the_token(tmp_path: Path) -> None:
-    client = _client(tmp_path, access_token="secret")
+def test_the_insights_endpoint_checks_the_timezone(tmp_path: Path) -> None:
+    client = _client(tmp_path)
 
-    assert client.get("/learning/insights").status_code == 401
-    assert (
-        client.get(
-            "/learning/insights?tz=1000", headers={"Authorization": "Bearer secret"}
-        ).status_code
-        == 422
-    )
+    assert client.get("/learning/insights?tz=1000").status_code == 422
     assert (
         client.get("/learning/insights", headers={"Authorization": "Bearer secret"}).status_code
         == 200

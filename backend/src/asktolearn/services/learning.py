@@ -19,7 +19,6 @@ import sqlite3
 import uuid
 from collections.abc import Generator
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from asktolearn.services import concepts, fsrs, mistakes, profile_store
@@ -48,7 +47,7 @@ from asktolearn.services.concepts import (
     concept_names,
     normalize_concept,
 )
-from asktolearn.services.database import Database
+from asktolearn.services.database import Database, PathSource
 from asktolearn.services.learning_time import local_offset_minutes
 from asktolearn.services.mistakes import MAX_MISTAKES, Mistake, MistakeStore
 from asktolearn.services.profile_store import (
@@ -117,7 +116,7 @@ CREATE TABLE IF NOT EXISTS drills (
 
 
 class LearningStore:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: PathSource) -> None:
         self._db = Database(path, _SCHEMA, concepts.migrate)
         self._concepts = ConceptStore(self._db)
         self._mistakes = MistakeStore(self._db)

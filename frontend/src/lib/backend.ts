@@ -1,67 +1,20 @@
+import { expireSession, getSession } from "./session";
+
+/** 后端地址写死；客户端不再提供自定义连接设置。 */
+export const BACKEND_URL = "https://yoswitassistant.mob-mob.com";
+
 export interface BackendConfig {
   baseUrl: string;
-  token: string;
 }
 
-export const DEFAULT_BASE_URL: string =
-  import.meta.env.VITE_BACKEND_URL ?? "http://127.0.0.1:8000";
-
-const STORAGE_KEY = "asktolearn.backend";
-
-type ReadableStorage = Pick<Storage, "getItem">;
-type WritableStorage = Pick<Storage, "setItem">;
-
-export function normalizeBaseUrl(input: string): string {
-  const trimmed = input.trim().replace(/\/+$/, "");
-  if (!trimmed) return DEFAULT_BASE_URL;
-  return /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
-}
-
-/** 用户是否保存过连接设置。iPad 上没有本机后端，首次启动要先让用户填地址。 */
-export function hasSavedConfig(storage: ReadableStorage): boolean {
-  try {
-    return storage.getItem(STORAGE_KEY) !== null;
-  } catch {
-    return false;
-  }
-}
-
-export function loadConfig(storage: ReadableStorage): BackendConfig {
-  const fallback: BackendConfig = { baseUrl: DEFAULT_BASE_URL, token: "" };
-  try {
-    const raw = storage.getItem(STORAGE_KEY);
-    if (!raw) return fallback;
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null) return fallback;
-    const { baseUrl, token } = parsed as Record<string, unknown>;
-    return {
-      baseUrl: typeof baseUrl === "string" ? normalizeBaseUrl(baseUrl) : fallback.baseUrl,
-      token: typeof token === "string" ? token : "",
-    };
-  } catch {
-    return fallback;
-  }
-}
-
-export function saveConfig(storage: WritableStorage, config: BackendConfig): BackendConfig {
-  const normalized = { baseUrl: normalizeBaseUrl(config.baseUrl), token: config.token.trim() };
-  storage.setItem(STORAGE_KEY, JSON.stringify(normalized));
-  return normalized;
-}
-
-let current: BackendConfig | undefined;
-
-export function getConfig(): BackendConfig {
-  current ??= loadConfig(localStorage);
-  return current;
-}
-
-export function updateConfig(config: BackendConfig): BackendConfig {
-  current = saveConfig(localStorage, config);
-  return current;
-}
+/** 固定配置对象：引用稳定，可以直接放进依赖数组。 */
+export const BACKEND_CONFIG: BackendConfig = { baseUrl: BACKEND_URL };
 
 export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+
+export function getConfig(): BackendConfig {
+  return BACKEND_CONFIG;
+}
 
 function resolveBackendUrl(baseUrl: string, path: string): URL {
   const base = new URL(`${baseUrl.replace(/\/+$/, "")}/`);
@@ -72,23 +25,33 @@ function resolveBackendUrl(baseUrl: string, path: string): URL {
   return url;
 }
 
+export function backendUrl(path: string, baseUrl: string = BACKEND_URL): string {
+  return resolveBackendUrl(baseUrl, path).toString();
+}
+
 /**
- * 把相对路径请求发往当前配置的后端，并附带访问令牌。
- * 每次调用都读取最新配置，所以在设置里改地址后不需要重建聊天会话。
+ * 把相对路径请求发往固定后端。登录后只带用户会话 Bearer；没有会话（登录 / 注册 /
+ * 验证码 / 头像）就不带凭证。遇到 401 自动清会话并通知界面回到登录页。
  */
 export function backendFetch(
-  readConfig: () => BackendConfig,
+  readConfig: () => BackendConfig = getConfig,
   fetchImpl: FetchLike = (input, init) => fetch(input, init),
 ): FetchLike {
   return (input, init) => {
     if (input instanceof Request) {
       throw new TypeError("backendFetch 只接受路径字符串或 URL");
     }
-    const { baseUrl, token } = readConfig();
+    const { baseUrl } = readConfig();
     const url = resolveBackendUrl(baseUrl, String(input)).toString();
     const headers = new Headers(init?.headers);
-    if (token) headers.set("Authorization", `Bearer ${token}`);
-    return fetchImpl(url, { ...init, headers });
+    const session = getSession();
+    if (session?.token) headers.set("Authorization", `Bearer ${session.token}`);
+    const pending = fetchImpl(url, { ...init, headers });
+    if (!session?.token) return pending;
+    return pending.then((response) => {
+      if (response.status === 401) expireSession();
+      return response;
+    });
   };
 }
 
@@ -96,7 +59,7 @@ export function backendFetch(
 const HEALTH_TIMEOUT_MS = 5_000;
 
 export async function checkHealth(
-  config: BackendConfig,
+  config: BackendConfig = BACKEND_CONFIG,
   signal?: AbortSignal,
 ): Promise<boolean> {
   const request = new AbortController();

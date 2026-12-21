@@ -14,17 +14,18 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import HTMLResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai.messages import ModelResponse, ThinkingPart
 
 from asktolearn.agents.tutor import build_model_settings
 from asktolearn.agents.web import probe_search
-from asktolearn.api.auth import require_access_token
-from asktolearn.api.deps import get_app_settings, get_services
+from asktolearn.api.auth import bearer_value
+from asktolearn.api.deps import get_services
 from asktolearn.bank.embeddings import EmbeddingUnavailable, embed_one
-from asktolearn.config import OFFLINE_MODEL, Settings, is_loopback
+from asktolearn.config import OFFLINE_MODEL, Settings
 from asktolearn.runtime import (
     SECRET_FIELDS,
     VALUE_FIELDS,
@@ -34,6 +35,7 @@ from asktolearn.runtime import (
     save_overrides,
     with_overrides,
 )
+from asktolearn.services.admin_auth import AdminAuth
 from asktolearn.services.speech import SpeechServiceError
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
@@ -61,25 +63,74 @@ async def admin_page() -> HTMLResponse:
     return HTMLResponse(html, headers=_PAGE_HEADERS)
 
 
-async def require_same_site(
-    request: Request, settings: Annotated[Settings, Depends(get_app_settings)]
-) -> None:
-    """挡住别的网页借浏览器访问本机配置接口：跨站请求和 DNS 重绑定。"""
+async def require_same_site(request: Request) -> None:
+    """挡住别的网页借浏览器访问后台接口：跨站请求和 Origin 不匹配。"""
     host = request.headers.get("host", "")
     origin = request.headers.get("origin")
     if origin is not None and urlsplit(origin).netloc != host:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "配置页只能从它自己的页面访问")
-    # 没有访问令牌时，唯一的保护是“只有本机能连上”；重绑定的域名会带着别的 Host 头。
-    if settings.access_token is None and not is_loopback(urlsplit(f"//{host}").hostname or ""):
+
+
+_admin_bearer = HTTPBearer(auto_error=False)
+
+
+async def require_admin(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_admin_bearer)],
+) -> None:
+    auth: AdminAuth | None = getattr(request.app.state, "admin_auth", None)
+    token = bearer_value(request, credentials)
+    if auth is None or token is None or not auth.verify(token):
         raise HTTPException(
-            status.HTTP_403_FORBIDDEN, "没有设置访问令牌时，配置页只能用本机地址访问"
+            status.HTTP_401_UNAUTHORIZED,
+            "请先登录后台",
+            headers={"WWW-Authenticate": "Bearer"},
         )
 
 
+public_router = APIRouter(prefix="/admin/api", dependencies=[Depends(require_same_site)])
 router = APIRouter(
     prefix="/admin/api",
-    dependencies=[Depends(require_access_token), Depends(require_same_site)],
+    dependencies=[Depends(require_admin), Depends(require_same_site)],
 )
+
+
+class AdminLoginPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    username: str = Field(max_length=200)
+    password: str = Field(max_length=500)
+
+
+class AdminSessionView(BaseModel):
+    token: str
+    expires_in: int
+
+
+@public_router.post("/login")
+def admin_login(body: AdminLoginPayload, request: Request) -> AdminSessionView:
+    auth: AdminAuth | None = getattr(request.app.state, "admin_auth", None)
+    if auth is None or not auth.configured():
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "没有配置后台账号密码：请设置 ASKTOLEARN_ADMIN_USERNAME 和 ASKTOLEARN_ADMIN_PASSWORD",
+        )
+    session = auth.login(body.username, body.password)
+    if session is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "后台账号或密码不正确")
+    return AdminSessionView(token=session.token, expires_in=session.expires_in)
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+def admin_logout(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_admin_bearer)],
+) -> Response:
+    token = bearer_value(request, credentials)
+    auth: AdminAuth | None = getattr(request.app.state, "admin_auth", None)
+    if token and auth is not None:
+        auth.logout(token)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 class PathInfo(BaseModel):

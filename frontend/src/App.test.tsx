@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { openHistory } from "./lib/history";
 import { getPreferences, updatePreferences } from "./lib/prefs";
+import { clearSession, saveSession } from "./lib/session";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -43,6 +44,14 @@ function stubBackend({ survey, classify }: Backend = {}) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url.endsWith("/health")) return new Response("ok");
+    if (url.endsWith("/auth/me")) {
+      return json({
+        email: "test@example.com",
+        nickname: "测试同学",
+        avatar: "HumanFace.png",
+        created_at: "2026-01-01T00:00:00+00:00",
+      });
+    }
     if (url.endsWith("/capabilities")) return json({ learning: true });
     if (url.endsWith("/survey")) {
       return json(survey ?? { status: "done", updated_at: null, sections: [], answers: {} });
@@ -135,11 +144,16 @@ beforeEach(() => {
     },
   );
   viewport.setViewport({ width: 834, height: 1210 });
+  saveSession(localStorage, {
+    token: "test-token",
+    user: { email: "test@example.com", nickname: "测试同学", avatar: "HumanFace.png" },
+  });
 });
 
 afterEach(() => {
   act(() => root?.unmount());
   document.body.replaceChildren();
+  clearSession(localStorage);
   vi.unstubAllGlobals();
 });
 

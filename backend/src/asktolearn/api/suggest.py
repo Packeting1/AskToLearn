@@ -9,7 +9,6 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from asktolearn.api.auth import require_access_token
 from asktolearn.api.deps import get_services
 from asktolearn.runtime import Services
 from asktolearn.services import suggest
@@ -17,7 +16,7 @@ from asktolearn.services.llm import quick_model_settings, run_once, session_id_f
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(dependencies=[Depends(require_access_token)])
+router = APIRouter()
 
 SUGGEST_TIMEOUT = 10.0
 

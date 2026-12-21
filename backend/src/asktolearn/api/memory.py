@@ -10,12 +10,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
-from asktolearn.api.auth import require_access_token
 from asktolearn.api.deps import get_services
 from asktolearn.runtime import Services
 from asktolearn.services.memory import MAX_NOTE_CHARS, MemoryStore, Note, NoteKind
 
-router = APIRouter(prefix="/memory", dependencies=[Depends(require_access_token)])
+router = APIRouter(prefix="/memory")
 
 
 class MemoryView(BaseModel):

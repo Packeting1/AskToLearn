@@ -568,16 +568,9 @@ def _learning(client: TestClient) -> LearningStore:
     return learning
 
 
-def test_learning_endpoints_require_the_token(tmp_path: Path) -> None:
-    client = _client(tmp_path, access_token="secret")
-
-    assert client.get("/learning").status_code == 401
-    assert client.delete("/learning/concepts/x").status_code == 401
-    assert client.put("/learning/profile/goal", json={"value": "x"}).status_code == 401
-    assert client.delete("/learning/profile/goal").status_code == 401
-    assert client.patch("/memory/1", json={"text": "x"}).status_code == 401
-
-    assert client.get("/learning", headers={"Authorization": "Bearer secret"}).status_code == 200
+def test_learning_endpoints_work_when_memory_is_on(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    assert client.get("/learning").status_code == 200
 
 
 def test_learning_endpoints_say_501_when_memory_is_off(tmp_path: Path) -> None:
@@ -678,12 +671,8 @@ def test_adding_a_bad_concept_name_over_http_is_422(tmp_path: Path, name: str) -
     assert _client(tmp_path).post("/learning/concepts", json={"name": name}).status_code == 422
 
 
-def test_adding_a_concept_needs_the_token_and_the_learning_store(tmp_path: Path) -> None:
-    guarded = _client(tmp_path, access_token="secret")
-    assert guarded.post("/learning/concepts", json={"name": "极限"}).status_code == 401
-    ok = guarded.post(
-        "/learning/concepts", json={"name": "极限"}, headers={"Authorization": "Bearer secret"}
-    )
+def test_adding_a_concept_returns_201(tmp_path: Path) -> None:
+    ok = _client(tmp_path).post("/learning/concepts", json={"name": "极限"})
     assert ok.status_code == 201
 
     off = TestClient(create_app(Settings(memory_path=tmp_path / "off.db")))
@@ -774,8 +763,6 @@ def test_clear_study_selective_atomic_and_no_replay(tmp_path: Path) -> None:
     assert not learning.stats().attempts and learning.profile()
 
 
-def test_clear_requires_token(tmp_path: Path) -> None:
-    response = _client(tmp_path, access_token="private").post(
-        "/learning/clear", json={"categories": ["learning"]}
-    )
-    assert response.status_code == 401
+def test_clear_works_without_global_token(tmp_path: Path) -> None:
+    response = _client(tmp_path).post("/learning/clear", json={"categories": ["learning"]})
+    assert response.status_code == 204

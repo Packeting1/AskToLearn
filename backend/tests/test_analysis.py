@@ -226,7 +226,6 @@ def test_the_analysis_never_reaches_the_chat_prompt(tmp_path: Path) -> None:
     assert "做题还不多" not in instructions[0]
 
 
-def test_analysis_needs_the_token_and_memory(tmp_path: Path) -> None:
-    assert _client(tmp_path, access_token="secret").get("/learning/analysis").status_code == 401
+def test_analysis_needs_memory_enabled(tmp_path: Path) -> None:
     assert TestClient(create_app(Settings())).get("/learning/analysis").status_code == 501
     assert TestClient(create_app(Settings())).post("/learning/analysis").status_code == 501

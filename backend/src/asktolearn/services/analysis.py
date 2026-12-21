@@ -11,12 +11,11 @@ import contextlib
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
 
 from pydantic_ai import ModelSettings
 from pydantic_ai.models import Model
 
-from asktolearn.services.database import Database
+from asktolearn.services.database import Database, PathSource
 from asktolearn.services.learning import INSIGHT_DAYS, LearningStore, local_offset_minutes
 from asktolearn.services.llm import run_once
 from asktolearn.services.memory import MemoryStore
@@ -61,7 +60,7 @@ CREATE TABLE IF NOT EXISTS analysis (
 
 
 class AnalysisStore:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: PathSource) -> None:
         self._db = Database(path, _SCHEMA)
 
     def latest(self) -> AnalysisRecord | None:

@@ -12,8 +12,10 @@ import { App as AntApp, Badge, Button, ConfigProvider, Drawer, theme } from "ant
 import type { UIMessage } from "ai";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
+import "./styles/settings.css";
 import "./styles/workspace.css";
 
+import { AuthView } from "./components/AuthView";
 import { ConversationPanel } from "./components/ConversationPanel";
 import { LoadingBlock } from "./components/Loading";
 import { ChatView } from "./components/ChatView";
@@ -36,13 +38,16 @@ import { TeacherProvider } from "./hooks/useTeacher";
 import { useSurveyStatus } from "./hooks/useSurveyStatus";
 import { useViewportFit } from "./hooks/useViewportFit";
 import { useWindowControls } from "./hooks/useWindowControls";
+import { logoutAccount, fetchMe } from "./lib/auth";
+import { type BackendConfig, backendFetch, backendUrl, checkHealth, getConfig } from "./lib/backend";
 import {
-  type BackendConfig,
-  checkHealth,
-  getConfig,
-  hasSavedConfig,
-  updateConfig,
-} from "./lib/backend";
+  SESSION_EXPIRED_EVENT,
+  type AuthUser,
+  type StoredSession,
+  clearSession,
+  getSession,
+  saveSession,
+} from "./lib/session";
 import {
   type BankFilters,
   type BankTab,
@@ -81,7 +86,6 @@ import { openLinksExternally } from "./lib/links";
 import {
   type LearningTab,
   addConcept,
-  profileCard,
   reviewPrompt,
   starters,
 } from "./lib/learning";
@@ -95,7 +99,7 @@ import {
   getPreferences,
   updatePreferences,
 } from "./lib/prefs";
-import { isIOSDevice, isTouchDevice } from "./lib/platform";
+import { isTouchDevice } from "./lib/platform";
 import { limitQuote } from "./lib/quote";
 import { localDate } from "./lib/plan";
 import { SURVEY_PROMPT, shouldAutoOpen } from "./lib/survey";
@@ -208,13 +212,15 @@ function useBackendOnline(config: BackendConfig): boolean | undefined {
 function Workspace({
   preferences,
   onPreferences,
+  user,
+  onLogout,
 }: {
   preferences: Preferences;
   onPreferences: (preferences: Preferences) => void;
+  user: AuthUser;
+  onLogout: () => void;
 }) {
-  // iPad 上不能运行后端，首次启动必须先填写服务器地址。
-  const [firstRun, setFirstRun] = useState(() => isIOSDevice() && !hasSavedConfig(localStorage));
-  const [config, setConfig] = useState(getConfig);
+  const config = getConfig();
   // 老师的本地记忆：上次离开的时间、上次打开的会话、关掉的提示。只在启动时读一次。
   const [coach, setCoach] = useState<CoachState>(() => loadCoach(localStorage));
   const coachRef = useRef(coach);
@@ -362,7 +368,6 @@ function Workspace({
 
   // 抽屉、面板、问卷、子会话、阅读器、画板的开关和它们的先后次序都在浮层状态机里。
   const overlays = useOverlays({
-    initial: firstRun ? { sheet: { view: "settings" } } : undefined,
     surveyAutoOpen: autoSurvey,
     boardFull: dockBoard && preferences.boardMode === "full",
     onBoardSide: restoreBoardSide,
@@ -974,7 +979,13 @@ function Workspace({
     startNew();
   }
 
-  const card = profileCard(summary.goal, summary.examDaysLeft);
+  const displayName = user.nickname || user.email;
+  const profileInfo = {
+    initial: Array.from(displayName)[0] ?? "我",
+    title: displayName,
+    subtitle: user.email,
+    avatarSrc: backendUrl(`/avatars/${encodeURIComponent(user.avatar)}`, config.baseUrl),
+  };
   /** 欢迎页最上面的一行老师状态；没有学习数据时整个不给。 */
   const brief: TeacherBrief | undefined = capabilities.learning
     ? {
@@ -1027,7 +1038,7 @@ function Workspace({
       onDelete={(id) => void deleteConversation(id)}
       onLoadMore={history.loadMore}
       profile={{
-        ...card,
+        ...profileInfo,
         onOpen: () => dispatch({ type: "sheet:open", sheet: { view: "profile" } }),
       }}
       learning={
@@ -1053,6 +1064,7 @@ function Workspace({
           : undefined
       }
       onOpenSettings={() => dispatch({ type: "sheet:open", sheet: { view: "settings" } })}
+      onLogout={onLogout}
     />
   );
 
@@ -1223,17 +1235,9 @@ function Workspace({
           >
             画板
           </Button>
-          <Button
-            type="text"
-            className="topbar-connection"
-            aria-label={`${status}，打开连接设置`}
-            onClick={() => {
-              setSettingsFocus("connection");
-              dispatch({ type: "sheet:open", sheet: { view: "settings" } });
-            }}
-          >
+          <span className="topbar-connection" aria-label={status} role="status">
             <Badge status={badge} text={status} className="topbar-status" />
-          </Button>
+          </span>
         </header>
 
         <ChatView
@@ -1501,17 +1505,11 @@ function Workspace({
 
       {sheet?.view === "settings" && (
         <Suspense fallback={<DeferredViewLoading />}><SettingsView
-          config={config}
           preferences={preferences}
           capabilities={capabilities}
-          online={online}
-          hint={
-            firstRun
-              ? "请输入服务器上后端的地址，例如 http://192.168.1.10:8000"
-              : undefined
-          }
           hasHistory={history.items.length > 0 || listDrafts().length > 0}
-          profile={card}
+          profile={profileInfo}
+          onLogout={onLogout}
           survey={
             capabilities.learning && survey.status !== undefined
               ? {
@@ -1520,15 +1518,6 @@ function Workspace({
                 }
               : undefined
           }
-          onSaveConfig={(next) => {
-            setPractice(undefined);
-            setConfig(updateConfig(next));
-            // 首次启动填完地址就直接回到对话，不用再点一次关闭。
-            if (firstRun) {
-              setFirstRun(false);
-              dispatch({ type: "sheet:close" });
-            }
-          }}
           onPreferences={onPreferences}
           onClose={() => dispatch({ type: "sheet:close" })}
           onOpenProfile={(focus) =>
@@ -1557,6 +1546,8 @@ function Workspace({
 
       {sheet?.view === "profile" && (
         <Suspense fallback={<DeferredViewLoading />}><ProfilePage
+          user={user}
+          avatarSrc={profileInfo.avatarSrc}
           capabilities={capabilities}
           summary={summary}
           focus={sheet.focus}
@@ -1690,6 +1681,56 @@ export default function App() {
   useViewportFit();
   // iPadOS 26 窗口化时给系统窗口按钮让一条（后端把窗口控件样式换成了 unified）。
   useWindowControls();
+  const [session, setSession] = useState<StoredSession | null>(() => getSession());
+  const [verifying, setVerifying] = useState(() => getSession() !== null);
+
+  // 启动时用本地保存的会话问一次后端：401 就退回登录页；网络暂时不通时保留本地会话，
+  // 等接口恢复后各请求若返回 401 再走同一个过期事件。
+  useEffect(() => {
+    const initial = getSession();
+    if (!initial) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4_000);
+    void fetchMe(backendFetch(getConfig), controller.signal)
+      .then((user) => {
+        if (controller.signal.aborted) return;
+        if (user === null) {
+          clearSession();
+          setSession(null);
+          return;
+        }
+        setSession(saveSession(localStorage, { token: initial.token, user }));
+      })
+      .catch(() => {
+        // 启动时后端不可达：保持本机会话，界面里会显示离线状态。
+      })
+      .finally(() => {
+        clearTimeout(timer);
+        if (!controller.signal.aborted) setVerifying(false);
+      });
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    const expired = () => setSession(null);
+    window.addEventListener(SESSION_EXPIRED_EVENT, expired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, expired);
+  }, []);
+
+  function authenticated(next: StoredSession) {
+    const stored = saveSession(localStorage, next);
+    setVerifying(false);
+    setSession(stored);
+  }
+
+  async function logout() {
+    await logoutAccount();
+    clearSession();
+    setSession(null);
+  }
 
   // 首帧的主题 / 字号由 index.html 的内联脚本先写一遍；这里在绘制前跟上 React 的状态，
   // 切换主题时也走 layout effect，避免先画旧色再刷成新色。
@@ -1747,7 +1788,21 @@ export default function App() {
     >
       <DarkModeContext value={dark}>
         <AntApp className="app-root">
-          <Workspace preferences={preferences} onPreferences={setPreferences} />
+          {verifying ? (
+            <div className="auth-screen">
+              <LoadingBlock label="正在检查登录状态…" />
+            </div>
+          ) : session ? (
+            <Workspace
+              key={session.user.email}
+              preferences={preferences}
+              onPreferences={setPreferences}
+              user={session.user}
+              onLogout={() => void logout()}
+            />
+          ) : (
+            <AuthView onAuthenticated={authenticated} />
+          )}
         </AntApp>
       </DarkModeContext>
     </ConfigProvider>

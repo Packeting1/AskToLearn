@@ -9,7 +9,8 @@
   HighlightOutlined,
   InfoCircleOutlined,
   LineChartOutlined,
-  LinkOutlined,
+  LockOutlined,
+  LogoutOutlined,
   RadarChartOutlined,
   ReadOutlined,
   RightOutlined,
@@ -23,8 +24,8 @@ import { useEffect, useRef, useState } from "react";
 import { ClearStudyData } from "./settings/ClearStudyData";
 import pkg from "../../package.json";
 import { useWindowWidth } from "../hooks/useWindowWidth";
-import { type Capabilities, readCapabilities } from "../lib/api";
-import { type BackendConfig, backendFetch, checkHealth, normalizeBaseUrl } from "../lib/backend";
+import { type Capabilities } from "../lib/api";
+import { changePassword } from "../lib/auth";
 import {
   DETAIL_OPTIONS,
   type FontSize,
@@ -50,25 +51,21 @@ import { Sheet } from "./settings/Sheet";
 const WIDE_MIN_WIDTH = 900;
 
 export interface SettingsViewProps {
-  config: BackendConfig;
   preferences: Preferences;
   capabilities: Capabilities;
-  online: boolean | undefined;
-  /** 首次在 iPad 上启动时的提示。 */
-  hint?: string;
   /** 本机是否已经有历史会话，决定"清空"能不能点。 */
   hasHistory: boolean;
-  /** 个人资料卡上的目标与倒计时。 */
-  profile: { initial: string; title: string; subtitle: string };
+  /** 个人资料卡：登录账号的昵称、邮箱和头像。 */
+  profile: { initial: string; title: string; subtitle: string; avatarSrc?: string };
   /** 问卷入口；后端没有问卷接口时不给。 */
   survey?: { status: SurveyStatus | undefined; onOpen: () => void };
-  onSaveConfig: (config: BackendConfig) => void;
   onPreferences: (preferences: Preferences) => void;
   onClose: () => void;
   /** `focus` 让个人资料页直接停在记忆那一段。 */
   onOpenProfile: (focus?: "memory") => void;
   onOpenLearning?: () => void;
   onOpenNotebook?: () => void;
+  onLogout?: () => void;
   onClearHistory: () => void;
   onStudyCleared?: () => void;
   /** AI 建议落到设置里的某一页。 */
@@ -77,7 +74,6 @@ export interface SettingsViewProps {
 }
 
 export type SettingsPage =
-  | "connection"
   | "theme"
   | "font"
   | "detail"
@@ -85,12 +81,12 @@ export type SettingsPage =
   | "shortcut"
   | "speech"
   | "glanceQuiet"
-  | "glanceGap";
+  | "glanceGap"
+  | "password";
 
 type Page = SettingsPage;
 
 const PAGE_TITLES: Record<Page, string> = {
-  connection: "连接",
   theme: "主题",
   font: "正文字号",
   detail: "讲解细度",
@@ -99,6 +95,7 @@ const PAGE_TITLES: Record<Page, string> = {
   speech: "朗读语速",
   glanceQuiet: "旁观安静时间",
   glanceGap: "旁观最小间隔",
+  password: "修改密码",
 };
 
 const THEMES: { value: ThemeMode; label: string }[] = [
@@ -118,61 +115,22 @@ const SHORTCUTS: { value: SendShortcut; label: string }[] = [
   { value: "ctrl", label: "Ctrl+Enter 发送" },
 ];
 
-const CAPABILITY_ROWS: { key: keyof Capabilities; label: string }[] = [
-  { key: "vision", label: "图片提问" },
-  { key: "stt", label: "语音输入" },
-  { key: "tts", label: "朗读" },
-  { key: "learning", label: "学习与记忆" },
-  { key: "thinking", label: "思考强度" },
-  { key: "boardGlance", label: "画板旁观" },
-];
-
 function labelOf<T extends string>(options: { value: T; label: string }[], value: T): string {
   return options.find((option) => option.value === value)?.label ?? value;
 }
 
-/** 列表里只放"主机 + 路径"，完整地址在详情页里看。 */
-function hostOf(baseUrl: string): string {
-  try {
-    const url = new URL(baseUrl);
-    return `${url.host}${url.pathname.replace(/\/+$/, "")}`;
-  } catch {
-    return baseUrl;
-  }
-}
-
-/** 校验地址；空串留给「保存」按钮的禁用状态，不算格式错误。 */
-function addressErrorOf(value: string): string | undefined {
-  if (!value.trim()) return undefined;
-  try {
-    const parsed = new URL(normalizeBaseUrl(value));
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return "地址要以 http:// 或 https:// 开头";
-    }
-    if (parsed.search || parsed.hash || parsed.username || parsed.password) {
-      return "地址只填写服务器和路径，访问令牌请填在下方";
-    }
-    return undefined;
-  } catch {
-    return "地址格式不对，例如 http://192.168.1.10:8000";
-  }
-}
-
 export function SettingsView({
-  config,
   preferences,
   capabilities,
-  online,
-  hint,
   hasHistory,
   profile,
   survey,
-  onSaveConfig,
   onPreferences,
   onClose,
   onOpenProfile,
   onOpenLearning,
   onOpenNotebook,
+  onLogout,
   onClearHistory,
   onStudyCleared,
   focus,
@@ -192,8 +150,8 @@ export function SettingsView({
     setNav("pop");
     setSelected(null);
   };
-  // 宽窗口没有"列表页"：没选过就停在连接页，右边不留空。
-  const page = selected ?? (wide ? "connection" : null);
+  // 宽窗口右侧默认停在主题页；不再提供自定义后端连接入口。
+  const page = selected ?? (wide ? "theme" : null);
 
   // 渲染期对齐一次：同一个请求不能每次重渲染都把学生返回的页面又推回去。
   const [focusRequest, setFocusRequest] = useState<SettingsPage>();
@@ -207,12 +165,12 @@ export function SettingsView({
   useEffect(() => {
     if (focus) onFocusUsed?.();
   }, [focus, onFocusUsed]);
-  const [baseUrl, setBaseUrl] = useState(config.baseUrl);
-  const [token, setToken] = useState(config.token);
-  const [testing, setTesting] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [addressTouched, setAddressTouched] = useState(false);
-  const [result, setResult] = useState<{ ok: boolean; text: string }>();
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordError, setPasswordError] = useState<string>();
+  const [passwordSaved, setPasswordSaved] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const detailRef = useRef<HTMLDivElement>(null);
   const previousPage = useRef<Page | null>(page);
@@ -220,97 +178,37 @@ export function SettingsView({
   const patch = (values: Partial<Preferences>) =>
     onPreferences(updatePreferences({ ...preferences, ...values }));
 
-  const nextConfig: BackendConfig = { baseUrl: normalizeBaseUrl(baseUrl), token: token.trim() };
-  const dirty = nextConfig.baseUrl !== config.baseUrl || nextConfig.token !== config.token;
-  const unsaved = dirty && !saved;
-  // 输入过程中不立刻标红；失焦或点过保存之后才显示原因。
-  const addressError = addressTouched ? addressErrorOf(baseUrl) : undefined;
-
-  function editBaseUrl(value: string) {
-    setBaseUrl(value);
-    setSaved(false);
-    setResult(undefined);
-  }
-
-  function editToken(value: string) {
-    setToken(value);
-    setSaved(false);
-    setResult(undefined);
-  }
-
-  function saveConfig() {
-    setAddressTouched(true);
-    const invalid = addressErrorOf(baseUrl);
-    if (!baseUrl.trim()) {
-      setResult({ ok: false, text: "先填写后端地址" });
+  async function submitPassword() {
+    if (passwordBusy) return;
+    setPasswordError(undefined);
+    setPasswordSaved(false);
+    if (!currentPassword) {
+      setPasswordError("请填写当前密码");
       return;
     }
-    if (invalid) {
-      // 地址拼错时每个请求都会抛 TypeError，只显示「读不到数据」；在这里挡下来。
-      setResult({ ok: false, text: invalid });
+    if (newPassword.length < 8) {
+      setPasswordError("新密码至少 8 位");
       return;
     }
+    if (newPassword !== confirmPassword) {
+      setPasswordError("两次输入的新密码不一样");
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setPasswordError("新密码不能和当前密码相同");
+      return;
+    }
+    setPasswordBusy(true);
     try {
-      onSaveConfig(nextConfig);
+      await changePassword(currentPassword, newPassword);
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPasswordSaved(true);
     } catch (reason) {
-      setResult({
-        ok: false,
-        text: reason instanceof Error ? reason.message : "保存失败，检查本机存储权限",
-      });
-      return;
-    }
-    setBaseUrl(nextConfig.baseUrl);
-    setToken(nextConfig.token);
-    setSaved(true);
-    setResult(undefined);
-  }
-
-  async function testConnection() {
-    setAddressTouched(true);
-    const invalid = addressErrorOf(baseUrl);
-    if (!baseUrl.trim()) {
-      setResult({ ok: false, text: "先填写后端地址" });
-      return;
-    }
-    if (invalid) {
-      setResult({ ok: false, text: invalid });
-      return;
-    }
-    const target = nextConfig;
-    setTesting(true);
-    setResult(undefined);
-    try {
-      if (!(await checkHealth(target))) {
-        setResult({ ok: false, text: "连不上这个地址，检查地址、网络和后端是否在运行" });
-        return;
-      }
-      const found = await readCapabilities(
-        backendFetch(() => target),
-        AbortSignal.timeout(5_000),
-      );
-      const features = [
-        found.vision && "图片提问",
-        found.stt && "语音输入",
-        found.tts && "朗读",
-        found.learning && "学习与记忆",
-      ].filter((item) => item !== false && item !== undefined);
-      setResult({
-        ok: true,
-        text:
-          features.length > 0
-            ? `连接成功，后端支持：${features.join("、")}`
-            : "连接成功，但后端没有启用图片、语音输入、朗读和学习记录",
-      });
-    } catch (reason) {
-      setResult({
-        ok: false,
-        text:
-          reason instanceof Error
-            ? `连接失败：${reason.message}`
-            : "连接失败，检查地址、网络和后端是否在运行",
-      });
+      setPasswordError(reason instanceof Error ? reason.message : "修改密码失败");
     } finally {
-      setTesting(false);
+      setPasswordBusy(false);
     }
   }
 
@@ -340,26 +238,6 @@ export function SettingsView({
   }
 
   const groups: { title: string; rows: Row[]; footer?: string }[] = [
-    {
-      title: "连接",
-      rows: [
-        {
-          key: "address",
-          icon: <LinkOutlined />,
-          label: "后端地址",
-          value: hostOf(config.baseUrl),
-          onClick: () => openPage("connection"),
-        },
-        {
-          key: "status",
-          icon: <LinkOutlined />,
-          tone: "green",
-          label: "连接状态",
-          value: online === undefined ? "检查中" : online ? "已连接" : "连不上",
-          onClick: () => openPage("connection"),
-        },
-      ],
-    },
     {
       title: "外观",
       rows: [
@@ -555,6 +433,32 @@ export function SettingsView({
     footer: "会话、草稿和画板只保存在这台设备上，删掉就找不回来。",
   });
 
+  const accountRows: Row[] = [
+    {
+      key: "password",
+      icon: <LockOutlined />,
+      tone: "blue",
+      label: "修改密码",
+      value: "更新登录密码",
+      onClick: () => openPage("password"),
+    },
+  ];
+  if (onLogout) {
+    accountRows.push({
+      key: "logout",
+      icon: <LogoutOutlined />,
+      tone: "red",
+      label: "退出登录",
+      danger: true,
+      onClick: onLogout,
+    });
+  }
+  groups.push({
+    title: "账号",
+    rows: accountRows,
+    footer: "修改密码需要输入当前密码；退出后回到登录页，学习记录仍按账号保存在后端。",
+  });
+
   groups.push({
     title: "关于",
     rows: [
@@ -566,99 +470,85 @@ export function SettingsView({
         value: pkg.version,
       },
     ],
-    footer: `AskToLearn ${pkg.version}：界面是 antd 6 与 @ant-design/x 2，AI 层是 pydantic-ai。iPad 上不能跑后端，只填服务器上的地址和访问令牌。感谢 markstream-react、KaTeX 与 pydantic-ai 的作者。`,
+    footer: `AskToLearn ${pkg.version}：界面是 antd 6 与 @ant-design/x 2，AI 层是 pydantic-ai。后端地址已固定，登录账号后即可使用；iPad 上不能跑后端。感谢 markstream-react、KaTeX 与 pydantic-ai 的作者。`,
   });
 
   const pageBody = () => {
     if (page === null) return null;
     switch (page) {
-      case "connection":
+      case "password":
         return (
           <>
+            {passwordSaved && (
+              <Alert
+                className="settings-result"
+                type="success"
+                showIcon
+                title="密码已修改，下次登录请使用新密码"
+              />
+            )}
+            {passwordError && (
+              <Alert
+                className="settings-result"
+                type="error"
+                showIcon
+                title={passwordError}
+              />
+            )}
             <div className="settings-group">
               <label className="settings-field">
-                <span className="settings-field-label">后端地址</span>
-                <Input
-                  value={baseUrl}
-                  onChange={(event) => editBaseUrl(event.target.value)}
-                  onPressEnter={saveConfig}
-                  onBlur={() => setAddressTouched(true)}
-                  placeholder="http://127.0.0.1:8000"
-                  spellCheck={false}
-                  autoComplete="off"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  inputMode="url"
-                  status={addressError ? "error" : undefined}
-                  aria-invalid={addressError !== undefined}
-                  aria-describedby={addressError ? "settings-address-error" : undefined}
+                <span className="settings-field-label">当前密码</span>
+                <Input.Password
+                  value={currentPassword}
+                  onChange={(event) => {
+                    setCurrentPassword(event.target.value);
+                    setPasswordSaved(false);
+                    setPasswordError(undefined);
+                  }}
+                  placeholder="输入当前登录密码"
+                  autoComplete="current-password"
                 />
               </label>
               <label className="settings-field">
-                <span className="settings-field-label">访问令牌</span>
+                <span className="settings-field-label">新密码</span>
                 <Input.Password
-                  value={token}
-                  onChange={(event) => editToken(event.target.value)}
-                  onPressEnter={saveConfig}
-                  placeholder="后端没设置令牌就不填"
+                  value={newPassword}
+                  onChange={(event) => {
+                    setNewPassword(event.target.value);
+                    setPasswordSaved(false);
+                    setPasswordError(undefined);
+                  }}
+                  placeholder="至少 8 位"
                   autoComplete="new-password"
-                  autoCapitalize="none"
-                  autoCorrect="off"
+                />
+              </label>
+              <label className="settings-field">
+                <span className="settings-field-label">确认新密码</span>
+                <Input.Password
+                  value={confirmPassword}
+                  onChange={(event) => {
+                    setConfirmPassword(event.target.value);
+                    setPasswordSaved(false);
+                    setPasswordError(undefined);
+                  }}
+                  onPressEnter={() => void submitPassword()}
+                  placeholder="再输入一遍新密码"
+                  autoComplete="new-password"
                 />
               </label>
             </div>
-            {addressError && (
-              <p id="settings-address-error" className="settings-error" role="alert">
-                {addressError}
-              </p>
-            )}
-            {hint && <p className="settings-footnote">{hint}</p>}
             <div className="settings-actions">
               <Button
                 type="primary"
-                onClick={saveConfig}
-                // 首次启动（有提示）即使地址没改也要能按保存，App 靠这次保存退出引导。
-                disabled={testing || !baseUrl.trim() || (!unsaved && !hint)}
+                loading={passwordBusy}
+                disabled={!currentPassword || !newPassword || !confirmPassword}
+                onClick={() => void submitPassword()}
               >
-                保存
+                保存新密码
               </Button>
-              <Button loading={testing} onClick={() => void testConnection()}>
-                测试连接
-              </Button>
-              {saved && (
-                <span className="settings-saved" role="status">
-                  已保存
-                </span>
-              )}
-              {unsaved && <span className="settings-footnote">改完记得保存。</span>}
             </div>
-            {result && (
-              <Alert
-                className="settings-result"
-                type={result.ok ? "success" : "error"}
-                showIcon
-                title={result.text}
-              />
-            )}
-            <SettingsGroup
-              title="后端能力"
-              rows={[
-                {
-                  key: "now",
-                  label: "连接状态",
-                  value: online === undefined ? "检查中" : online ? "已连接" : "连不上",
-                },
-                ...CAPABILITY_ROWS.map(({ key, label }) => ({
-                  key,
-                  label,
-                  value: capabilities[key] ? "开" : "关",
-                })),
-              ]}
-              footer="这些开关在后端配置页 /admin 里改；这里只显示，改完切回应用就会刷新。"
-            />
             <p className="settings-footnote">
-              桌面端默认是本机的 127.0.0.1:8000；iPad 上填同一局域网里电脑的地址，或云端地址。
-              换了地址会立刻重新连接。
+              密码只保存加盐摘要；修改成功后当前设备保持登录，下次登录用新密码。
             </p>
           </>
         );
@@ -819,7 +709,13 @@ export function SettingsView({
               列表顶部还要有一个「设置」压住整页。 */}
           {!wide && <h1 className="settings-large-title">设置</h1>}
           <button type="button" className="profile-card" onClick={() => onOpenProfile()}>
-            <span className="profile-avatar">{profile.initial}</span>
+            {profile.avatarSrc ? (
+              <span className="profile-avatar profile-avatar-image">
+                <img src={profile.avatarSrc} alt="" draggable={false} />
+              </span>
+            ) : (
+              <span className="profile-avatar">{profile.initial}</span>
+            )}
             <span className="profile-card-text">
               <span className="profile-card-title">{profile.title}</span>
               <span className="profile-card-sub">{profile.subtitle}</span>

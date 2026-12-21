@@ -11,14 +11,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from asktolearn.api.auth import require_access_token
 from asktolearn.api.deps import get_services
 from asktolearn.config import OFFLINE_MODEL
 from asktolearn.runtime import Services
 from asktolearn.services.conversation_topics import Classification, classify, heuristic
 from asktolearn.services.llm import quick_model_settings, session_id_for
 
-router = APIRouter(dependencies=[Depends(require_access_token)])
+router = APIRouter()
 
 MAX_TEXT_CHARS = 2000
 MAX_TITLE_CHARS = 80

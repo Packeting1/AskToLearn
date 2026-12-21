@@ -16,7 +16,6 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import BinaryContent
 
-from asktolearn.api.auth import require_access_token
 from asktolearn.api.bank import get_bank
 from asktolearn.api.bank_common import (
     IMAGE_SUFFIXES,
@@ -62,7 +61,7 @@ from asktolearn.services.llm import quick_model_settings, session_id_for
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/bank/exams", dependencies=[Depends(require_access_token)])
+router = APIRouter(prefix="/bank/exams")
 DOCX_MEDIA = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 # 分数是小数算出来的，比较「有没有失分」留一点浮点余量。
 TOLERANCE = 0.001

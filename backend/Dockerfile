@@ -1,8 +1,8 @@
 # 构建：docker build -t asktolearn-backend backend
 # 运行：docker run -d --name asktolearn -p 8000:8000 -v asktolearn-data:/data \
-#         -e ASKTOLEARN_ACCESS_TOKEN=<随机长字符串> asktolearn-backend
-# 容器监听 0.0.0.0，所以必须设置 ASKTOLEARN_ACCESS_TOKEN，否则后端拒绝启动。
-
+#         -e ASKTOLEARN_ADMIN_USERNAME=admin -e ASKTOLEARN_ADMIN_PASSWORD=<后台密码> \
+#         asktolearn-backend
+# 镜像内置 redis-server，启动时自动拉起（验证码和登录会话必须用 Redis）。
 # 和 backend/.python-version 保持一致，测试用的就是这个版本。
 ARG PYTHON_VERSION=3.14
 
@@ -29,10 +29,15 @@ RUN uv sync --locked --no-dev --no-editable
 
 FROM python:${PYTHON_VERSION}-slim
 
+# 验证码和登录会话必须存 Redis：镜像里自动安装 redis-server，启动时自动拉起。
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends redis-server \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app \
-    && mkdir /data \
-    && chown app:app /data
+    && mkdir -p /data /data/redis \
+    && chown app:app /data /data/redis
 
 COPY --from=builder /app/.venv /app/.venv
 
@@ -41,9 +46,11 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     ASKTOLEARN_HOST=0.0.0.0 \
     ASKTOLEARN_PORT=8000 \
-    ASKTOLEARN_CONFIG_FILE=/data/config.json
+    ASKTOLEARN_CONFIG_FILE=/data/config.json \
+    ASKTOLEARN_USERS_PATH=/data/users.db \
+    ASKTOLEARN_REDIS_URL=redis://127.0.0.1:6379/0
 
-# 配置页保存的设置（含 API Key）写在这里，要持久化就挂载卷。
+# 配置页保存的设置（含 API Key）、账号和各用户学习库写在这里，要持久化就挂载卷。
 VOLUME /data
 WORKDIR /app
 USER app
@@ -52,4 +59,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD ["python", "-c", "import os, urllib.request as u; u.urlopen('http://127.0.0.1:%s/health' % os.environ.get('ASKTOLEARN_PORT', '8000'), timeout=3)"]
 
-CMD ["asktolearn"]
+CMD ["sh", "-c", "mkdir -p /data/redis && redis-server --daemonize yes --bind 127.0.0.1 --port 6379 --dir /data/redis --save '' --appendonly no --logfile /tmp/redis.log && exec asktolearn"]

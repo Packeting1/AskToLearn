@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { CONFIDENCE, type Confidence, type Drill } from "../lib/drills";
+import { scopedStorageKey } from "../lib/userScope";
 
 interface Draft {
   choice?: number;
@@ -11,7 +12,7 @@ interface Draft {
 
 function readDraft(key: string, options: number): Draft {
   try {
-    const data: Draft = JSON.parse(localStorage.getItem(key) ?? "null");
+    const data: Draft = JSON.parse(localStorage.getItem(scopedStorageKey(key)) ?? "null");
     if (data && (data.choice === undefined || (Number.isInteger(data.choice) && data.choice >= 0 && data.choice < options)) &&
         (data.confidence === undefined || Object.keys(CONFIDENCE).includes(data.confidence)) &&
         Number.isInteger(data.level) && data.level >= 0 && data.level <= 2 &&
@@ -23,7 +24,7 @@ function readDraft(key: string, options: number): Draft {
 
 export function clearSubmittedDrafts(drill: Drill, deleted = false) {
   drill.rounds.forEach((round, index) => {
-    const key = `drill/${drill.id}/${index + 1}`;
+    const key = scopedStorageKey(`drill/${drill.id}/${index + 1}`);
     try {
       if (deleted || round.attempt) localStorage.removeItem(key);
       if (deleted || round.feedback) sessionStorage.removeItem(key);
@@ -33,8 +34,8 @@ export function clearSubmittedDrafts(drill: Drill, deleted = false) {
 
 /** Question 按版本重新挂载。选项和用时可跨重启，文字仅留在当前标签页。 */
 export function useDrillDraft(path: string, options: number, answering: boolean) {
-  const key = `drill${path}`;
-  const [draft, setDraft] = useState(() => readDraft(key, options));
+  const key = scopedStorageKey(`drill${path}`);
+  const [draft, setDraft] = useState(() => readDraft(`drill${path}`, options));
   const [reason, setReason] = useState(() => {
     try { return sessionStorage.getItem(key)?.slice(0, 600) ?? ""; }
     catch { return ""; }

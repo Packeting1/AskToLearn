@@ -5,11 +5,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
-from asktolearn.api.auth import require_access_token
 from asktolearn.api.deps import get_services
 from asktolearn.runtime import Services
 
-router = APIRouter(dependencies=[Depends(require_access_token)])
+router = APIRouter()
 
 
 class Capabilities(BaseModel):

@@ -16,14 +16,13 @@ from asktolearn.agents.context import (
     describe_context,
 )
 from asktolearn.agents.prompts import ASSIST_INSTRUCTIONS
-from asktolearn.api.auth import require_access_token
 from asktolearn.api.deps import get_services
 from asktolearn.runtime import Services
 from asktolearn.services.llm import quick_model_settings, run_once, session_id_for
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(dependencies=[Depends(require_access_token)])
+router = APIRouter()
 
 ASSIST_MIN_INTERVAL = 1.5
 ASSIST_TIMEOUT = 8.0

@@ -240,23 +240,11 @@ def test_the_model_sees_the_question_and_the_title() -> None:
 # ---- 校验与鉴权 ----
 
 
-def test_requests_need_the_access_token() -> None:
-    client = _client(access_token="secret")
+def test_requests_work_without_global_token() -> None:
+    client = _client(llm_model=OFFLINE_MODEL)
 
-    assert _classify(client).status_code == 401
-    assert _classify(client, text="求极限").status_code == 401
-    assert (
-        client.post(
-            "/classify",
-            json={"text": "求极限"},
-            headers={"Authorization": "Bearer wrong"},
-        ).status_code
-        == 401
-    )
-    response = client.post(
-        "/classify", json={"text": "求极限"}, headers={"Authorization": "Bearer secret"}
-    )
-    assert response.status_code == 200
+    assert _classify(client).status_code == 200
+    assert client.post("/classify", json={"text": "求极限"}).status_code == 200
 
 
 @pytest.mark.parametrize(

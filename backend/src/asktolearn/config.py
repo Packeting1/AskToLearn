@@ -1,7 +1,6 @@
 """应用配置。基线来自环境变量（前缀 ASKTOLEARN_）或 backend/.env，
 配置页保存的值写入 `config_file`，启动时覆盖基线（见 asktolearn.runtime）。"""
 
-import ipaddress
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -24,15 +23,6 @@ _TAURI_ORIGINS = [
     "http://localhost:1420",
     "http://127.0.0.1:1420",
 ]
-
-
-def is_loopback(host: str) -> bool:
-    if host == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
 
 
 class Settings(BaseSettings):
@@ -138,12 +128,21 @@ class Settings(BaseSettings):
     # 只拼在检索的查询向量前，不进题面文本、不进指纹，改它不用重跑索引。
     embedding_query_instruction: str | None = None
 
-    # 非本机访问后端时必须设置，客户端通过 `Authorization: Bearer <token>` 提供。
-    access_token: SecretStr | None = None
+    # 用户账号数据库（邮箱、密码摘要、昵称、头像文件名）。头像图片在 static/avatars，
+    # 数据库只记文件名；同一目录下的 users/<user_key>/ 放各用户自己的记忆 / 学习 / 摘要库。
+    users_path: Path | None = Path("data/users.db")
+    # Redis 是必需组件：图形验证码（5 分钟）和登录会话（30 天）都存 Redis，不落 SQLite。
+    # 本地默认连本机 6379；Docker 镜像内置并自动启动 redis-server。
+    redis_url: SecretStr = SecretStr("redis://127.0.0.1:6379/0")
+
+    # 非本机访问后端时靠用户登录会话保护数据接口；后台账号密码只能来自环境变量。
+    admin_username: str | None = None
+    admin_password: SecretStr | None = None
     cors_origins: list[str] = _TAURI_ORIGINS
 
     @field_validator(
         "config_file",
+        "users_path",
         "memory_path",
         "compaction_path",
         "bank_path",
@@ -157,12 +156,15 @@ class Settings(BaseSettings):
         return None if value == "" else value
 
     @model_validator(mode="after")
-    def _require_token_when_exposed(self) -> "Settings":
-        if not is_loopback(self.host) and self.access_token is None:
-            raise ValueError(
-                "host 不是回环地址时必须设置 ASKTOLEARN_ACCESS_TOKEN，"
-                "否则任何能访问该端口的人都可以使用你的模型额度。"
-            )
+    def _require_users_file(self) -> "Settings":
+        if self.users_path is None:
+            raise ValueError("用户数据库路径不能为空（ASKTOLEARN_USERS_PATH）")
+        return self
+
+    @model_validator(mode="after")
+    def _require_redis_url(self) -> "Settings":
+        if not self.redis_url.get_secret_value().strip():
+            raise ValueError("Redis 是必需组件，ASKTOLEARN_REDIS_URL 不能为空")
         return self
 
     @model_validator(mode="after")

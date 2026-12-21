@@ -6,7 +6,6 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from asktolearn.api.auth import require_access_token
 from asktolearn.api.deps import get_app_settings, get_services
 from asktolearn.config import Settings
 from asktolearn.runtime import Services
@@ -19,7 +18,7 @@ from asktolearn.services.speech import (
 # 前端按句子请求朗读，单次文本不需要很长。
 MAX_TTS_CHARS = 1000
 
-router = APIRouter(dependencies=[Depends(require_access_token)])
+router = APIRouter()
 
 
 class TranscriptionResult(BaseModel):

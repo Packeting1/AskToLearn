@@ -8,7 +8,6 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from asktolearn.agents.prompts import DRILL_QUESTION, DRILL_REPORT, DRILL_TRANSFER
-from asktolearn.api.auth import require_access_token
 from asktolearn.api.deps import get_services
 from asktolearn.config import OFFLINE_MODEL
 from asktolearn.runtime import Services
@@ -27,7 +26,7 @@ from asktolearn.services.drills import (
 from asktolearn.services.learning import LearningStore
 from asktolearn.services.llm import quick_model_settings, run_once, session_id_for
 
-router = APIRouter(prefix="/learning/drills", dependencies=[Depends(require_access_token)])
+router = APIRouter(prefix="/learning/drills")
 Runtime = Annotated[Services, Depends(get_services)]
 Output = TypeVar("Output", bound=BaseModel)
 

@@ -48,6 +48,7 @@ from asktolearn.bank.schema import SCHEMA
 from asktolearn.bank.topics import attach as attach_topic_functions
 from asktolearn.bank.topics import canonical
 from asktolearn.services.database import Database
+from asktolearn.services.user_context import current_user_key
 
 if TYPE_CHECKING:
     from asktolearn.bank.exam_store import ExamStore
@@ -101,7 +102,10 @@ _COUNT_COLUMNS = (
 _TOPIC_MATCH = "EXISTS (SELECT 1 FROM json_each(q.tags) WHERE value = ? OR topic_key(value) = ?)"
 # 408 的章原来也只是一个标签（tags[1]），所以按章筛选同样走标签，老库不用回填。
 _CHAPTER_MATCH = "EXISTS (SELECT 1 FROM json_each(q.tags) WHERE value = ?)"
-_MARK_MATCH = "EXISTS (SELECT 1 FROM question_marks m WHERE m.question_id = q.id AND m.kind = ?)"
+_MARK_MATCH = (
+    "EXISTS (SELECT 1 FROM question_marks m"
+    " WHERE m.question_id = q.id AND m.owner = ? AND m.kind = ?)"
+)
 _ANSWER_KEY = (
     "CASE WHEN json_type(q.answer, '$.choices') = 'array' THEN"
     " (SELECT group_concat(char(65 + value), '') FROM"
@@ -220,20 +224,26 @@ def _stat_group(row: tuple[Any, ...]) -> StatGroup:
 
 
 def migrate_chapter(connection: sqlite3.Connection) -> None:
-    """补新增的列：老库的 `questions.chapter`、考试的观察字段。
+    """补新增的列：老库补 `questions.chapter`、考试观察字段和用户归属列。
 
     先无锁查一次列：绝大多数启动都不需要迁移，读接口不该为了这一下拉一次写锁（题库放在
     只读卷上时更不能因为迁移而让整个 /bank 起不来）。真要迁移时再拿写锁重查，同时迁移的
     后到者看到的是新列。补 `chapter` 时顺带重算一次词表，升级后没重新导入的科目也能有考点。
+    作答、标记和考试增加 `owner`：旧单用户数据归空所有者，新的用户数据按用户键隔离。
     """
     questions = {row[1] for row in connection.execute("PRAGMA table_info(questions)")}
     exams = {row[1] for row in connection.execute("PRAGMA table_info(exams)")}
     answers = {row[1] for row in connection.execute("PRAGMA table_info(exam_answers)")}
+    attempts = {row[1] for row in connection.execute("PRAGMA table_info(attempts)")}
+    marks = {row[1] for row in connection.execute("PRAGMA table_info(question_marks)")}
     pending = (
         "chapter" not in questions
         or "observation" not in exams
         or "board_image" not in exams
+        or "owner" not in exams
         or "observation" not in answers
+        or "owner" not in attempts
+        or "owner" not in marks
     )
     if not pending:
         return
@@ -242,6 +252,8 @@ def migrate_chapter(connection: sqlite3.Connection) -> None:
         questions = {row[1] for row in connection.execute("PRAGMA table_info(questions)")}
         exams = {row[1] for row in connection.execute("PRAGMA table_info(exams)")}
         answers = {row[1] for row in connection.execute("PRAGMA table_info(exam_answers)")}
+        attempts = {row[1] for row in connection.execute("PRAGMA table_info(attempts)")}
+        marks = {row[1] for row in connection.execute("PRAGMA table_info(question_marks)")}
         if "chapter" not in questions:
             connection.execute("ALTER TABLE questions ADD COLUMN chapter TEXT")
             # 词表可能只被上一次失败的迁移写了一部分，重算比补缺更稳。
@@ -257,8 +269,44 @@ def migrate_chapter(connection: sqlite3.Connection) -> None:
             connection.execute("ALTER TABLE exams ADD COLUMN observation TEXT")
         if "board_image" not in exams:
             connection.execute("ALTER TABLE exams ADD COLUMN board_image TEXT")
+        if "owner" not in exams:
+            connection.execute("ALTER TABLE exams ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
         if "observation" not in answers:
             connection.execute("ALTER TABLE exam_answers ADD COLUMN observation TEXT")
+        if "owner" not in attempts:
+            connection.execute(
+                "CREATE TABLE attempts_new ("
+                " owner TEXT NOT NULL DEFAULT '', id TEXT NOT NULL, question_id TEXT NOT NULL,"
+                " mode TEXT NOT NULL, exam_id TEXT, choice TEXT, text TEXT, image_path TEXT,"
+                " elapsed_ms INTEGER, viewed_answer INTEGER NOT NULL DEFAULT 0, correct INTEGER,"
+                " score REAL, max_score REAL, grade TEXT, created_at TEXT NOT NULL,"
+                " PRIMARY KEY (owner, id))"
+            )
+            connection.execute(
+                "INSERT INTO attempts_new (owner, id, question_id, mode, exam_id, choice, text,"
+                " image_path, elapsed_ms, viewed_answer, correct, score, max_score, grade,"
+                " created_at) SELECT '', id, question_id, mode, exam_id, choice, text,"
+                " image_path, elapsed_ms, viewed_answer, correct, score, max_score, grade,"
+                " created_at FROM attempts"
+            )
+            connection.execute("DROP TABLE attempts")
+            connection.execute("ALTER TABLE attempts_new RENAME TO attempts")
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS attempts_question"
+                " ON attempts (owner, question_id, created_at)"
+            )
+        if "owner" not in marks:
+            connection.execute(
+                "CREATE TABLE question_marks_new ("
+                " owner TEXT NOT NULL DEFAULT '', question_id TEXT NOT NULL, kind TEXT NOT NULL,"
+                " note TEXT, created_at TEXT NOT NULL, PRIMARY KEY (owner, question_id))"
+            )
+            connection.execute(
+                "INSERT INTO question_marks_new (owner, question_id, kind, note, created_at)"
+                " SELECT '', question_id, kind, note, created_at FROM question_marks"
+            )
+            connection.execute("DROP TABLE question_marks")
+            connection.execute("ALTER TABLE question_marks_new RENAME TO question_marks")
         connection.commit()
     except sqlite3.Error:
         connection.rollback()
@@ -280,6 +328,7 @@ def _filters(
     since: int | None = None,
     until: int | None = None,
     mark: str | None = None,
+    owner: str = "",
 ) -> tuple[str, list[Any]]:
     """列表、搜索和统计共用的筛选条件；作废的题一律不算。"""
     where = ["q.retired = 0"]
@@ -307,7 +356,7 @@ def _filters(
         params.append(chapter)
     if mark is not None:
         where.append(_MARK_MATCH)
-        params.append(mark)
+        params.extend((owner, mark))
     if query:
         pattern = f"%{_like(query)}%"
         # 和 search_keywords 同一口径：题干、选项、考点都算命中，否则没配嵌入时同一个搜索框
@@ -332,6 +381,10 @@ class BankStore:
         self._db = Database(path, SCHEMA, migrate_chapter)
         # 考试存储和这份题库共用路径；按请求新建会每次都跑建表和迁移，还抢写锁。
         self._exams: ExamStore | None = None
+
+    def owner(self) -> str:
+        """当前请求的用户键；没有请求上下文（直接构造 store、旧数据）时是空串。"""
+        return current_user_key()
 
     def exam_store(self) -> ExamStore:
         """考试存储，一个 BankStore 只建一次：按请求新建会每次都跑建表和迁移、抢写锁。"""
@@ -568,6 +621,7 @@ class BankStore:
             chapter=chapter,
             query=query,
             mark=mark,
+            owner=self.owner(),
         )
         source = f" FROM questions q JOIN papers p ON p.id = q.paper_id WHERE {clause}"
         with contextlib.closing(self._connect()) as connection:
@@ -804,24 +858,29 @@ class BankStore:
 
     def set_mark(self, question_id: str, kind: MarkKind | None, note: str | None = None) -> None:
         """一题一个标记；`kind` 为 None 就是清除。"""
+        owner = self.owner()
         with contextlib.closing(self._connect()) as connection, connection:
             if kind is None:
                 connection.execute(
-                    "DELETE FROM question_marks WHERE question_id = ?", (question_id,)
+                    "DELETE FROM question_marks WHERE owner = ? AND question_id = ?",
+                    (owner, question_id),
                 )
                 return
             connection.execute(
-                "INSERT INTO question_marks (question_id, kind, note, created_at)"
-                " VALUES (?, ?, ?, ?) ON CONFLICT (question_id) DO UPDATE SET"
+                "INSERT INTO question_marks (owner, question_id, kind, note, created_at)"
+                " VALUES (?, ?, ?, ?, ?) ON CONFLICT (owner, question_id) DO UPDATE SET"
                 " kind = excluded.kind, note = excluded.note, created_at = excluded.created_at",
-                (question_id, kind, note, _now()),
+                (owner, question_id, kind, note, _now()),
             )
 
     def marks(
         self, *, kind: MarkKind | None = None, subject: str | None = None
     ) -> list[QuestionMark]:
         """标记过的题（作废的不算），新标的在前。"""
-        clause, params = _filters(subject=subject)
+        owner = self.owner()
+        clause, params = _filters(subject=subject, owner=owner)
+        clause += " AND m.owner = ?"
+        params.append(owner)
         if kind is not None:
             clause += " AND m.kind = ?"
             params.append(kind)
@@ -837,12 +896,8 @@ class BankStore:
     def recommend_pool(
         self, *, subject: str | None = None, askable: bool = False
     ) -> list[tuple[str, str, str, int | None]]:
-        """推荐用的题池：(题目 id, 考点归并键, 展示名, 最近一次作答的结果)。
-
-        结果是 1 答对、0 答错、-1 作答了但没有对错（文本题没批改）、None 没做过。
-        `askable` 只留带参考答案和选项的选择题，也就是 ask_bank_question 能出的那些。
-        """
-        clause, params = _filters(subject=subject)
+        owner = self.owner()
+        clause, params = _filters(subject=subject, owner=owner)
         clause += " AND q.verify <> 'missing_answer'"
         if askable:
             clause += (
@@ -853,21 +908,18 @@ class BankStore:
             rows = connection.execute(
                 "SELECT q.id, topic_key(q.topic), topic_display(p.subject, q.topic),"
                 " (SELECT COALESCE(a.correct, -1) FROM attempts a WHERE a.question_id = q.id"
-                " ORDER BY a.created_at DESC, a.rowid DESC LIMIT 1)"
+                " AND a.owner = ? ORDER BY a.created_at DESC, a.rowid DESC LIMIT 1)"
                 f" FROM questions q JOIN papers p ON p.id = q.paper_id WHERE {clause}",
-                params,
+                [owner, *params],
             ).fetchall()
         return [(str(r[0]), str(r[1]), str(r[2]), r[3]) for r in rows]
 
     # ---- 作答与评分表 ----
 
     def save_attempt(self, attempt: Attempt, *, overwrite: bool = False) -> bool:
-        """记一次作答，返回是否新写入。
-
-        `/bank/attempts` 用默认的「已存在就不动」保证同一次作答重发不覆盖；
-        批改要把得分补进同一行，才用 `overwrite`。
-        """
+        """记一次作答，返回是否新写入；`overwrite` 用于批改把得分补进同一行。"""
         values = (
+            self.owner(),
             attempt.id,
             attempt.question_id,
             attempt.mode,
@@ -884,13 +936,13 @@ class BankStore:
             attempt.created_at,
         )
         statement = (
-            "INSERT INTO attempts (id, question_id, mode, exam_id, choice, text, image_path,"
+            "INSERT INTO attempts (owner, id, question_id, mode, exam_id, choice, text, image_path,"
             " elapsed_ms, viewed_answer, correct, score, max_score, grade, created_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         )
         if overwrite:
             statement += (
-                " ON CONFLICT (id) DO UPDATE SET correct = excluded.correct,"
+                " ON CONFLICT (owner, id) DO UPDATE SET correct = excluded.correct,"
                 " score = excluded.score, max_score = excluded.max_score,"
                 " grade = excluded.grade, image_path = excluded.image_path,"
                 " text = COALESCE(excluded.text, attempts.text),"
@@ -898,7 +950,7 @@ class BankStore:
                 " viewed_answer = excluded.viewed_answer"
             )
         else:
-            statement += " ON CONFLICT (id) DO NOTHING"
+            statement += " ON CONFLICT (owner, id) DO NOTHING"
         with contextlib.closing(self._connect()) as connection, connection:
             return connection.execute(statement, values).rowcount > 0
 
@@ -909,8 +961,8 @@ class BankStore:
         marks = ", ".join("?" * len(attempt_ids))
         with contextlib.closing(self._connect()) as connection:
             rows = connection.execute(
-                f"SELECT id, question_id FROM attempts WHERE id IN ({marks})",
-                list(attempt_ids),
+                f"SELECT id, question_id FROM attempts WHERE owner = ? AND id IN ({marks})",
+                [self.owner(), *attempt_ids],
             ).fetchall()
         return {str(row[0]): str(row[1]) for row in rows}
 
@@ -926,8 +978,8 @@ class BankStore:
                 f"{_FULL_COLUMNS} FROM attempts a"
                 " JOIN questions q ON q.id = a.question_id"
                 " JOIN papers p ON p.id = q.paper_id"
-                " WHERE a.id IN (SELECT value FROM json_each(?))",
-                (json.dumps(ids),),
+                " WHERE a.owner = ? AND a.id IN (SELECT value FROM json_each(?))",
+                (self.owner(), json.dumps(ids)),
             ).fetchall()
         history: list[tuple[Attempt, Question]] = []
         for row in rows:
@@ -961,8 +1013,8 @@ class BankStore:
             row = connection.execute(
                 "SELECT id, question_id, mode, exam_id, choice, text, image_path, elapsed_ms,"
                 " viewed_answer, correct, score, max_score, grade, created_at"
-                " FROM attempts WHERE id = ?",
-                (attempt_id,),
+                " FROM attempts WHERE owner = ? AND id = ?",
+                (self.owner(), attempt_id),
             ).fetchone()
         if row is None:
             return None
@@ -994,7 +1046,11 @@ class BankStore:
         文件名从 attempt_id 派生并清掉不安全字符：id 是客户端给的，不能借它写到素材目录外面。
         """
         stem = _SAFE_NAME.sub("-", attempt_id)[:60].strip("-") or "answer"
-        relative = f"answers/{stem}-{hashlib.sha1(attempt_id.encode()).hexdigest()[:8]}.{suffix}"
+        owner = self.owner()
+        scope = f"{owner[:8]}-" if owner else ""
+        relative = (
+            f"answers/{scope}{stem}-{hashlib.sha1(attempt_id.encode()).hexdigest()[:8]}.{suffix}"
+        )
         target = self.assets / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)

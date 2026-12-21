@@ -18,6 +18,7 @@ import {
   fetchNotes,
   profileCard,
 } from "../lib/learning";
+import type { AuthUser } from "../lib/session";
 import { type SurveyStatus, statusLabel } from "../lib/survey";
 import { LoadingBlock } from "./Loading";
 import { Facts } from "./profile/Facts";
@@ -27,6 +28,9 @@ import { type Row, SettingsGroup } from "./settings/Rows";
 import { Sheet } from "./settings/Sheet";
 
 interface ProfilePageProps {
+  /** 登录账号的昵称、邮箱和头像。 */
+  user?: AuthUser;
+  avatarSrc?: string;
   capabilities: Capabilities;
   /** 侧栏摘要，画像还没读回来时先拿它顶。 */
   summary: LearningSummary;
@@ -51,6 +55,8 @@ function valueOf(facts: LearningView["profile"], key: string): string | undefine
 
 /** 个人资料页：头卡 → AI 对你的了解 → 学习分析 → AI 的记忆 → 复查回看。 */
 export function ProfilePage({
+  user,
+  avatarSrc,
   capabilities,
   summary,
   focus,
@@ -117,6 +123,9 @@ export function ProfilePage({
     data ? data.learning.exam_days_left : summary.examDaysLeft,
   );
   const meta = facts && [valueOf(facts, "stage"), valueOf(facts, "subjects")].filter(Boolean).join(" · ");
+  const heroMeta = user
+    ? [summary.goal?.trim() ? card.title : "", card.subtitle].filter(Boolean).join(" · ")
+    : meta;
 
   const reviewRows: Row[] = [
     {
@@ -163,11 +172,17 @@ export function ProfilePage({
     <Sheet title="个人资料" onClose={onClose} onBack={onBack}>
       <div className="profile-page">
         <header className="profile-hero">
-          <span className="profile-avatar profile-avatar-large">{card.initial}</span>
+          {avatarSrc ? (
+            <span className="profile-avatar profile-avatar-large profile-avatar-image">
+              <img src={avatarSrc} alt="" draggable={false} />
+            </span>
+          ) : (
+            <span className="profile-avatar profile-avatar-large">{card.initial}</span>
+          )}
           <div className="profile-hero-text">
-            <p className="profile-hero-title">{card.title}</p>
-            <p className="profile-hero-sub">{card.subtitle}</p>
-            {meta && <p className="profile-hero-meta">{meta}</p>}
+            <p className="profile-hero-title">{user?.nickname || card.title}</p>
+            <p className="profile-hero-sub">{user?.email || card.subtitle}</p>
+            {heroMeta && <p className="profile-hero-meta">{heroMeta}</p>}
           </div>
         </header>
 

@@ -13,12 +13,11 @@ import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, Field
 
-from asktolearn.services.database import Database
+from asktolearn.services.database import Database, PathSource
 
 MAX_ITEMS = 300
 MAX_TEXT_CHARS = 80
@@ -206,7 +205,7 @@ def _migrate_progress(connection: sqlite3.Connection) -> None:
 
 
 class PlanStore:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: PathSource) -> None:
         self._db = Database(path, _SCHEMA, _migrate_progress)
 
     def view(self, today: date) -> list[PlanItem]:

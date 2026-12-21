@@ -75,8 +75,8 @@ export const bankCache = new ReadCache();
  * 结果到了才发现已取消就抛 AbortError，和直接取消请求的效果一样。
  */
 /** 缓存 key 带上当前后端：换服务器 / 换令牌后不会把另一套题库的数据串过来。 */
-export function scopedKey(baseUrl: string, token: string, key: string): string {
-  return `${baseUrl}\n${token}\n${key}`;
+export function scopedKey(baseUrl: string, key: string): string {
+  return `${baseUrl}\n${key}`;
 }
 
 export async function cachedRead<T>(
@@ -84,9 +84,9 @@ export async function cachedRead<T>(
   load: () => Promise<T>,
   signal?: AbortSignal,
 ): Promise<T> {
-  // 令牌只进内存里的 key，不写日志、不进存储。
-  const { baseUrl, token } = getConfig();
-  const value = await bankCache.get(scopedKey(baseUrl, token, key), load);
+  // 缓存只存在内存里，key 带上后端地址。
+  const { baseUrl } = getConfig();
+  const value = await bankCache.get(scopedKey(baseUrl, key), load);
   if (signal?.aborted) throw new DOMException("请求已取消", "AbortError");
   return value;
 }

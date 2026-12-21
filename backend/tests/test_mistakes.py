@@ -176,14 +176,9 @@ def _learning(client: TestClient) -> LearningStore:
     return services.learning
 
 
-def test_mistake_endpoints_require_the_token_and_say_501_when_memory_is_off(
+def test_mistake_endpoints_say_501_when_memory_is_off(
     tmp_path: Path,
 ) -> None:
-    secured = _client(tmp_path, access_token="secret")
-    assert secured.get("/learning/mistakes").status_code == 401
-    assert secured.post("/learning/mistakes/c1/answer", json={"choice": 0}).status_code == 401
-    assert secured.delete("/learning/mistakes/c1").status_code == 401
-
     off = TestClient(create_app(Settings(memory_path=tmp_path / "memory.db")))
     assert off.get("/learning/mistakes").status_code == 501
     assert off.post("/learning/mistakes/c1/answer", json={"choice": 0}).status_code == 501

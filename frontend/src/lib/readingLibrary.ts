@@ -1,5 +1,6 @@
 import { fileId } from "./fileId";
 import { fileKind } from "./fileViewer";
+import { scopedDatabaseName } from "./userScope";
 
 const DATABASE = "asktolearn-reading";
 const DOCUMENTS = "documents";
@@ -48,8 +49,11 @@ function transactionDone(transaction: IDBTransaction): Promise<void> {
   });
 }
 
-export async function openReadingLibrary(factory?: IDBFactory) {
-  const request = (factory ?? globalThis.indexedDB).open(DATABASE, 1);
+export async function openReadingLibrary(
+  factory?: IDBFactory,
+  name: string = scopedDatabaseName(DATABASE),
+) {
+  const request = (factory ?? globalThis.indexedDB).open(name, 1);
   request.onupgradeneeded = () => {
     request.result.createObjectStore(DOCUMENTS, { keyPath: "id" });
     request.result.createObjectStore(FILES);

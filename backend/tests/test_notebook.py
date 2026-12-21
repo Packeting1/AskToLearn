@@ -131,13 +131,9 @@ def _client(tmp_path: Path, **overrides: object) -> TestClient:
 SOURCE = {"conversation_id": "c1", "message_id": "m1", "title": "极限"}
 
 
-def test_endpoints_require_the_token(tmp_path: Path) -> None:
-    client = _client(tmp_path, access_token="secret")
-
-    assert client.get("/notebook").status_code == 401
-    assert client.post("/notebook", json={"text": "x"}).status_code == 401
-    assert client.delete("/notebook").status_code == 401
-    assert client.get("/notebook", headers={"Authorization": "Bearer secret"}).status_code == 200
+def test_notebook_endpoints_work_when_enabled(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    assert client.get("/notebook").status_code == 200
 
 
 def test_endpoints_say_501_when_memory_is_off(tmp_path: Path) -> None:

@@ -18,7 +18,6 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import BinaryContent
 
-from asktolearn.api.auth import require_access_token
 from asktolearn.api.bank_common import (
     QuestionOut,
     SectionOut,
@@ -54,7 +53,7 @@ from asktolearn.services.llm import quick_model_settings, session_id_for
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/bank", dependencies=[Depends(require_access_token)])
+router = APIRouter(prefix="/bank")
 
 DEFAULT_LIMIT = 20
 MAX_LIMIT = 200

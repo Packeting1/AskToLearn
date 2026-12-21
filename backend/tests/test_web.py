@@ -20,6 +20,7 @@ from asktolearn.agents.web import (
 )
 from asktolearn.app import create_app
 from asktolearn.config import OFFLINE_MODEL, Settings
+from asktolearn.services.admin_auth import AdminAuth
 
 RESULTS = [
     {"title": "研招网", "href": "https://yz.chsi.com.cn/", "body": "报名入口"},
@@ -232,8 +233,23 @@ def test_a_later_turn_can_carry_the_earlier_search_back(monkeypatch: pytest.Monk
     assert "error" not in [e["type"] for e in _events(response.text)]
 
 
+def _admin_client() -> TestClient:
+    client = TestClient(
+        create_app(
+            Settings(llm_model=OFFLINE_MODEL),
+            admin_auth=AdminAuth("admin", "admin-secret"),
+        ),
+        "http://localhost",
+    )
+    login = client.post(
+        "/admin/api/login", json={"username": "admin", "password": "admin-secret"}
+    )
+    client.headers.update({"Authorization": f"Bearer {login.json()['token']}"})
+    return client
+
+
 def test_the_web_probe_reports_what_the_search_found() -> None:
-    client = TestClient(create_app(Settings(llm_model=OFFLINE_MODEL)), "http://localhost")
+    client = _admin_client()
 
     result = client.post(
         "/admin/api/test/web", json={"values": {"web_search": "duckduckgo"}}
@@ -248,7 +264,7 @@ def test_the_web_probe_reports_what_the_search_found() -> None:
 def test_the_web_probe_explains_when_search_is_off_or_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    client = TestClient(create_app(Settings(llm_model=OFFLINE_MODEL)), "http://localhost")
+    client = _admin_client()
     off = client.post("/admin/api/test/web", json={}).json()
     assert off["ok"] is False
     assert "关闭" in off["message"]
@@ -265,7 +281,7 @@ def test_the_web_probe_explains_when_search_is_off_or_fails(
 
 
 def test_web_settings_are_saved_and_tavily_without_a_key_is_rejected() -> None:
-    client = TestClient(create_app(Settings(llm_model=OFFLINE_MODEL)), "http://localhost")
+    client = _admin_client()
 
     rejected = client.put("/admin/api/config", json={"values": {"web_search": "tavily"}})
     assert rejected.status_code == 422

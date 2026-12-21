@@ -2,6 +2,7 @@ import type { UIMessage } from "ai";
 
 import { forStorage, imagesOf, textOf } from "./messages";
 import { includesFold, snippetAround } from "./search";
+import { scopedDatabaseName } from "./userScope";
 
 /** 侧栏分组的学科（`/classify` 认的四个；它回的 `other` 不在这里，按未分类处理）。 */
 export type ConversationSubject = "politics" | "math2" | "english2" | "cs408";
@@ -260,7 +261,7 @@ export interface HistoryStore {
  */
 export function openHistory(
   factory: IDBFactory = indexedDB,
-  name: string = DB_NAME,
+  name: string = scopedDatabaseName(DB_NAME),
 ): HistoryStore {
   const database = openDatabase(factory, name);
 

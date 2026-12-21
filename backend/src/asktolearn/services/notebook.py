@@ -7,9 +7,8 @@
 import contextlib
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
 
-from asktolearn.services.database import Database
+from asktolearn.services.database import Database, PathSource
 
 MAX_ITEMS = 500
 # 列表是分页取的：一次最多 100 条，默认 50 条。收藏上限 500 条，靠翻页都能看到。
@@ -50,7 +49,7 @@ class Bookmark:
 
 
 class NotebookStore:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: PathSource) -> None:
         self._db = Database(path, _SCHEMA)
 
     def add(

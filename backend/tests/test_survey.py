@@ -271,8 +271,7 @@ def test_one_section_can_be_cleared_without_losing_its_questions(tmp_path: Path)
     assert client.delete("/survey/sections/物理").status_code == 404
 
 
-def test_the_survey_needs_the_token_and_memory(tmp_path: Path) -> None:
-    assert _client(tmp_path, access_token="secret").get("/survey").status_code == 401
+def test_the_survey_needs_memory_enabled(tmp_path: Path) -> None:
     assert TestClient(create_app(Settings())).get("/survey").status_code == 501
     assert (
         TestClient(create_app(Settings())).put("/survey/answers", json={"answers": {}}).status_code

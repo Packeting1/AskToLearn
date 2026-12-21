@@ -5,7 +5,6 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 
-from asktolearn.api.auth import require_access_token
 from asktolearn.api.deps import get_services
 from asktolearn.runtime import Services
 from asktolearn.services.notebook import (
@@ -19,7 +18,7 @@ from asktolearn.services.notebook import (
     NotebookStore,
 )
 
-router = APIRouter(prefix="/notebook", dependencies=[Depends(require_access_token)])
+router = APIRouter(prefix="/notebook")
 
 
 class Source(BaseModel):

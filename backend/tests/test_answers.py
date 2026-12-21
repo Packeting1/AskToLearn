@@ -199,6 +199,5 @@ def test_a_redo_is_recorded_with_the_question_it_redid(tmp_path: Path) -> None:
     assert store.open_mistakes() == 0
 
 
-def test_the_answers_endpoint_needs_the_token_and_memory(tmp_path: Path) -> None:
-    assert _client(tmp_path, access_token="secret").get("/learning/answers").status_code == 401
+def test_the_answers_endpoint_needs_memory_enabled(tmp_path: Path) -> None:
     assert TestClient(create_app(Settings())).get("/learning/answers").status_code == 501

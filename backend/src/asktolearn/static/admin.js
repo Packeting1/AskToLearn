@@ -34,8 +34,10 @@ const PRESETS = {
 const form = document.getElementById("form");
 const saveButton = document.getElementById("save");
 const saveStatus = document.getElementById("save-status");
-const tokenBox = document.getElementById("token-box");
-const tokenInput = document.getElementById("token");
+const loginBox = document.getElementById("login-box");
+const loginUser = document.getElementById("admin-username");
+const loginPass = document.getElementById("admin-password");
+const loginStatus = document.getElementById("login-status");
 
 const fields = () => form.querySelectorAll("[data-field]");
 const secrets = () => form.querySelectorAll("[data-secret]");
@@ -232,11 +234,11 @@ async function request(method, path, body, base = "/admin/api") {
   }
   const data = await response.json().catch(() => null);
   if (response.status === 401) {
-    // 令牌框在「概览」里，被拒时把那个分组调出来，否则用户看不到该填哪里。
-    tokenBox.hidden = false;
+    // 登录框在「概览」里，被拒时把那个分组调出来，否则用户看不到该填哪里。
+    loginBox.hidden = false;
     openSection("overview");
-    tokenInput.focus();
-    throw new Error("需要有效的访问令牌");
+    loginUser.focus();
+    throw new Error("请先登录后台");
   }
   if (!response.ok) throw new Error(describe(data, response.status));
   return data;
@@ -497,7 +499,7 @@ async function save(event) {
 async function load() {
   try {
     fill(await request("GET", "/config"));
-    tokenBox.hidden = true;
+    loginBox.hidden = true;
     saveStatus.className = "";
     saveStatus.textContent = "所有分组里的改动会一起保存。";
   } catch (error) {
@@ -533,18 +535,44 @@ for (const button of form.querySelectorAll("[data-index]")) {
 }
 form.addEventListener("submit", save);
 
-document.getElementById("token-use").addEventListener("click", () => {
-  sessionStorage.setItem(TOKEN_KEY, tokenInput.value.trim());
-  tokenInput.value = "";
-  // 先读配置（拿只读路径和「题库是否就绪」），再决定要不要读导入报告。
-  load().then(loadBank);
-});
-// 令牌框现在在表单里，回车默认会提交整份配置；让它回车等于点「使用」。
-tokenInput.addEventListener("keydown", (event) => {
-  if (event.key !== "Enter") return;
-  event.preventDefault();
-  document.getElementById("token-use").click();
-});
+async function adminLogin() {
+  const username = loginUser.value.trim();
+  const password = loginPass.value;
+  if (!username || !password) {
+    loginStatus.textContent = "请填写后台账号和密码";
+    return;
+  }
+  loginStatus.textContent = "";
+  const button = document.getElementById("login-use");
+  button.disabled = true;
+  try {
+    const response = await fetch("/admin/api/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(describe(data, response.status));
+    sessionStorage.setItem(TOKEN_KEY, data.token);
+    loginPass.value = "";
+    loginBox.hidden = true;
+    load().then(loadBank);
+  } catch (error) {
+    loginStatus.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+document.getElementById("login-use").addEventListener("click", () => void adminLogin());
+// 登录框在表单里，回车默认会提交整份配置；让它回车等于点「登录后台」。
+for (const input of [loginUser, loginPass]) {
+  input.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    document.getElementById("login-use").click();
+  });
+}
 
 /* ── 题库 ── */
 

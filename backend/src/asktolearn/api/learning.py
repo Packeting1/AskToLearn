@@ -13,7 +13,6 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 
-from asktolearn.api.auth import require_access_token
 from asktolearn.api.deps import get_services
 from asktolearn.bank.store import BankMissing, BankStore
 from asktolearn.runtime import Services
@@ -32,7 +31,7 @@ from asktolearn.services.learning import (
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/learning", dependencies=[Depends(require_access_token)])
+router = APIRouter(prefix="/learning")
 
 LIST_LIMIT = 20
 MISTAKE_LIMIT = 200

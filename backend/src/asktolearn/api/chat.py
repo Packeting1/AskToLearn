@@ -14,7 +14,6 @@ from pydantic_ai.ui.vercel_ai.request_types import FileUIPart, RequestData, UIMe
 
 from asktolearn.agents.context import TutorDeps, TutorOutput, parse_client_context
 from asktolearn.agents.tutor import build_model_settings
-from asktolearn.api.auth import require_access_token
 from asktolearn.api.deps import get_services
 from asktolearn.config import THINKING_LEVELS, Settings, ThinkingLevel
 from asktolearn.runtime import Services
@@ -34,7 +33,7 @@ from asktolearn.services.llm import quick_model_settings, session_id_for
 # 必须和前端安装的 `ai` 包主版本一致。
 AI_SDK_VERSION = 7
 
-router = APIRouter(dependencies=[Depends(require_access_token)])
+router = APIRouter()
 
 PrepareMessages = Callable[[list[UIMessage]], Awaitable[list[UIMessage]]]
 

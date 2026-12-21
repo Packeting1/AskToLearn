@@ -67,7 +67,8 @@ CREATE TABLE IF NOT EXISTS topics (
 -- 每次作答都留一份：选择、文字、图片、得分和批改结果。`id` 由客户端给（聊天里是 toolCallId），
 -- 同一次作答重发不重复记账。`choice` / `grade` 是 JSON。
 CREATE TABLE IF NOT EXISTS attempts (
-    id TEXT PRIMARY KEY,
+    owner TEXT NOT NULL DEFAULT '',
+    id TEXT NOT NULL,
     question_id TEXT NOT NULL,
     mode TEXT NOT NULL,
     exam_id TEXT,
@@ -80,9 +81,10 @@ CREATE TABLE IF NOT EXISTS attempts (
     score REAL,
     max_score REAL,
     grade TEXT,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (owner, id)
 );
-CREATE INDEX IF NOT EXISTS attempts_question ON attempts (question_id, created_at);
+CREATE INDEX IF NOT EXISTS attempts_question ON attempts (owner, question_id, created_at);
 
 -- 主观题的评分表：第一次批改时让模型按参考答案生成并缓存，管理员可以改或重新生成。
 CREATE TABLE IF NOT EXISTS rubrics (
@@ -95,6 +97,7 @@ CREATE TABLE IF NOT EXISTS rubrics (
 -- 模拟考试：一份卷子、卷面题号分值和作答。`paper_ids` / `blueprint` 是 JSON。
 CREATE TABLE IF NOT EXISTS exams (
     id TEXT PRIMARY KEY,
+    owner TEXT NOT NULL DEFAULT '',
     title TEXT NOT NULL,
     subject TEXT NOT NULL,
     kind TEXT NOT NULL,
@@ -153,10 +156,12 @@ CREATE TABLE IF NOT EXISTS question_embeddings (
 
 -- 学生给题目打的标记：收藏（star）或不确定（unsure），一题一个。
 CREATE TABLE IF NOT EXISTS question_marks (
-    question_id TEXT PRIMARY KEY,
+    owner TEXT NOT NULL DEFAULT '',
+    question_id TEXT NOT NULL,
     kind TEXT NOT NULL,
     note TEXT,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (owner, question_id)
 );
 
 -- 人工校对的修订记录：改了什么、原来是什么。`field` 是 stem / answer / explanation /

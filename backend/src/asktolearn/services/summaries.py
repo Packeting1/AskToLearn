@@ -8,9 +8,8 @@ import logging
 import sqlite3
 import time
 from dataclasses import dataclass
-from pathlib import Path
 
-from asktolearn.services.database import Database
+from asktolearn.services.database import Database, PathSource
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +38,7 @@ class StoredSummary:
 class SummaryStore:
     def __init__(
         self,
-        path: Path,
+        path: PathSource,
         *,
         ttl_seconds: float = DEFAULT_TTL_SECONDS,
         max_rows: int = DEFAULT_MAX_ROWS,

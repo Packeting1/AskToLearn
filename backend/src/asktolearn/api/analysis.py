@@ -11,7 +11,6 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 
-from asktolearn.api.auth import require_access_token
 from asktolearn.api.deps import get_services
 from asktolearn.runtime import Services
 from asktolearn.services.analysis import (
@@ -25,7 +24,7 @@ from asktolearn.services.llm import quick_model_settings, session_id_for
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/learning", dependencies=[Depends(require_access_token)])
+router = APIRouter(prefix="/learning")
 
 ANALYSIS_MIN_INTERVAL = 30.0
 # 学习分析只读这一个学生，用固定的会话头，不跟任何对话共用。

@@ -13,13 +13,12 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from pathlib import Path
 from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from asktolearn.services import survey_catalog
-from asktolearn.services.database import Database
+from asktolearn.services.database import Database, PathSource
 from asktolearn.services.learning import MAX_PROFILE_CHARS, PROFILE_KEYS
 
 QuestionKind = Literal["single", "multi", "scale", "text", "date"]
@@ -255,7 +254,7 @@ CREATE TABLE IF NOT EXISTS survey_answers (
 
 
 class SurveyStore:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: PathSource) -> None:
         self._db = Database(path, _SCHEMA)
 
     def sections(self) -> list[Section]:

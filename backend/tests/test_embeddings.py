@@ -33,6 +33,7 @@ from asktolearn.bank.embeddings import (
 from asktolearn.bank.models import ImportedPaper, ImportedQuestion, ImportedSection, PublicQuestion
 from asktolearn.bank.store import BankStore
 from asktolearn.config import OFFLINE_MODEL, Settings
+from asktolearn.services.admin_auth import AdminAuth
 
 DIM = 8
 
@@ -500,14 +501,25 @@ def test_the_admin_probe_reports_the_dimensions() -> None:
     def handler(_: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"data": [{"index": 0, "embedding": [1.0, 0.0, 0.0]}]})
 
-    client = TestClient(create_app(Settings(llm_model=OFFLINE_MODEL)), "http://localhost")
+    client = TestClient(
+        create_app(
+            Settings(llm_model=OFFLINE_MODEL),
+            admin_auth=AdminAuth("admin", "admin-secret"),
+        ),
+        "http://localhost",
+    )
     client.app.state.http_client = httpx.AsyncClient(  # type: ignore[attr-defined]
         transport=httpx.MockTransport(handler)
     )
+    login = client.post(
+        "/admin/api/login", json={"username": "admin", "password": "admin-secret"}
+    )
+    auth = {"Authorization": f"Bearer {login.json()['token']}"}
 
     result = client.post(
         "/admin/api/test/embedding",
         json={"values": {"embedding_base_url": "https://embed.example/v1", "embedding_model": "m"}},
+        headers=auth,
     ).json()
 
     assert result["ok"] is True

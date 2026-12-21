@@ -9,7 +9,6 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from pydantic_ai import BinaryContent
 
-from asktolearn.api.auth import require_access_token
 from asktolearn.api.chat import check_content_length, require_inline_image
 from asktolearn.api.deps import get_services
 from asktolearn.runtime import Services
@@ -17,7 +16,7 @@ from asktolearn.services.llm import quick_model_settings, run_once, session_id_f
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(dependencies=[Depends(require_access_token)])
+router = APIRouter()
 
 GLANCE_MIN_INTERVAL = 10.0
 GLANCE_TIMEOUT = 20.0

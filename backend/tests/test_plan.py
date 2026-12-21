@@ -243,13 +243,9 @@ def _client(tmp_path: Path, **overrides: object) -> TestClient:
     return TestClient(create_app(settings))
 
 
-def test_endpoints_require_the_token(tmp_path: Path) -> None:
-    client = _client(tmp_path, access_token="secret")
-
-    assert client.get("/plan").status_code == 401
-    assert client.post("/plan", json={"day": "2026-03-10", "text": "x"}).status_code == 401
-    assert client.delete("/plan").status_code == 401
-    assert client.get("/plan", headers={"Authorization": "Bearer secret"}).status_code == 200
+def test_plan_endpoints_work_when_enabled(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    assert client.get("/plan").status_code == 200
 
 
 def test_endpoints_say_501_when_memory_is_off(tmp_path: Path) -> None:

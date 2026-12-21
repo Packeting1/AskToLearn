@@ -6,11 +6,11 @@
 
 ## 当前状态
 
-- 客户端优先适配 iPad 和分屏窗口，Windows 桌面端共用工作区布局。iPad 端只需配置后端地址和访问令牌。
+- 客户端优先适配 iPad 和分屏窗口，Windows 桌面端共用工作区布局。后端地址固定为 `https://yoswitassistant.mob-mob.com/`，客户端不再提供自定义连接设置；用邮箱注册 / 登录账号即可使用。
 - 在「资料」导入 PDF、DOCX 或图片，可从笔记回到摘录所在的 PDF 页。打开「学习 → AI 短练」，或选中讲义文字，按回忆、解释、迁移的顺序练两题。改动和验证记录见[产品改进跟踪](docs/PRODUCT-PROGRESS.md)。
-- 已完成：前后端脚手架；文字 / 图片提问 → 流式回答（markstream 渲染 Markdown、代码、LaTeX）；访问令牌；可配置后端地址；STT 语音输入、TTS 边生成边朗读（变速不变调、公式转中文）；联网搜索与网页抓取；按条思考强度；`/capabilities` 能力探测；配置页 `/admin`（保存即热更新）；长期记忆；长对话压缩；教学工具（出题卡、询问卡、看画板、思维导图、讲解细度）；生成式界面（回答里的 ```openui 围栏渲染成图表 / 可拖动滑块的曲线和几何图 / 表格 / 分步卡片 / 翻转记忆卡 / 可点的小测验）；作答记录、FSRS 掌握度、错题本、学生画像；题库（导入 / 校对 / 统计 / 判分 / 检索 / 语义检索）、主观题批改、模拟考试；笔记本、学习计划（日 / 月、进度、AI 评价）、问卷与学习分析、AI 建议卡、会话学科分组；界面已统一到 iOS 设计语言（antd 6 + `@ant-design/x` 2）。
+- 已完成：前后端脚手架；**用户系统**（邮箱作为账号主键、密码 PBKDF2 摘要、图形验证码、昵称、后端自带头像选择、登录会话、修改自己的密码；验证码与登录会话存必需的 Redis；各用户数据按 `user_key` 隔离；后台 `/admin` 用环境变量账号密码登录；全局访问令牌已移除）；固定后端地址 `https://yoswitassistant.mob-mob.com/`；文字 / 图片提问 → 流式回答（markstream 渲染 Markdown、代码、LaTeX）；STT 语音输入、TTS 边生成边朗读（变速不变调、公式转中文）；联网搜索与网页抓取；按条思考强度；`/capabilities` 能力探测；配置页 `/admin`（保存即热更新）；长期记忆；长对话压缩；教学工具（出题卡、询问卡、看画板、思维导图、讲解细度）；生成式界面（回答里的 ```openui 围栏渲染成图表 / 可拖动滑块的曲线和几何图 / 表格 / 分步卡片 / 翻转记忆卡 / 可点的小测验）；作答记录、FSRS 掌握度、错题本、学生画像；题库（导入 / 校对 / 统计 / 判分 / 检索 / 语义检索）、主观题批改、模拟考试；笔记本、学习计划（日 / 月、进度、AI 评价）、问卷与学习分析、AI 建议卡、会话学科分组；界面已统一到 iOS 设计语言（antd 6 + `@ant-design/x` 2）。
 - 未完成：Harness 的 Guardrails 与 Planning、sidecar 打包（桌面端需手动先启动后端）、令牌安全存储（现在存前端 localStorage）。
-- 已决定：LLM 用 OpenCode Go 上的 `deepseek-v4.1-flash`（思考不关闭）；STT / TTS 用远程 OpenAI 兼容服务（mlx-audio：Qwen3-ASR / fish-audio-drama-3 克隆音色）；模型、厂商、密钥只在后端配置；默认离线模型 `test`（固定文本，用于调试界面）。
+- 已决定：用户系统用邮箱主键 + PBKDF2 密码摘要，验证码用 `captcha` / Pillow，Redis 是必需组件（验证码和登录会话必须存 Redis），头像文件随后端打包（数据库只记文件名）；后台账号密码只通过环境变量 `ASKTOLEARN_ADMIN_USERNAME` / `ASKTOLEARN_ADMIN_PASSWORD` 配置，用户登录会话就是接口凭证；LLM 用 OpenCode Go 上的 `deepseek-v4.1-flash`（思考不关闭）；STT / TTS 用远程 OpenAI 兼容服务（mlx-audio：Qwen3-ASR / fish-audio-drama-3 克隆音色）；模型、厂商、密钥只在后端配置；默认离线模型 `test`（固定文本，用于调试界面）。
 - 文档与代码不一致时以代码为准，并同步更新 `README.md` 与 `AGENTS.md`。
 
 ## 技术栈
@@ -23,7 +23,7 @@
 | 组件库 | `antd` 6 + `@ant-design/x` 2 | 布局用 antd，消息 / 输入 / 会话 / 欢迎页用 x |
 | Markdown | `markstream-react` + `katex` + `stream-diffs`；代码用 x 的 `CodeHighlighter`，图表用 `Mermaid` | 见“前端 → 渲染” |
 | 生成式界面 | `@openuidev/react-lang` + `@openuidev/intelligent-ui-library` | 回答里的 ```openui 围栏，见“前端 → 渲染” |
-| 存储 | SQLite（记忆 / 学习 / 摘要 / 题库） | 对话历史在前端 IndexedDB |
+| 存储 | SQLite（账号 / 记忆 / 学习 / 摘要 / 题库）+ Redis（必需：验证码、登录会话） | 对话历史和画板在前端 IndexedDB，按登录邮箱分库 |
 | 打包 | Tauri sidecar（PyInstaller） | iPad 不可用 |
 
 ## 架构
@@ -33,6 +33,7 @@
    │  文字 + 图片(data URI) / 录音(16 kHz WAV)   ▲  流式数据 (Vercel AI Data Stream) / TTS 音频
    ▼                                              │
 FastAPI 后端
+   ├─ /auth /avatars → 图形验证码、注册 / 登录 / 退出、用户资料、后端头像
    ├─ /chat          → pydantic-ai Agent 流式输出（图片、thinking、client_context）
    ├─ /stt /tts      → 转发 OpenAI 兼容语音服务（TTS 流式透传 WAV）
    ├─ /capabilities  → {vision, stt, tts, thinking, learning, quiz, board_view, ask_student, board_glance, bank, embedding, suggest}
@@ -41,8 +42,11 @@ FastAPI 后端
    ├─ /suggest       → 追问建议（最多 3 条短问句，方向错开）
    ├─ /bank          → 题库：试卷 / 题目 / 统计 / 作答 / 批改 / 模拟考 / 检索
    ├─ /learning /memory /notebook /plan /survey /learning/analysis → 学习类数据
-   ├─ /admin         → 配置页 + /admin/api
-   └─ SQLite：memory.db（记忆 + 学习 + 计划 + 问卷 + 分析）、compaction.db、bank.db
+   ├─ /admin         → 配置页（环境变量后台账号密码登录）+ /admin/api
+   ├─ Redis（必需）  → 图形验证码（5 分钟）与登录会话（30 天）
+   └─ 存储：users.db（账号）
+            users/<user_key>/memory.db（每用户的记忆 + 学习 + 计划 + 问卷 + 分析）
+            users/<user_key>/compaction.db、bank.db（题库共享 + 作答 / 标记 / 考试按 owner 隔离）
 ```
 
 - 语音链路：`/stt` 得到文字填入输入框，用户确认后走同一条 `/chat`；TTS 在回答之后可选，按句流式合成播放。
@@ -50,6 +54,10 @@ FastAPI 后端
 
 ### 后端接口一览
 
+- `/auth`：`GET /auth/avatars`（后端头像文件名列表）、`GET /auth/captcha`（`captcha` + Pillow 生成 PNG，返回一次性的 `id / image / expires_in`，验证码存 Redis）、`POST /auth/register`（邮箱、密码、验证码 id + 答案、昵称、头像文件名）、`POST /auth/login`、`POST /auth/logout`、`GET /auth/me`、`POST /auth/change-password`（登录用户输入当前密码和新密码）。
+- `/avatars/*`：静态头像图片（只由前端 `<img src>` 加载；数据库只记文件名，如 `HumanFace.png`）。
+- 后端不再有全局访问令牌：`/health`、`/capabilities`、`/auth/*`、`/avatars/*` 和 `/admin` 页面公开；普通数据接口（对话 / 学习 / 记忆 / 题库作答等）都要求登录用户会话 `Authorization: Bearer <用户令牌>`；登录之后会话令牌就是接口凭证。
+- `/admin/api/login` 用环境变量 `ASKTOLEARN_ADMIN_USERNAME` / `ASKTOLEARN_ADMIN_PASSWORD` 登录，返回后台令牌（12 小时、内存会话）；`/admin/api/*` 和共享题库管理接口用该后台令牌。
 - `/chat`：流式回答，请求体可带 `thinking`、`client_context`（画板、正在读的文件、本地时间、讲解细度）。
 - `/stt`、`/tts`：语音转写 / 合成（TTS 请求带 `stream: true`，前端增量解码多个完整 WAV 分块）。
 - `/memory`：长期记忆增删改查（关闭时 501）。
@@ -59,7 +67,7 @@ FastAPI 后端
 - `/bank`：`papers`、`questions`、`topics`、`stats`、`review`、`attempts`、`grade`、`rubrics`、`marks`、`recommend`、`search`、`embeddings/*`、`assets/*`、`report`。
 - `/bank/exams`：组卷、考场、保存作答、行为上报、交卷、批改、成绩、观察、导出 Word。
 - `/classify`、`/suggest`、`/board/glance`、`/capabilities`、`/health`。
-- `/admin/api`：读 / 保存 / 测试配置（保存前先校验候选设置，失败 422 且不改运行中配置）。
+- `/admin/api`：`login` / `logout` 与配置读写、测试（保存前先校验候选设置，失败 422 且不改运行中配置）。
 
 ## 目录结构
 
@@ -73,14 +81,15 @@ AskToLearn/
 │  ├─ pyproject.toml / Dockerfile / .dockerignore / .env.example
 │  ├─ src/asktolearn/
 │  │  ├─ app.py config.py runtime.py __main__.py
-│  │  ├─ static/          # /admin 的 admin.html/css/js（原生 JS，无构建）
+│  │  ├─ static/          # /admin 的 admin.html/css/js；avatars/ 是后端自带头像 PNG
 │  │  ├─ api/             # chat speech memory learning notebook plan bank bank_exams
-│  │  │                   # capabilities health admin classify suggest auth deps
+│  │  │                   # capabilities health admin classify suggest auth accounts deps
 │  │  ├─ agents/          # tutor prompts tools context web
 │  │  ├─ services/        # speech memory learning concepts mistakes answers profile_store
 │  │  │                   # fsrs notebook plan exercises actions compaction summaries
 │  │  │                   # conversation_topics suggest survey survey_catalog
 │  │  │                   # survey_generation analysis database llm mindmap
+│  │  │                   # users captcha user_context admin_auth
 │  │  └─ bank/            # schema models store embeddings grading exams exam_store
 │  │                      # observations export cli importers recommend topics report jsliteral
 │  ├─ data/               # 运行时生成（已 gitignore）：config.json、*.db、bank-assets
@@ -133,7 +142,8 @@ pnpm typecheck / lint / test / build
 docker build -t asktolearn-backend backend
 docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
   -v asktolearn-data:/data \
-  -e ASKTOLEARN_ACCESS_TOKEN="$TOKEN" \
+  -e ASKTOLEARN_ADMIN_USERNAME=admin \
+  -e ASKTOLEARN_ADMIN_PASSWORD='<后台密码>' \
   -e ASKTOLEARN_BANK_PATH=/data/bank.db \
   -e ASKTOLEARN_BANK_ASSETS=/data/bank-assets \
   -e ASKTOLEARN_BANK_REPORT=/data/bank-report.json \
@@ -141,8 +151,9 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 ```
 
 - 多阶段构建：构建阶段 `uv sync --locked --no-dev --no-editable` 装进 `.venv`，运行阶段只复制 `.venv`。基础镜像 `python:<3.14>-slim` + `ghcr.io/astral-sh/uv`。
-- 容器里 `HOST=0.0.0.0`，必须设 `ASKTOLEARN_ACCESS_TOKEN`，否则拒绝启动。
-- 配置在 `/data/config.json`（含密钥），要持久化就挂卷；容器以 uid 10001 运行，挂宿主机目录要 `chown 10001`。记忆库、摘要库也放进同一个卷。
+- 镜像内通过 `apt-get install redis-server` 自动安装 Redis，并在启动命令里自动拉起（`ASKTOLEARN_REDIS_URL=redis://127.0.0.1:6379/0`）；Redis 是必需组件，也可以改环境变量连外部 Redis。
+- 容器里 `HOST=0.0.0.0`，不再需要全局访问令牌；数据接口靠用户登录会话保护，后台 `/admin` 靠 `ASKTOLEARN_ADMIN_USERNAME` / `ASKTOLEARN_ADMIN_PASSWORD` 登录。
+- 配置在 `/data/config.json`（含密钥），账号在 `/data/users.db`，各用户学习库在 `/data/users/`，Redis 数据在 `/data/redis/`；要持久化就挂卷；容器以 uid 10001 运行，挂宿主机目录要 `chown 10001`。
 - `.dockerignore` 排除 `.env`、`data/`、`tests/`、`.venv`。
 - `HEALTHCHECK` 用 Python 请求 `/health`（镜像无 curl）。
 - Dockerfile 不用 BuildKit 专有语法（无 `RUN --mount`、`# syntax=`、heredoc），经典构建器可用。
@@ -311,15 +322,25 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 作答观察（`bank/observations.py`）：每题 `view_ms`、`first_input_ms`、`input_ms`、`edits`、改答轨迹、切走次数、草稿用量；列表裁剪到最近 100 / 200 条。交卷后可让模型写一段观察，存进 `exams.observation`，并在记忆开启时追加 `kind=habit` 记忆。
 - Word 导出（`bank/export.py`）：试卷 + 答题卡 +（`?answers=1`）答案页；公式按 LaTeX 原文；图片坏图跳过。PDF 由前端打印生成。
 
+## 用户系统与数据隔离
+
+- 账号主键是归一化（去空白、小写）邮箱；密码用 PBKDF2-SHA256（随机盐）存摘要，登录 / 注册失败不区分「邮箱不存在」和「密码错」。
+- 注册必填：邮箱、密码、图形验证码（大小写不敏感、一次有效、5 分钟过期）、昵称、头像；头像只能选 `backend/src/asktolearn/static/avatars/` 里的 PNG。数据库 `users` 只存头像文件名，前端从后端 `/avatars/<文件名>` 加载。
+- 图形验证码用 `captcha`（Pillow）生成，不自己画字。Redis 是必需组件（默认 `ASKTOLEARN_REDIS_URL=redis://127.0.0.1:6379/0`，仪表盘与 Docker 镜像都会启动 Redis）：验证码（5 分钟过期）和登录会话（30 天过期）都存 Redis，键为 `asktolearn:captcha:*` / `asktolearn:session:*`（会话键存令牌 SHA-256）；Redis 连不上返回 503，不回退到 SQLite。
+- `users.db` 只存账号：`users(email PK, password_hash, nickname, avatar, created_at)`。修改密码 `POST /auth/change-password` 校验当前密码后更新 PBKDF2 摘要（新密码至少 8 位、不能与当前密码相同）。
+- 请求级 `services/user_context.py` 的 ContextVar 携带 `user_key(email) = sha256(email)[:32]`：记忆 / 学习 / 计划 / 问卷 / 分析库放在 `data/users/<user_key>/memory.db`，摘要放在 `data/users/<user_key>/compaction.db`（`Database` 用 `ScopedPath` 每次连接解析）；题库仍共享题目，但 `attempts`、`exams`、`question_marks` 按 `owner = user_key` 隔离，旧数据归空所有者。
+- 前端登录后 `lib/session.ts` 保存 `{token, user}` 到 localStorage 并设置 `userScope`；会话、画板、资料库 IndexedDB 库名和草稿 / 老师记忆 / 折叠状态等 localStorage 键追加账号作用域，同一台设备换账号不串数据。退出登录调用 `/auth/logout` 并清本地会话，接口返回 401 时自动退回登录页。
+- 头像选择页与登录 / 注册页在 `components/AuthView.tsx`（`styles/auth.css`），全部请求写死去 `https://yoswitassistant.mob-mob.com/`，不提供自定义后端连接或令牌输入。个人资料、设置顶部卡和侧栏底部显示昵称、邮箱和后端头像；头像菜单 / 设置页有「退出登录」；设置 →「修改密码」可改自己的登录密码。
+
 ## 配置页与运行时配置
 
 - 两层配置：环境变量 / `.env` 是基线；配置页保存时把可编辑项整份写入 `ASKTOLEARN_CONFIG_FILE`（默认 `data/config.json`），启动时叠加。删掉文件即回到 `.env`。
 - 可编辑项见 `runtime.py` 的 `VALUE_FIELDS` / `SECRET_FIELDS`：LLM、STT、TTS、联网、嵌入、压缩、记忆开关与上限。
-- 只能用环境变量：监听地址 / 端口、访问令牌、CORS、体积上限、`memory_path`、`compaction_path`。
+- 只能用环境变量：监听地址 / 端口、`admin_username` / `admin_password`、CORS、体积上限、`memory_path`、`compaction_path`、`users_path`、`redis_url`。
 - 保存流程：先在候选设置上完整校验并构建 `Services`（失败 422，运行中不变），再原子写文件（尽量 0600），最后替换 `app.state.services`；请求一律经 `api/deps.py` 的 `get_services` 取，不缓存。
 - 密钥只写不读：`GET /admin/api/config` 只返回是否已设置；保存时省略 = 保持，空串 = 清除。
 - “测试”按钮用页面上未保存的值，且只采用被测服务那一组设置。
-- `/admin` 页面本身是静态文件，严格 CSP，用 `textContent` 展示返回内容。`/admin/api` 要令牌，挡跨站和 DNS 重绑定。
+- `/admin` 页面本身是静态文件，严格 CSP，用 `textContent` 展示返回内容。`/admin` 用环境变量里的后台账号密码登录，`/admin/api/login` 换取后台令牌，`/admin/api/*` 校验该令牌并挡跨站请求。
 - 配置页按组导航（概览 / 模型与回答 / 语音 / 题库 / 语义检索 / 记忆与学习 / 服务与环境），字段始终在 DOM 里，保存整份提交。
 
 ## 前端
@@ -328,7 +349,8 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 
 - 颜色 / 文字层级 / 圆角 / 间距 / 阴影 / 动效 tokens 在 `App.css`，新样式从这里取变量。详细规则见 `docs/DESIGN.md`。
 - 深色模式跟随系统 / 浅色 / 深色，`hooks/useDarkMode` 算最终明暗，antd 用 `darkAlgorithm`，`<html data-theme>` 同步。
-- 设置页是 iOS 分组列表（`SettingsView` + `styles/settings.css`），宽窗口两栏、窄窗口列表 → 详情；改动即时写偏好，只有后端地址和令牌要“保存”。
+- 未登录时先显示登录 / 注册页（`AuthView`）：登录只填邮箱密码；注册有邮箱、密码、确认密码、昵称、后端头像网格和图形验证码（点图片刷新）；没有自定义连接设置。登录后进入工作区；头像菜单和设置页可退出登录，设置里可修改密码。
+- 设置页是 iOS 分组列表（`SettingsView` + `styles/settings.css`），宽窗口两栏、窄窗口列表 → 详情；偏好改动即时写本地，账号区提供「修改密码」「退出登录」。`settings.css` 在 `App.tsx` 顶部加载，保证侧栏头像和个人资料行首次渲染就有样式。
 - 个人资料页（`ProfilePage` + `components/profile/`）：画像、学习分析、问卷入口、AI 记忆、错题 / 笔记本 / 答题记录 / 试卷历史。
 - 学习面板（`LearningPanel`）三个页签：学情 / 错题本 / 计划，数据全部来自后端。
 - 浮层状态集中在 `hooks/useOverlays.ts`（互斥、Esc 次序、关闭后焦点）；面板 / 问卷 / 子会话各自处理 Esc。
@@ -422,7 +444,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 生成式界面：模型写的脚本只能在 `HtmlView` 的沙箱 iframe 里跑（不给 `allow-same-origin`）；`Image` 的地址由 `lib/openui/image.ts` 按这条回答的工具结果过滤，没出现过的不渲染、不发请求，但 `HtmlView` 页内 CSP 仍允许 https 图片和 CDN 脚本，这条外发通道还在；不放开 YouTube；`@OpenUrl` 只放行 https；模型只能经 `@ToAssistant` 发起提问，不能直接执行界面动作。
 - 桌面端拦掉 WebView 右键菜单，但输入框保留；外链交给系统浏览器（`lib/links.ts`）。
 - iPad 上不能跑 Python / sidecar，只能连远程后端；桌面端 sidecar 只监听 `127.0.0.1`、随机端口、启动生成令牌传给前端。
-- 后端一旦允许非本机访问，必须有鉴权和 HTTPS。
+- 后端数据接口必须有用户登录会话，后台必须有环境变量后台登录，跨站请求会被挡；暴露到公网要配 HTTPS。
 
 ## 测试覆盖
 
@@ -444,5 +466,5 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - iPad 后端部署方式（局域网 / 云端）、是否上 HTTPS。
 - 数据库迁移工具、sidecar 体积与启动速度。
 - 记忆开关是否放进设置页、压缩是否对用户可见。
-- 访问令牌的安全存储（现在 localStorage，iPad 需要钥匙串）。
+- 登录会话的安全存储（现在 localStorage，iPad 需要钥匙串）。
 - Tauri CSP（现在是 `null`，接 sidecar 时收紧）。

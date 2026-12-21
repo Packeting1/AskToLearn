@@ -101,16 +101,9 @@ def test_capabilities_reflect_configuration() -> None:
     }
 
 
-def test_capabilities_and_speech_require_token() -> None:
-    client = TestClient(create_app(_settings(access_token="secret"), stt=FakeSTT(), tts=FakeTTS()))
-    assert client.get("/capabilities").status_code == 401
-    assert (
-        client.post("/stt", content=b"x", headers={"content-type": "audio/wav"}).status_code == 401
-    )
-    assert client.post("/tts", json={"text": "hi"}).status_code == 401
-
-    auth = {"Authorization": "Bearer secret"}
-    assert client.get("/capabilities", headers=auth).status_code == 200
+def test_capabilities_are_public() -> None:
+    client = TestClient(create_app(_settings(), stt=FakeSTT(), tts=FakeTTS()))
+    assert client.get("/capabilities").status_code == 200
 
 
 def test_stt_returns_transcript() -> None:

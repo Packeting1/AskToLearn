@@ -117,11 +117,7 @@ def test_marking_an_unknown_question_is_404(tmp_path: Path) -> None:
     assert client.put("/bank/marks/math2-1999-1", json={"kind": "star"}).status_code == 404
 
 
-def test_marks_need_the_token_and_a_bank(tmp_path: Path) -> None:
-    secured = _client(tmp_path, access_token="secret")
-    assert secured.get("/bank/marks").status_code == 401
-    assert secured.put("/bank/marks/math2-2016-1", json={"kind": "star"}).status_code == 401
-
+def test_marks_need_a_bank(tmp_path: Path) -> None:
     empty = TestClient(
         create_app(
             Settings(

@@ -39,7 +39,7 @@ ACTIONS: dict[str, str] = {
     "open_bank": "打开历年真题面板：练习、试卷、模拟考、命题规律",
     "open_notebook": "打开笔记本：他收藏过的回答片段",
     "open_profile": "打开个人资料：画像、学习分析、AI 的记忆、答题记录、试卷历史",
-    "open_settings": "打开设置：后端地址、外观、朗读、画板、讲解细度",
+    "open_settings": "打开设置：外观、朗读、画板、讲解细度",
     "start_review": "新开一个会话，按到期的知识点开始复习",
     "start_quiz": "新开一个会话，直接出题让他做",
     "new_conversation": "新开一个空会话（换个话题、重新整理思路）",

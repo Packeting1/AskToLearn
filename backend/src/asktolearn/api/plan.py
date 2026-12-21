@@ -10,7 +10,6 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
-from asktolearn.api.auth import require_access_token
 from asktolearn.api.deps import get_services
 from asktolearn.runtime import Services
 from asktolearn.services.plan import (
@@ -24,7 +23,7 @@ from asktolearn.services.plan import (
     Text,
 )
 
-router = APIRouter(prefix="/plan", dependencies=[Depends(require_access_token)])
+router = APIRouter(prefix="/plan")
 
 
 class PlanView(BaseModel):

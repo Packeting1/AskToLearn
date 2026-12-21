@@ -3,6 +3,8 @@
 每段只写模型容易做错的地方。工具的参数含义写在工具的描述和字段说明里，这里只写什么时候用、怎么用。
 """
 
+from pathlib import Path
+
 from asktolearn.agents.web import WEB_INSTRUCTIONS
 from asktolearn.services.actions import ACTIONS, describe_params
 
@@ -67,41 +69,30 @@ SEMANTIC_SEARCH = """\
   引用前核对科目、年份和题号，别把不相干的题当成他说的那道。
 """
 
-# 范式要短：它只是让模型知道"自包含、带标注、控件够大"长什么样。
-_PLOT_EXAMPLE = """\
-<input id=a type=range min=-3 max=3 step=.1 value=1 style="width:100%;height:44px">
-<svg viewBox="-6 -4 12 8" style="width:100%;max-height:calc(100vh - 52px)">
-<path id=p fill=none stroke="var(--accent,#007aff)" stroke-width=.08 />
-<path d="M-6 0H6M0-4V4" stroke="var(--fg,#111)" stroke-width=.03 />
-<text x=5.5 y=-.2 font-size=.5 fill="var(--fg,#111)">x</text>
-<text x=.2 y=-3.5 font-size=.5 fill="var(--fg,#111)">y</text></svg>
-<script>const a=document.getElementById('a'),p=document.getElementById('p');
-function draw(){let d='';for(let x=-6;x<=6;x+=.1)
-d+=(d?'L':'M')+x.toFixed(2)+' '+(-a.value*Math.sin(x)).toFixed(3);p.setAttribute('d',d)}
-a.oninput=draw;draw()</script>
-"""
-
-VISUAL = (
-    """\
-可视化（show_visual）：
-- 内容适合"看"（函数图像、几何关系、矩阵变换、概率分布、算法过程、数列收敛）时，
-  给一个小而聚焦的图：单一概念，可拖滑块或点按钮动起来；再用文字点一句看点。
-  不要为了用而用，一次回答最多一个图。
-- html 自包含：不加载外网资源，不用 localStorage；滑块、按钮高度不小于 44px；坐标轴要有标注；
-  图形显示在一个固定高度（默认 320，可用 height 设 200–600）、宽度 300–900 不等的窗口里，
-  整个图连同控件要在窗口内放得下，不要靠滚动：svg 写 viewBox，并限制 max-height
-  （窗口高度 100vh 减去控件高度），不要让它按宽度等比撑高。
-  颜色用 var(--fg, #111)、var(--bg, #fff)、var(--accent, #007aff)，前端会按深浅色注入这些变量。
-- 函数图像 + 滑块的写法：
-"""
-    + _PLOT_EXAMPLE
-    + """\
-- 几何图：一个 <svg viewBox>，点用 <circle>，线用 <line>，每个点和边标字母或长度，
-  辅助线用 stroke-dasharray 画成虚线。
-- 逐步动画：一个"下一步 / 重来"按钮，每点一次显示下一步和一行说明，不要自动播放。
-"""
+# 参考写法由前端的组件库生成（`frontend/src/lib/openui`），文件随仓库提交，前端测试保证两边一致。
+_UI_REFERENCE = (
+    Path(__file__).with_name("openui_lang.txt").read_text(encoding="utf-8").rstrip() + "\n"
 )
 
+GENERATIVE_UI = (
+    """\
+生成式界面（```openui 围栏）：
+- 内容适合"看"或"动手试"（函数图像、参数变化、对比、分布、分步推导、概念卡、几道自测）时，
+  在回答里放一个小而聚焦的界面：用 ```openui 围栏包住 openui-lang 代码，前端把它渲染成
+  图表、可拖动滑块的曲线、表格、分步卡片、可点的小测验。围栏前后照常用 Markdown 讲解，
+  围栏后用一句话点出看点。
+- 不要为了用而用：一个概念、一个界面、不超过 40 行，一次回答最多一个围栏；
+  界面里的字不重复正文。围栏里只有 openui-lang，第一行是 root = Stack(...)。
+- 没有画布，画不了几何图和任意图形：几何关系用文字讲，流程和关系用 ```mermaid。
+- 数字只是示意时在正文里说明；考频、分值这类统计只引用工具给的数字，不编造。
+- 公式：围栏外照常写 $…$；围栏里按参考里的公式规则写（双美元号、反斜杠写两次）。
+- 按钮：@ToAssistant("…") 会把这句话当作学生的下一条提问发给你（「再举个例子」「出一道练习」），
+  界面内部的显示、切换用 @Set / @Reset。学生点按钮后你收到的是那句话，不是界面状态；
+  之前的界面代码还在对话里，需要时可以参考。
+
+"""
+    + _UI_REFERENCE
+)
 MINDMAP = """\
 思维导图（show_mindmap）：
 - 学生要梳理一章、整理知识框架、画思维导图，或一整章讲完要收束时才用；一次回答最多一个。
@@ -259,7 +250,7 @@ def build_instructions(
     bank: bool = False,
     semantic_search: bool = False,
 ) -> str:
-    """按能力开关拼装。出题、询问、可视化、思维导图四个工具总是有；看画板要模型能看图；
+    """按能力开关拼装。出题、询问、思维导图三个工具和生成式界面总是有；看画板要模型能看图；
     记忆工具要开了记忆，画像相关的（profile_key、set_profile）还要开了学习存储；
     真题工具要配了题库，按语义找题还要配了嵌入服务。"""
     sections = [CORE + (WEB_INSTRUCTIONS if web else ""), EXPLAIN, QUIZ]
@@ -267,7 +258,7 @@ def build_instructions(
         sections.append(BANK)
     if semantic_search:
         sections.append(SEMANTIC_SEARCH)
-    sections += [VISUAL, MINDMAP]
+    sections += [GENERATIVE_UI, MINDMAP]
     if vision:
         sections.append(BOARD)
     sections.append(STUDENT + (PROFILE if learning else ""))

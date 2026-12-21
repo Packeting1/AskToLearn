@@ -42,7 +42,7 @@ export type AnswerBlock =
   | { kind: "reasoning"; text: string; streaming: boolean }
   | { kind: "sources"; items: SourceLink[] }
   | { kind: "tools"; items: ToolCall[] }
-  /** 出题、询问、图示：不进思维链，各自单独成块。 */
+  /** 出题、询问、思维导图：不进思维链，各自单独成块。 */
   | { kind: "card"; tool: ToolCall };
 
 /** 单独成块的工具。 */
@@ -53,7 +53,6 @@ const CARD_TOOLS = new Set([
   "ask_question",
   "ask_student",
   "ask_bank_question",
-  "show_visual",
   "show_mindmap",
   "propose_action",
 ]);
@@ -176,7 +175,7 @@ function stateIn(part: Part, names: Set<string>): string | undefined {
 
 /**
  * 客户端工具刚交回结果时，要不要让模型接着说：最后一条是助手消息、它的最后一个片段是客户端工具且已有结果，
- * 并且同一条里没有还在等学生的。服务端工具刚跑完、show_visual 都不触发。返回触发的那次调用 id。
+ * 并且同一条里没有还在等学生的。服务端工具刚跑完、show_mindmap 都不触发。返回触发的那次调用 id。
  */
 export function resumeTrigger(messages: UIMessage[]): string | undefined {
   const last = messages[messages.length - 1];

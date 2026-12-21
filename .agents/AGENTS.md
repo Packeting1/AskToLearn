@@ -76,13 +76,14 @@
 - `/chat` 保持 `X-Accel-Buffering: no` 和 `Cache-Control: no-cache`；CORS 放行 DELETE / PUT / PATCH。
 - 只能用环境变量的项（监听地址、端口、令牌、CORS、体积、数据文件路径）不要放进配置页。
 - 配置页的 `admin.js` 用 `textContent` 展示返回内容，不改 `innerHTML`。
-- 可视化沙箱不加 `allow-same-origin` / 弹窗 / 表单 / 顶层跳转。
+- 生成式界面的组件白名单在 `frontend/src/lib/openui/library.ts`；不放开 Image / Modal 等会发请求的组件，`@OpenUrl` 只放 https，模型只能经 `@ToAssistant` 发起提问。
 
 ## 前端
 
 - Markdown 只用 `markstream-react`，不要换回 `react-markdown` 一类方案。
 - `final` 必须传（流式 false、结束 true）；`htmlPolicy="escape"` 不能放宽。
 - 代码块 / Mermaid 继续用 x 的组件，不要换回 markstream 自带实现。
+- 回答里的 ```openui 围栏只在 `Markdown.tsx` 的 `CodeBlock` 里认，渲染器懒加载、出错退回代码；改了组件库、示例或规则，要重新生成 `backend/src/asktolearn/agents/openui_lang.txt`（`pnpm exec vitest run src/lib/openui -u`）并一起提交，同步 `tests/test_prompts.py`。复制 / 收藏 / 朗读 / 追问建议的正文先用 `stripGenerativeUi` 去掉围栏。
 - 新样式从 `App.css` 的 tokens 取颜色 / 圆角 / 间距 / 时长，不写死。
 - 不要在运行时切换 antd 的 `motion` token（会重挂整棵组件树）。
 - 每个会话复用一个 `AudioContext`，并在用户手势里 `prime()`；不要每句新建。

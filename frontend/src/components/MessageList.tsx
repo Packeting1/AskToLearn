@@ -16,7 +16,7 @@ import { parseAction } from "../lib/actions";
 import type { Starter } from "../lib/learning";
 import type { TodayPlan } from "../lib/plan";
 import type { DailyWrapText } from "../lib/wrap";
-import { askNote, isEmptyBoard, parseMindmap, parseVisual } from "../lib/clientTools";
+import { askNote, isEmptyBoard, parseMindmap } from "../lib/clientTools";
 import type { ConversationSummary } from "../lib/history";
 import { LocalStudyCard } from "./LocalStudyCard";
 import { LOCAL_STUDY, type AnswerBlock, type ToolCall, answerBlocks, imagesOf, textOf } from "../lib/messages";
@@ -25,7 +25,9 @@ import { outgoingMessage, splitQuote } from "../lib/quote";
 import { waitingLabel } from "../lib/duration";
 import { useElapsedSeconds } from "../hooks/useElapsedSeconds";
 import type { SpeakerState } from "../hooks/useSpeaker";
+import { stripGenerativeUi } from "../lib/openui/fence";
 import { AnswerActions } from "./AnswerActions";
+import { GenerativeActionsProvider } from "./GenerativeUI";
 import { Markdown } from "./Markdown";
 import { MindMap } from "./MindMap";
 import { ActionSuggestionCard } from "./ActionSuggestionCard";
@@ -35,7 +37,6 @@ import { QuizCard } from "./QuizCard";
 import { Thinking } from "./Thinking";
 import { TodayBrief, type TeacherBrief } from "./TodayBrief";
 import { TodayPlanCard } from "./TodayPlanCard";
-import { VisualFrame } from "./VisualFrame";
 
 interface MessageListProps {
   sessionId?: string;
@@ -374,7 +375,11 @@ function AnswerPart({
   switch (block.kind) {
     case "text":
       // 回答被打断（停止、出错）时片段仍标着 streaming，别让它一直停在「还在输入」。
-      return <Markdown final={!(block.streaming && streaming)}>{block.text}</Markdown>;
+      return (
+        <GenerativeActionsProvider onAsk={onStart}>
+          <Markdown final={!(block.streaming && streaming)}>{block.text}</Markdown>
+        </GenerativeActionsProvider>
+      );
     case "reasoning":
       return <Thinking text={block.text} active={streaming && block.streaming} />;
     case "sources":
@@ -417,11 +422,6 @@ function AnswerPart({
       if (block.tool.name === "ask_student") {
         const note = askNote(block.tool.input, block.tool.output);
         return note ? <p className="ask-note">{note}</p> : null;
-      }
-      if (block.tool.name === "show_visual") {
-        if (block.tool.state === "input-streaming") return <p className="visual-pending">正在画图…</p>;
-        const visual = parseVisual(block.tool.input);
-        return <VisualFrame title={visual?.title ?? "图示"} html={visual?.html ?? ""} height={visual?.height ?? 320} />;
       }
       if (block.tool.name === "show_mindmap") {
         if (block.tool.state === "input-streaming") return <p className="visual-pending">正在整理导图…</p>;
@@ -600,7 +600,7 @@ export function MessageList({
         const blocks = answerBlocks(message).filter((block) => isShown(block, showThinking));
         if (blocks.length === 0) return null;
 
-        const answer = textOf(message);
+        const answer = stripGenerativeUi(textOf(message));
         const phase = speaking?.id === message.id ? speaking.phase : undefined;
         const isLast = message.id === last?.id;
         // 生成中的最后一条只留朗读（边生成边读时用来停），复制 / 收藏 / 重试等结束后再出现。

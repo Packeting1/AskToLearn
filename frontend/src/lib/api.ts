@@ -10,8 +10,6 @@ export interface Capabilities {
   thinking: boolean;
   /** 出选择题（ask_question）。 */
   quiz: boolean;
-  /** 在回答里画互动图（show_visual）。 */
-  visual: boolean;
   /** 模型能请求看一眼画板。 */
   boardView: boolean;
   /** 模型能弹出问题了解学生情况。 */
@@ -36,7 +34,6 @@ export const NO_CAPABILITIES: Capabilities = {
   tts: false,
   thinking: false,
   quiz: false,
-  visual: false,
   boardView: false,
   askStudent: false,
   learning: false,
@@ -89,7 +86,6 @@ export async function readCapabilities(
     tts: body.tts === true,
     thinking: body.thinking === true,
     quiz: body.quiz === true,
-    visual: body.visual === true,
     boardView: body.board_view === true,
     askStudent: body.ask_student === true,
     learning: body.learning === true,

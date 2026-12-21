@@ -2,7 +2,7 @@
 
 出题、询问学生、看画板由前端执行（外部工具）：这里校验入参，通过后用 `CallDeferred` 结束这一轮，
 前端把输出放进助手消息提交回来，再续跑（见 `services/exercises.py`）。
-展示图形和思维导图是服务端立即返回的；记忆和画像的读写是普通的同步工具。
+思维导图是服务端立即返回的；记忆和画像的读写是普通的同步工具。
 """
 
 import logging
@@ -10,7 +10,7 @@ import sqlite3
 from datetime import date, timedelta
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 from pydantic_ai import CallDeferred, ModelRetry, RunContext
 from pydantic_ai.messages import (
     ModelMessage,
@@ -45,7 +45,6 @@ from asktolearn.services.bank_exercises import ASK_BANK_QUESTION, BankQuestionIn
 from asktolearn.services.exercises import (
     ASK_QUESTION,
     ASK_STUDENT,
-    SHOW_VISUAL,
     STUDENT_SKIPPED,
     VIEW_BOARD,
     QuizInput,
@@ -72,7 +71,6 @@ MAX_STUDENT_QUESTIONS = 2
 MAX_SEARCH = 10
 # 一次挑几道：多了模型会挨个出题，学生做不完。
 MAX_WEAK_QUESTIONS = 5
-MAX_VISUAL_BYTES = 20 * 1024
 
 ASK_QUESTION_DESCRIPTION = """\
 给学生出一道单选题检验刚讲的知识点。题目会展示给学生，由学生作答；
@@ -84,9 +82,6 @@ ASK_STUDENT_DESCRIPTION = """\
 
 VIEW_BOARD_DESCRIPTION = """\
 取学生画板的当前内容（一张图）。学生在画板上做题、或要你看他写的过程时用；画板是空的会说明。"""
-
-SHOW_VISUAL_DESCRIPTION = """\
-给学生展示一个小而聚焦的可交互图形（函数图像、几何图、动画）。html 在没有网络的沙箱里运行。"""
 
 SHOW_MINDMAP_DESCRIPTION = """\
 给学生展示一张思维导图，用来梳理一章的知识框架。outline 是缩进大纲，节点写短语。"""
@@ -167,21 +162,6 @@ PROPOSE_ACTION_DESCRIPTION = (
 add_review_concept 和 bookmark_answer 也要学生点「好」才会写入，并且可以在对应界面撤销。
 一次回答最多一条，同一个对话最多两条；同一个入口不要重复建议，学生拒绝过就不要再提。"""
 )
-
-
-class VisualInput(BaseModel):
-    title: str = Field(min_length=1, max_length=60)
-    html: str = Field(
-        min_length=1, description="自包含的 HTML，可含 SVG、CSS 和内联 JS，不超过 20KB"
-    )
-    height: int = Field(default=320, ge=200, le=600, description="展示高度，像素")
-
-    @field_validator("html")
-    @classmethod
-    def _small_enough(cls, html: str) -> str:
-        if len(html.encode()) > MAX_VISUAL_BYTES:
-            raise ValueError("html 不能超过 20KB，请精简")
-        return html
 
 
 def _retried_ids(messages: list[ModelMessage]) -> set[str]:
@@ -615,13 +595,9 @@ def register_tools(
     embedder: Embedder | None = None,
     embedding_query_instruction: str | None = None,
 ) -> None:
-    """出题、询问、展示图形和导图总是有；看画板要模型能看图；记忆和画像的工具要开了记忆；
+    """出题、询问和导图总是有；看画板要模型能看图；记忆和画像的工具要开了记忆；
     学习计划（set_plan / get_plan / update_plan_item）要开了计划存储；
     真题工具要配了题库，按语义找题还要配了嵌入服务。"""
-
-    @agent.tool_plain(name=SHOW_VISUAL, description=SHOW_VISUAL_DESCRIPTION, retries=2)
-    def show_visual(visual: VisualInput) -> str:
-        return "已展示给学生。接着用文字点一句看点。"
 
     @agent.tool_plain(name=SHOW_MINDMAP, description=SHOW_MINDMAP_DESCRIPTION, retries=2)
     def show_mindmap(mindmap: MindmapInput) -> str:

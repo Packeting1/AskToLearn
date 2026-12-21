@@ -227,10 +227,10 @@ describe("ChatView 的出题与续跑", () => {
     expect(host.textContent).toContain("已跳过");
   });
 
-  it("show_visual 刚展示完不触发续跑", async () => {
+  it("show_mindmap 刚展示完不触发续跑", async () => {
     replies.push(
       stream([
-        ...toolCall("show_visual", "v1", { title: "图", html: "<p/>", height: 300 }),
+        ...toolCall("show_mindmap", "v1", { title: "图", outline: "# 图\n- 点" }),
         { type: "tool-output-available", toolCallId: "v1", output: "已展示" },
       ]),
     );

@@ -3,6 +3,7 @@ import type { UIMessage } from "ai";
 import type { FetchLike } from "./backend";
 import { backendRequest, call } from "./http";
 import { textOf } from "./messages";
+import { stripGenerativeUi } from "./openui/fence";
 
 /** 送去猜建议的对话：最近几轮、每轮截多长（和后端的上限一致）。 */
 export const SUGGEST_TURNS = 6;
@@ -22,7 +23,7 @@ export function recentTurns(messages: UIMessage[], limit = SUGGEST_TURNS): Sugge
     const role =
       message.role === "user" ? "user" : message.role === "assistant" ? "assistant" : undefined;
     if (!role) continue;
-    const text = textOf(message).trim().slice(0, SUGGEST_TEXT_MAX);
+    const text = stripGenerativeUi(textOf(message)).trim().slice(0, SUGGEST_TEXT_MAX);
     if (text) turns.push({ role, text });
   }
   return turns.slice(-limit);

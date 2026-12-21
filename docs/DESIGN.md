@@ -45,8 +45,6 @@ antd 的 `ConfigProvider` token（`App.tsx`）和这里对齐：同一个主色�
 | `--system-green` | 开关打开 | `#34c759` | `#30d158` |
 | `--glass` | 控件层材质 | `rgb(255 255 255 / 72%)` | `rgb(38 38 40 / 72%)` |
 
-注意：`--border` 和 `--user-bubble` 同时被 `src/lib/visualDoc.ts`（沙箱里模型生成的图示）读走一份一样的值，`src/lib/visualDoc.test.ts` 会比对。**改这两个值必须同步改 `visualDoc.ts`**，否则测试直接挂。
-
 ### 文字层级
 
 | 变量 | 字号 | 用在哪 |
@@ -165,7 +163,8 @@ antd 的 `ConfigProvider` token（`App.tsx`）和这里对齐：同一个主色�
 - **按下就反馈**：`.quiz-option`、`.bank-option`、`.btw-chip`、`.sidebar-profile`、`.settings-row`、`.sidebar-footer .ant-btn`、`.profile-card` 都有 `:active`（底色或 `scale(0.97–0.99)`），过渡 120ms `--ease-out`。画板上的按钮另有一套「按下就生效」的逻辑（`hooks/usePress.ts`，iPad 上第一下 click 常被吞），不要改成 `onClick`。
 - **hover 必须门禁**：所有 `:hover` 写在 `@media (hover: hover) and (pointer: fine)` 里。iPad 上点一下会留下 sticky hover，这是"网页感"最大的来源。
 - **不依赖 Tooltip**：触屏上 antd 的 Tooltip 被整条隐藏（`@media (hover: none)`）。任何只有当悬停才知道的功能都算缺陷；按钮要有 `aria-label`，必要时用文字标签（输入条的动作就是这样）。
-- **可视化内容的手势分两级**（`components/VisualFrame.tsx` + `lib/visualZoom.ts`）：iframe 里的指针事件不会冒泡到父页，所以**交互模式**（卡片默认）让 iframe 自己收点击和拖动，工具栏的 `−` / `+` / 重置照常可用；**缩放模式**（放大弹窗默认，那里是看图）在 iframe 上盖一层透明手势层、iframe 自己 `pointer-events: none`，单指平移、双指捏合、双击放大 / 复位。开关是工具栏最左边的文字按钮（「缩放 / 交互」，`aria-pressed`，不靠 Tooltip 解释），触屏上四个按钮都 ≥44pt。缩放 1–4 倍、平移夹在边界内（内容永远填满容器），换内容或关掉弹窗复位；**不做缩放动画**，重置立即复位。**不要为此动全局 viewport**（`maximum-scale=1` 是有意的），也不要让手势层盖住 iframe 以外的区域。
+- **缩放手势**（`lib/visualZoom.ts`，`components/FileViewer.tsx` 用）：单指平移、双指捏合、双击放大 / 复位，工具栏的 `−` / `+` / 重置照常可用，触屏上按钮 ≥44pt。缩放 1–4 倍、平移夹在边界内（内容永远填满容器），换内容或关掉弹窗复位；**不做缩放动画**，重置立即复位。**不要为此动全局 viewport**（`maximum-scale=1` 是有意的），也不要让手势层盖住它容器以外的区域。
+- **生成式界面**（模型写的 ```openui 围栏，`components/GenerativeUI.tsx`）：颜色、圆角、字体都经 `lib/openui/theme.ts` 映射到本页的 tokens，深浅色跟随主题，不要在里面另写一套色值；触屏（`pointer: coarse`）上按钮、单选 / 多选行、输入框、标签页的最小高度取 `--row-min`，滑块可拖动区 44pt、手柄 28px，规则写在 `GenerativeUI.css`。组件库升级后要在 iPad 上看这些尺寸有没有被上游样式盖回去。
 - **焦点**：可交互的自绘元素要有 `:focus-visible`（2px 主色描边 + 2px 偏移）。面板打开时焦点进面板，关闭后回到打开它的按钮（`Sheet`、`BoardPanel` 已实现）。
 - **选中/禁用**：选中用主色描边 + 主色淡底（`is-picked` / `is-correct` / `is-wrong` 已有各自的色）；禁用只降透明度、不改光标语义。
 
@@ -229,7 +228,7 @@ antd 的 `ConfigProvider` token（`App.tsx`）和这里对齐：同一个主色�
   - iPadOS 输入辅助条只占底部几十像素，**不缩外壳**，只让底部控件往上让（写进 `--safe-bottom`）；
   - 输入框在一屏中间 / 下半部的页面（考场作答框）：iOS 会为露出它去平移页面，外壳补偿后反而越追越偏。聚焦时把输入框排到可滚动区的最上面，让它在键盘弹出前就位于将来的可见区里（见考场作答框的 `:has(textarea:focus)` 规则）。输入框本来就贴在外壳底部（聊天输入条）的不受影响。
 - **不用 hover**：见第 3 节。
-- **手势**：画板的指针 reducer（`lib/boardGesture.ts`）是刚修过的，别为了动效去改；不要在手势里塞 `transition`（会让笔迹跟着手指"拖泥带水"）。可视化卡片的缩放层同理：`touch-action: none` 只写在手势层自己身上，缩放跟着手指、没有过渡。**可视化的缩放不是页面缩放**：`maximum-scale=1` 不动，捏合只在那个小容器里生效，退出缩放模式后页面滚动照常。
+- **手势**：画板的指针 reducer（`lib/boardGesture.ts`）是刚修过的，别为了动效去改；不要在手势里塞 `transition`（会让笔迹跟着手指"拖泥带水"）。文件查看器的缩放层同理：`touch-action: none` 只写在手势层自己身上，缩放跟着手指、没有过渡。**容器内的缩放不是页面缩放**：`maximum-scale=1` 不动，捏合只在那个小容器里生效，退出缩放模式后页面滚动照常。
 - **输入框字号 16px**：低于 16px iOS 会在聚焦时放大整页，且不会缩回去。
 - **`maximum-scale=1` 是有意的**：这是装进 Tauri / 主屏的应用，双击缩放会破坏固定布局。代价是不能捏合缩放文字，所以正文字号给了设置项。
 - **点击延迟 / 长按 / 手势**：`touch-action: manipulation`、`-webkit-tap-highlight-color: transparent`、控件 `user-select: none`（正文保留可选中）。
@@ -272,7 +271,7 @@ antd 的 `ConfigProvider` token（`App.tsx`）和这里对齐：同一个主色�
 - **考场 / 成绩页保持实色**：考试时读题优先，不做毛玻璃。整屏考场不做入场动画（进入考场是导航，不是装饰）。
 - **成绩页的分页与分项**（`styles/exam-result.css`）：内容按页签分页、一次一页（淡入 + 轻微位移，换页不整页滑）；分项（考点、题型、每题用时）是「名字 + 等宽数字 + 一条 5px 细横条」的紧凑块，名字完整换行显示、不用省略号，条用 `scaleX` 生长；列表默认只露前 6 项，其余用 `grid-template-rows: 0fr → 1fr` 折叠，收起时 `inert`；「更多」是底部面板（动作 ≥50pt、删除就地二次确认），不用下拉菜单。
 - **抽屉里的内容不是分组列表**：学习 / 笔记本 / 真题是信息密集的阅读面，行直接排在面板底上，靠细线分隔；没有卡片包装，也不该有。
-- **`--border` 深色下比较亮**（`rgb(84 84 88 / 55%)`）：它同时被沙箱图示使用，改它要同步 `visualDoc.ts`，所以这一轮没有动。
+- **`--border` 深色下比较亮**（`rgb(84 84 88 / 55%)`）：这一轮没有动。
 - **antd 的抽屉曲线靠覆盖内部 motion class**（`.ant-drawer-panel-motion-*`）：升级 antd 后要回来确认类名没变。
 - 光标、选区、打印样式（`ExamPrint`）不在设计语言范围内。
 - **聊天区只有一个浮动入口**：往上翻记录后右下角的「回到最新」。它是控件层（玻璃胶囊），只淡入 180ms，不做循环动画；`prefers-reduced-motion` 下直接出现，点击后的滚动也改用 `auto` 而不是平滑滚动。这一块不再加别的悬浮按钮或未读角标，新消息提示就是按钮上的一行文字 / 一个小圆点。

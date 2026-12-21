@@ -535,55 +535,7 @@ def test_view_board_exists_only_when_the_model_can_see(tmp_path: Path) -> None:
 
     assert "view_board" in names[True]
     assert "view_board" not in names[False]
-    assert {"ask_question", "ask_student", "show_visual"} <= set(names[False])
-
-
-# ---- show_visual ----
-
-
-def test_a_visual_is_acknowledged_without_ending_the_run(tmp_path: Path) -> None:
-    seen: list[list[ModelMessage]] = []
-    args = {"title": "正弦", "html": "<svg></svg>", "height": 300}
-
-    response = _post(_client(tmp_path), _calls("show_visual", args, seen), _body(_user()))
-
-    events = _events(response.text)
-    assert [e["toolName"] for e in events if e["type"] == "tool-input-available"] == ["show_visual"]
-    assert [e["type"] for e in events if e["type"] == "tool-output-available"] == [
-        "tool-output-available"
-    ]
-    assert "好的" in response.text
-    assert "已展示给学生" in str(_returns(seen[-1])[0].content)
-
-
-@pytest.mark.parametrize(
-    "change",
-    [
-        {"html": "x" * (20 * 1024 + 1)},
-        {"html": "汉" * 7000},
-        {"height": 100},
-        {"height": 900},
-        {"title": ""},
-    ],
-)
-def test_an_unreasonable_visual_is_sent_back(tmp_path: Path, change: dict[str, Any]) -> None:
-    seen: list[list[ModelMessage]] = []
-    args = {"title": "图", "html": "<p>x</p>", **change}
-
-    response = _post(_client(tmp_path), _calls("show_visual", args, seen), _body(_user()))
-
-    assert "tool-output-available" not in response.text
-    assert _retries(seen[-1])
-
-
-def test_the_default_visual_height_is_320(tmp_path: Path) -> None:
-    response = _post(
-        _client(tmp_path),
-        _calls("show_visual", {"title": "图", "html": "<p>x</p>"}),
-        _body(_user()),
-    )
-
-    assert "tool-output-available" in response.text
+    assert {"ask_question", "ask_student", "show_mindmap"} <= set(names[False])
 
 
 # ---- 离线模型 ----

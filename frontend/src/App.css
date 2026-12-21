@@ -24,13 +24,13 @@
   --label-on-accent: #ffffff;
 
   /* 分隔线与填充 */
-  --border: rgb(60 60 67 / 16%); /* 列表里的细线（和 visualDoc 的沙箱变量对齐，别改） */
+  --border: rgb(60 60 67 / 16%); /* 列表里的细线 */
   --separator-strong: rgb(60 60 67 / 29%); /* 结构性边框：抽屉边、表格 */
   --separator-hairline: rgb(60 60 67 / 12%); /* 卡片描边，比 --border 更淡 */
   --fill: rgb(120 120 128 / 16%); /* systemFill，次要按钮 / 徽标底 */
   --quote: rgb(120 120 128 / 12%); /* tertiaryFill，引用块、代码块底 */
 
-  /* 强调色（用户气泡、主要按钮）。visualDoc 里另存了一份同样的值，改这里要一起改。 */
+  /* 强调色（用户气泡、主要按钮）。 */
   --user-bubble: #007aff;
   --accent: var(--user-bubble);
 

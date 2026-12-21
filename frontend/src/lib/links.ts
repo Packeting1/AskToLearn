@@ -2,6 +2,12 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 
 import { inTauri } from "./platform";
 
+/** 用系统浏览器打开网页；浏览器里开新标签页。 */
+export function openExternal(url: string): void {
+  if (inTauri()) void openUrl(url);
+  else window.open(url, "_blank", "noopener,noreferrer");
+}
+
 /**
  * 桌面应用的窗口不会处理 `target="_blank"`：回答里的链接和参考来源点了没反应。
  * 在这里统一拦下 http(s) 链接，交给系统浏览器打开。浏览器里不用拦，保持原样。

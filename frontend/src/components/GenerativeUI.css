@@ -1,0 +1,35 @@
+/* 气泡宽度由内容撑开，只有一张图表时它的 100% 会缩成一条，和题卡一样给个下限。 */
+.genui {
+  min-width: min(440px, calc(100vw - 120px));
+  max-width: 100%;
+  margin: var(--space-3) 0;
+}
+
+.genui > .code-plain {
+  margin: 0;
+}
+
+/* 触屏上模型生成的控件也要够 44pt；滑块的手柄和可拖动区一起放大。 */
+@media (pointer: coarse) {
+  .genui .openui-button-base,
+  .genui .openui-chip-item,
+  .genui .openui-radio-item-container,
+  .genui .openui-checkbox-item-container,
+  .genui .openui-select-trigger,
+  .genui .openui-input,
+  .genui .openui-tabs-trigger,
+  .genui .openui-accordion-trigger,
+  .genui .openui-slider-block__controls input,
+  .genui .openui-slider-block__controls button {
+    min-height: var(--row-min);
+  }
+
+  .genui .openui-slider-root {
+    height: var(--row-min);
+  }
+
+  .genui .openui-slider-thumb-handle {
+    width: 28px;
+    height: 28px;
+  }
+}

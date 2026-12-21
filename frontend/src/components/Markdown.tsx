@@ -5,6 +5,8 @@ import "markstream-react/index.css";
 import "katex/dist/katex.min.css";
 
 import { useIsDark } from "../hooks/useDarkMode";
+import { GENERATIVE_LANGUAGES } from "../lib/openui/fence";
+import { GenerativeUI } from "./GenerativeUI";
 
 // mermaid 很大，第一次遇到图表才加载。
 const Mermaid = lazy(() => import("@ant-design/x/es/mermaid"));
@@ -25,6 +27,7 @@ function languageOf(node: BlockProps["node"]): string {
 
 function CodeBlock({ node, isDark }: BlockProps) {
   const lang = languageOf(node);
+  if (GENERATIVE_LANGUAGES.has(lang)) return <GenerativeUI code={node.code} streaming={node.loading === true} />;
   const plain = <pre className="code-plain"><code>{node.code}</code></pre>;
   if (!lang) return plain;
   return (

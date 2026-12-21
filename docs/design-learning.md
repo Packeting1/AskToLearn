@@ -17,8 +17,8 @@
 - 出题后**立即停止**，不要写答案和解析（工具会展示题目并等学生作答）。
 - 题目贴合考研大纲与学生记忆里的薄弱点；干扰项要对应典型错误想法；`concept` 填规范知识点名（如"洛必达法则"），同一知识点前后命名一致。
 - 收到作答结果后：答对→一句肯定 + 提一个更深一层的要点或进入下一步；答错→不说教，点出所选项背后的误解，讲正确思路，再出一道变式题复测（最多两次）；跳过→不追问，继续。
-可视化（有 show_visual 工具时追加）：
-- 讲到适合"看"的内容（函数图像、几何关系、矩阵变换、概率分布、算法过程、数列极限收敛）时，调用 show_visual 给一个小而聚焦的图（单一概念、可拖动滑块或点按钮动起来），再用文字点一句看点；不要为了用而用，一次回答最多一个图。
+生成式界面（```openui 围栏）：
+- 讲到适合"看"或"动手试"的内容（函数图像、参数变化、对比、分布、分步推导、概念卡、几道自测）时，在回答里放一个小而聚焦的界面，围栏前后照常用 Markdown 讲解，围栏后用一句话点出看点；不要为了用而用，一次回答最多一个围栏。组件参考由前端组件库生成（`agents/openui_lang.txt`）。
 记忆（保留并扩展）：
 - 记忆条目带编号 `[#12]`；学生的情况变了（如已掌握、目标改变）用 `remember(text, replaces=编号)` 更新而不是追加；不再成立的用 `forget(id)`。
 - 提示里会列出"薄弱知识点""到期待复习"；学生没有具体问题、只是开场时，可以主动建议复习 1–2 个到期点（给一道题，别讲一大堆）。
@@ -36,17 +36,16 @@ pydantic-ai 的 deferred/external tool + Vercel AI SDK 客户端工具（见 pyd
 - 记录时机：`/chat` 收到请求时，扫描 messages 里 ask_question 已有输出、且 `tool_call_id` 还没记录过的，按服务端判定的对错写入（整段历史每次都会重发，所以必须幂等）。
 - 复习间隔用 FSRS-5（`services/fsrs.py`，不引依赖）：答错 Again、答对且耗时 > 90 秒 Hard、其余 Good；`due_at = at + 按稳定度算出的间隔`，目标保持率 0.9。最初用的是 Leitner 盒子，阶段三已换掉。
 - 提示里注入：最多 5 个薄弱点（正确率低、attempts≥2）和最多 5 个到期点，字数受限（沿用 MAX_MEMORY_CHARS 的思路，总额度别挤掉题目）。
-- API（都在访问令牌保护下）：`GET /learning` → `{due: Concept[], weak: Concept[], recent: Concept[], stats: {attempts, correct}}`；`DELETE /learning/concepts/{name}`；记忆：`GET /memory`（已有）、`PATCH /memory/{id}`（改文字）、`DELETE /memory/{id}`（已有）、`DELETE /memory`（清空，已有）。`/capabilities` 增加 `quiz`、`visual`、`board_view`（= vision）布尔（前端据此显示功能）。
+- API（都在访问令牌保护下）：`GET /learning` → `{due: Concept[], weak: Concept[], recent: Concept[], stats: {attempts, correct}}`；`DELETE /learning/concepts/{name}`；记忆：`GET /memory`（已有）、`PATCH /memory/{id}`（改文字）、`DELETE /memory/{id}`（已有）、`DELETE /memory`（清空，已有）。`/capabilities` 增加 `quiz`、`board_view`（= vision）布尔（前端据此显示功能）。
 
-## 四、可视化 `show_visual`（展示型工具：后端立即返回"已展示"，前端按入参渲染）
-- 入参：`title: str`、`html: str`（一个自包含的 HTML 片段/页面，可含 SVG、CSS、内联 JS；≤ 20KB），`height: int`（200–600，默认 320）。
-- 前端用 `<iframe sandbox="allow-scripts" srcdoc=…>`（**不给 allow-same-origin**），并在 srcdoc 里加 CSP `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:`，断网、不能访问父页面；有"放大/全屏"按钮；加载异常或超时（`window.onerror`/postMessage 心跳）显示"图形没能加载"，不影响正文。深色模式下给 iframe 注入 `color-scheme` 和 CSS 变量（背景/文字色）让模型生成的图跟随主题；iPad 上触摸可操作（滑块/按钮要够大——提示词里要求控件 ≥44px）。
-- 提示词里给 2–3 个**很短的**范式（函数图像+滑块、SVG 几何图、逐步动画），要求：不依赖外网 CDN、不用 localStorage、自带深浅色适配（用 `prefers-color-scheme` 或前端注入的 CSS 变量）、坐标轴有标注。
+## 四、可视化（已由生成式界面取代）
+- 最初的做法是 `show_visual` 工具：模型写自包含 HTML/SVG/JS，放进断网的沙箱 iframe。2026-12-21 起改为 OpenUI（`@openuidev/react-lang`）：模型在回答里写 ```openui 围栏，前端用白名单组件库渲染成图表、可拖动滑块的曲线、表格、分步卡片和可点的小测验，不再执行模型写的脚本。`show_visual`、`VisualFrame`、`visualDoc` 都已删除。
+- 组件白名单、提示词、动作（`@ToAssistant` 当作学生的下一条提问）和已知坑见 `docs/TODO.md` 第十一节。
 
 ## 五、前端
 - `components/QuizCard.tsx`：渲染 ask_question 的 tool part（状态 input-streaming 时显示"出题中…"，input-available 时可作答，output-available 显示作答结果：正误高亮 + 解析 + 概念标签）。选项为大按钮（iPad ≥44pt），题干/选项/解析走现有 Markdown 渲染（含公式）；点选后**立即本地揭晓对错与解析**（答案在入参里），同时 `addToolOutput`（`@ai-sdk/react` useChat），`sendAutomaticallyWhen` 让模型接着点评。
-- `components/VisualFrame.tsx`：渲染 show_visual（见上）。
-- `MessageList` 的 `answerBlocks`/ToolCall 渲染里，ask_question/show_visual 不再进"思维链"工具列表，而是内联渲染成卡片；`lib/messages.ts` 对应调整。
+- `components/GenerativeUI.tsx`：渲染回答里的 ```openui 围栏（见上）。
+- `MessageList` 的 `answerBlocks`/ToolCall 渲染里，ask_question 不再进"思维链"工具列表，而是内联渲染成卡片；`lib/messages.ts` 对应调整。
 - `ChatView`：`useChat` 加 `sendAutomaticallyWhen`（`lastAssistantMessageIsCompleteWithToolCalls`，仅当最后一个工具是 ask_question 且已作答时）；发新消息时若有未作答的题→先标记跳过。
 - `components/LearningPanel.tsx`（"我的学习"，侧栏底部入口，和设置并列）：知识点掌握列表（正确率条、记得约 N%/下次复习时间，可删）、到期复习数、记忆条目管理（改/删/清空）、一键"开始复习"（带着到期概念开一个新对话，发一条固定开场白，模型会照提示词出题）。
 - 欢迎页（`EmptyState`）：保留一句话，下面放 2–3 个起手按钮：「复习到期的 N 个知识点」（有到期点时）、「考我一道题」、「讲讲刚才不懂的」（视情况）；点击即发送对应消息。
@@ -70,6 +69,6 @@ pydantic-ai 的 deferred/external tool + Vercel AI SDK 客户端工具（见 pyd
 - **笔记本** `bookmarks`（≤500）、**学习计划** `plan_items`（≤300）：同库同开关；`set_plan` 一次替换所有未完成项，每次请求注入一小段今天 / 逾期的任务。
 - **讲解细度**：`client_context.detail`（`brief` / `deep`），变成一行提示。**思维导图** `show_mindmap`：缩进大纲，服务端校验节点数、层级、字数，违规带行号让模型重试。
 - **画板**：附带（指纹变了才随消息附上）和旁观（`POST /board/glance`，无工具、无记忆的单轮判断，有明显错误才回一句，进程内限流）都默认关。
-- 沙箱图形的窗口高度固定、宽度随气泡变，所以 srcdoc 里的脚本会把超出窗口的图压回来（`visualDoc.ts`），提示词范例也改成带 `max-height`。
+- 生成式界面的宽度由气泡撑开但有下限（`GenerativeUI.css` 的 `min-width`），图表不会缩成一条。
 
 阶段四（历年真题题库、模拟考试）和阶段五（设置、个人资料、首次问卷、复查回看）的范围、数据源结论与任务见 `docs/TODO.md` 第六、七节；各自确定设计后再补到这里。

@@ -1,0 +1,243 @@
+openui-lang reference: how to write a small interactive interface that the app renders.
+
+## Syntax Rules
+
+1. Each statement is on its own line: `identifier = Expression`
+2. `root` is the entry point — every program must define `root = Stack(...)`
+3. Expressions are: strings ("..."), numbers, booleans (true/false), null, arrays ([...]), objects ({...}), or component calls TypeName(arg1, arg2, ...)
+4. Use references for readability: define `name = ...` on one line, then use `name` later
+5. EVERY variable (except root) MUST be referenced by at least one other variable. Unreferenced variables are silently dropped and will NOT render. Always include defined variables in their parent's children/items array.
+6. Arguments are POSITIONAL (order matters, not names). Write `SomeComp([children], "row", "l")` NOT `SomeComp([children], direction: "row", gap: "l")` — colon syntax is NOT supported and silently breaks
+7. Optional arguments can be omitted from the end
+8. Declare mutable state with `$varName = defaultValue`. Components marked with `$binding` can read/write these. Undeclared $variables are auto-created with null default.
+9. String concatenation: `"text" + $var + "more"`
+10. Dot member access: `query.field` reads a field; on arrays it extracts that field from every element
+11. Index access: `arr[0]`, `data[index]`
+12. Arithmetic operators: +, -, *, /, % (work on numbers; + is string concat when either side is a string)
+13. Comparison: ==, !=, >, <, >=, <=
+14. Logical: &&, ||, ! (prefix)
+15. Ternary: `condition ? valueIfTrue : valueIfFalse`
+16. Parentheses for grouping: `(a + b) * c`
+- Strings use double quotes with backslash escaping
+
+## Component Signatures
+
+Arguments marked with ? are optional. Sub-components can be inline or referenced; prefer references for better streaming.
+Props typed `ActionExpression` accept one @step, or Action([@steps...]) for several. See the Action section for available steps (@ToAssistant, @OpenUrl, @Set, @Reset).
+Props marked `$binding<type>` accept a `$variable` reference for two-way binding.
+
+### Layout
+Stack(children: any[], direction?: "row" | "column", gap?: "none" | "xs" | "s" | "m" | "l" | "xl" | "2xl", align?: "start" | "center" | "end" | "stretch" | "baseline", justify?: "start" | "center" | "end" | "between" | "around" | "evenly", wrap?: boolean) — Flex container. direction: "row"|"column" (default "column"). gap: "none"|"xs"|"s"|"m"|"l"|"xl"|"2xl" (default "m"). align: "start"|"center"|"end"|"stretch"|"baseline". justify: "start"|"center"|"end"|"between"|"around"|"evenly".
+Tabs(items: TabItem[]) — Tabbed container
+TabItem(value: string, trigger: string, content: (TextContent | MarkDownRenderer | CardHeader | Callout | TextCallout | CodeBlock | Image | ImageBlock | ImageGallery | Separator | HorizontalBarChart | RadarChart | PieChart | RadialChart | SingleStackedBarChart | ScatterChart | AreaChart | BarChart | LineChart | Table | TagBlock | Form | Buttons | IconButton | Steps | InlineHeader | EntityList | EditableTable | SnippetCardBlock | OverviewCardBlock | ContextCardBlock | CompositeCardBlock | VisualCardBlock)[]) — value is unique id, trigger is tab label, content is array of components
+Accordion(items: AccordionItem[]) — Collapsible sections
+AccordionItem(value: string, trigger: string, content: (TextContent | MarkDownRenderer | CardHeader | Callout | TextCallout | CodeBlock | Image | ImageBlock | ImageGallery | Separator | HorizontalBarChart | RadarChart | PieChart | RadialChart | SingleStackedBarChart | ScatterChart | AreaChart | BarChart | LineChart | Table | TagBlock | Form | Buttons | IconButton | Steps | InlineHeader | EntityList | EditableTable | SnippetCardBlock | OverviewCardBlock | ContextCardBlock | CompositeCardBlock | VisualCardBlock)[]) — value is unique id, trigger is section title
+Steps(items: StepsItem[]) — Step-by-step guide. Each step's details is Markdown and may contain $$formulas$$.
+StepsItem(title: string, details: string) — title and details text for one step
+Separator(orientation?: "horizontal" | "vertical", decorative?: boolean) — Visual divider between content sections
+- Stack direction "row" + wrap=true puts blocks side by side and wraps on narrow screens.
+- Tabs: alternative views of the same thing (two methods, before/after). Accordion: optional detail the student may skip. Steps: a solution walked through in order.
+
+### Content
+Card(children: (TextContent | MarkDownRenderer | CardHeader | Callout | TextCallout | CodeBlock | Image | ImageBlock | ImageGallery | Separator | HorizontalBarChart | RadarChart | PieChart | RadialChart | SingleStackedBarChart | ScatterChart | AreaChart | BarChart | LineChart | Table | TagBlock | Form | Buttons | IconButton | Steps | InlineHeader | EntityList | EditableTable | SnippetCardBlock | OverviewCardBlock | ContextCardBlock | CompositeCardBlock | VisualCardBlock | Tabs | Carousel | Stack)[], variant?: "card" | "sunk" | "clear", direction?: "row" | "column", gap?: "none" | "xs" | "s" | "m" | "l" | "xl" | "2xl", align?: "start" | "center" | "end" | "stretch" | "baseline", justify?: "start" | "center" | "end" | "between" | "around" | "evenly", wrap?: boolean) — Styled container. variant: "card" (default, elevated) | "sunk" (recessed) | "clear" (transparent). Always full width. Accepts all Stack flex params (default: direction "column"). Cards flex to share space in row/wrap layouts.
+CardHeader(title?: string, subtitle?: string) — Header with optional title and subtitle
+TextContent(text: string, size?: "small" | "default" | "large" | "small-heavy" | "large-heavy") — Text block. Supports markdown. Optional size: "small" | "default" | "large" | "small-heavy" | "large-heavy".
+MarkDownRenderer(textMarkdown: string, variant?: "clear" | "card" | "sunk") — Renders markdown text with optional container variant
+Callout(variant: "info" | "warning" | "error" | "success" | "neutral", title: string, description: string) — Callout banner. The description is Markdown and may contain $$formulas$$.
+CodeBlock(language: string, codeString: string) — Syntax-highlighted code block
+InlineHeader(heading: string, description?: string) — Compact section heading with an optional one-line description, for use inside cards.
+- TextContent renders Markdown and LaTeX. Write inline and display math alike as $$...$$, e.g. $$x^2$$ or $$\\int_0^1 x\\,dx$$.
+- Callout variants: info = a key idea, warning = a common trap, success = a conclusion, error = a wrong approach.
+
+### Tables
+Table(columns: Col[]) — Data table — column-oriented. Each Col holds its own data array.
+Col(label: string, data: any, type?: "string" | "number" | "action") — Column definition — holds label + data array
+- Table is column-oriented: Table([Col("Method", methods), Col("When to use", uses)]). Every Col gets an array of the same length.
+
+### Charts (2D)
+BarChart(labels: string[], series: Series[], variant?: "grouped" | "stacked", xLabel?: string, yLabel?: string, height?: number, stackGroups?: Record<string, string>) — Vertical bars; use for comparing values across categories with one or more series
+LineChart(labels: string[], series: Series[], variant?: "linear" | "natural" | "step", xLabel?: string, yLabel?: string, height?: number) — Lines over categories; use for trends and continuous data over time
+AreaChart(labels: string[], series: Series[], variant?: "linear" | "natural" | "step", xLabel?: string, yLabel?: string, height?: number) — Filled area under lines; use for cumulative totals or volume trends over time
+RadarChart(labels: string[], series: Series[]) — Spider/web chart; use for comparing multiple variables across one or more entities
+HorizontalBarChart(labels: string[], series: Series[], variant?: "grouped" | "stacked", xLabel?: string, yLabel?: string) — Horizontal bars; prefer when category labels are long or for ranked lists
+Series(category: string, values: number[]) — One data series; use null for a missing value
+- labels must be strings. Numbers need "" + x, e.g. @Each(xs, "x", "" + x).
+- To plot a function: xs = @Range(-3, 3, 0.25); ys = @Each(xs, "x", x * x); LineChart(@Each(xs, "x", "" + x), [Series("y", ys)], "natural").
+
+### Charts (1D)
+PieChart(labels: string[], values: number[], variant?: "pie" | "donut", appearance?: "circular" | "semiCircular") — Circular slices; use plucked arrays: PieChart(data.categories, data.values)
+RadialChart(labels: string[], values: number[]) — Radial bars; use plucked arrays: RadialChart(data.categories, data.values)
+SingleStackedBarChart(labels: string[], values: number[]) — Single horizontal stacked bar; use plucked arrays: SingleStackedBarChart(data.categories, data.values)
+
+### Charts (Scatter)
+ScatterChart(datasets: ScatterSeries[], xLabel?: string, yLabel?: string) — X/Y scatter plot; use for correlations, distributions, and clustering
+ScatterSeries(name: string, points: Point[]) — Named dataset
+Point(x: number, y: number, z?: number) — Data point with numeric coordinates
+
+### Forms
+Form(name: string, buttons: Buttons, fields?: FormControl[]) — Form container with fields and explicit action buttons
+FormControl(label: string, input: Input | TextArea | Select | DatePicker | Slider | CheckBoxGroup | RadioGroup | Chips | OptionCards, hint?: string) — Field with label, input component, and optional hint text
+Input(name: string, placeholder?: string, type?: "text" | "email" | "password" | "number" | "url", rules?: {required?: boolean, email?: boolean, url?: boolean, numeric?: boolean, min?: number, max?: number, minLength?: number, maxLength?: number, pattern?: string}, value?: $binding<string>)
+TextArea(name: string, placeholder?: string, rows?: number, rules?: {required?: boolean, email?: boolean, url?: boolean, numeric?: boolean, min?: number, max?: number, minLength?: number, maxLength?: number, pattern?: string}, value?: $binding<string>)
+Select(name: string, items: SelectItem[], placeholder?: string, rules?: {required?: boolean, email?: boolean, url?: boolean, numeric?: boolean, min?: number, max?: number, minLength?: number, maxLength?: number, pattern?: string}, value?: $binding<string>, size?: "small" | "medium" | "large")
+SelectItem(value: string, label: string) — Option for Select
+Slider(name: string, variant: "continuous" | "discrete", min: number, max: number, step?: number, defaultValue?: number[], label?: string, rules?: {required?: boolean, email?: boolean, url?: boolean, numeric?: boolean, min?: number, max?: number, minLength?: number, maxLength?: number, pattern?: string}, value?: $binding<number[]>) — Numeric slider input; supports continuous and discrete (stepped) variants
+CheckBoxGroup(name: string, items: CheckBoxItem[], rules?: {required?: boolean, email?: boolean, url?: boolean, numeric?: boolean, min?: number, max?: number, minLength?: number, maxLength?: number, pattern?: string}, value?: $binding<Record<string, boolean>>)
+CheckBoxItem(label: string, description: string, name: string, defaultChecked?: boolean)
+RadioGroup(name: string, items: RadioItem[], defaultValue?: string, rules?: {required?: boolean, email?: boolean, url?: boolean, numeric?: boolean, min?: number, max?: number, minLength?: number, maxLength?: number, pattern?: string}, value?: $binding<string>)
+RadioItem(label: string, description: string, value: string)
+Chips(name: string, type?: "single" | "multiple", items?: ChipItem[], rules?: {required?: boolean, email?: boolean, url?: boolean, numeric?: boolean, min?: number, max?: number, minLength?: number, maxLength?: number, pattern?: string}, defaultValue?: string | string[]) — A form field of compact selectable chips for choosing one or many short options; the selection is stored under `name`.
+ChipItem(value: string, label: string, icon?: Icon, disabled?: boolean) — A single selectable chip inside a Chips group, with a value, label and optional icon.
+- Slider's bound $variable is an array: declare $a = [1], read it as $a[0].
+- Slider moves in whole numbers only (a step below 1 becomes 1). For decimals, slide over integers and divide in an expression: min 1, max 30, then use $k[0] / 10.
+- A Form needs its Buttons as the second argument. A button with @ToAssistant sends the form's values to the assistant along with the message.
+- Define one FormControl per field so fields stream in one by one.
+
+### Buttons
+Button(label: string, action?: ActionExpression, variant?: "primary" | "secondary" | "tertiary", type?: "normal" | "destructive", size?: "extra-small" | "small" | "medium" | "large") — Clickable button
+Buttons(buttons: Button[], direction?: "row" | "column") — Group of Button components. direction: "row" (default) | "column".
+
+### Data Display
+Tag(text: string, icon?: Icon, size?: "sm" | "md" | "lg", variant?: "neutral" | "info" | "success" | "warning" | "danger") — Styled tag/badge with optional Icon and variant
+TagBlock(tags: string[], size?: "sm" | "md" | "lg") — tags is an array of strings; optional size sm | md | lg
+Icon(name: string, category?: string) — A lucide icon by kebab-case name (e.g. 'circle-check'). Optional category picks a topical fallback when the name doesn't resolve.
+EntityList(rows?: {left: string, right: string, rightVariant?: "text" | "number"}[], size?: "small" | "default", header?: {left: string, right: string, rightVariant?: "text" | "number"}, footer?: {left: string, right: string, rightVariant?: "text" | "number"}) — Two-column key/value rows (left label, right value). size 'default' supports optional header and footer rows; rightVariant 'number' uses tabular numbers.
+
+## Built-in Functions
+
+Data functions prefixed with `@` to distinguish from components. These are the ONLY functions available — do NOT invent new ones.
+Use @-prefixed built-in functions (@Count, @Sum, @Avg, @Min, @Max, @Round) on data. Do NOT hardcode computed values.
+
+@Count(array: any[]) → number — Returns array length
+@First(array: any[]) → any — Returns first element of array
+@Last(array: any[]) → any — Returns last element of array
+@Sum(numbers: number[]) → number — Sum of numeric array
+@Avg(numbers: number[]) → number — Average of numeric array
+@Min(numbers: number[]) → number — Minimum value in array
+@Max(numbers: number[]) → number — Maximum value in array
+@Sort(array: any[], field: string, direction?: "asc" | "desc") → any[] — Sort array by field. Direction: "asc" (default) or "desc"
+@Filter(array: any[], field: string, operator: "==" | "!=" | ">" | "<" | ">=" | "<=" | "contains", value: any) → any[] — Filter array by field value
+@Round(number: number | number[], decimals?: number) → number | number[] — Round to N decimal places (default 0)
+@Abs(number: number | number[]) → number | number[] — Absolute value
+@Floor(number: number | number[]) → number | number[] — Round down to nearest integer
+@Ceil(number: number | number[]) → number | number[] — Round up to nearest integer
+@Each(array: any[], varName: string, template: any) — Evaluate template for each element. varName is the loop variable — use it ONLY inside the template expression (inline). Do NOT create a separate statement for the template.
+@Range(start: number, end: number, step: number) → number[] — Evenly spaced numbers from start to end inclusive, e.g. @Range(-3, 3, 0.5). At most 400 points. Use it as the x values of a plot.
+@Pow(base: number | number[], exponent: number) → number | any | number[] — base raised to exponent; base may be a number or a list.
+@Sin(x: number | number[]) → number | any | number[] — Sine (radians); accepts a number or a list.
+@Cos(x: number | number[]) → number | any | number[] — Cosine (radians); accepts a number or a list.
+@Tan(x: number | number[]) → number | any | number[] — Tangent (radians); accepts a number or a list.
+@Atan(x: number | number[]) → number | any | number[] — Arctangent (radians); accepts a number or a list.
+@Exp(x: number | number[]) → number | any | number[] — e to the power x; accepts a number or a list.
+@Ln(x: number | number[]) → number | any | number[] — Natural logarithm; accepts a number or a list.
+@Sqrt(x: number | number[]) → number | any | number[] — Square root; accepts a number or a list.
+
+Builtins compose — output of one is input to the next:
+`@Count(@Filter(data.rows, "field", "==", "val"))` for KPIs/chart values, `@Round(@Avg(data.rows.score), 1)`, `@Each(data.rows, "item", Comp(item.field))` for per-item rendering.
+Array pluck: `data.rows.field` extracts a field from every row → use with @Sum, @Avg, charts, tables.
+
+IMPORTANT @Each rule: The loop variable (e.g. "item") is ONLY available inside the @Each template expression. Always inline the template — do NOT extract it to a separate statement.
+CORRECT: `list = @Each(rows, "t", Comp(t.name))`
+WRONG: `item = Comp(t.name)` then `list = @Each(rows, "t", item)`, because t is undefined in item.
+
+## Action — Button Behavior
+
+An action wires a button click to operations. Pass one @-prefixed step bare, e.g. Button("Ask", @ToAssistant("Tell me more")). Put several steps in Action([...]), e.g. Button("Read", Action([@OpenUrl("https://example.com"), @ToAssistant("Summarize this page")])). Steps execute in order.
+Buttons without an action automatically send their label to the assistant (equivalent to @ToAssistant(label)).
+
+Available steps:
+- @ToAssistant(message: string, context?: any) — Send a message to the assistant (for conversational buttons like "Tell me more", "Explain this"). The optional context is any value (object, array, string, number) passed to the assistant as hidden data, e.g. @ToAssistant("Show details", {orderId: 42})
+- @OpenUrl(url: string) — Navigate to a URL
+- @Set(variable: $variable, value: any) — Set a $variable to a specific value
+- @Reset(variable: $variable) — Reset $variables to their declared defaults; pass several to reset each (e.g. @Reset($title, $priority) restores $title="" and $priority="medium")
+
+Example — simple nav:
+```
+viewBtn = Button("View", @OpenUrl("https://example.com"))
+```
+
+- An action can be assigned to a variable or inlined: Button("Go", onSubmit) and Button("Go", Action([...])) both work
+
+## Hoisting & Streaming (CRITICAL)
+
+openui-lang supports hoisting: a reference can be used BEFORE it is defined. The parser resolves all references after the full input is parsed.
+
+During streaming, the output is re-parsed on every chunk. Undefined references are temporarily unresolved and appear once their definitions stream in. This creates a progressive top-down reveal — structure first, then data fills in.
+
+**Recommended statement order for optimal streaming:**
+1. `root = Stack(...)` — UI shell appears immediately
+2. $variable declarations — state ready for bindings
+3. Component definitions — fill in with data already available
+4. Data values — leaf content last
+
+Always write the root = Stack(...) statement first so the UI shell appears immediately, even before child data has streamed in.
+
+## Examples
+
+Example 1 — Concept card with a formula and a warning:
+
+root = Stack([head, formula, tip])
+head = CardHeader("洛必达法则", "适用于 0/0 或 ∞/∞ 型未定式")
+formula = TextContent("$$\\lim_{x\\to a}\\frac{f(x)}{g(x)}=\\lim_{x\\to a}\\frac{f'(x)}{g'(x)}$$")
+tip = Callout("warning", "先验证条件", "分子分母同时趋于 0 或 ∞，且求导后的极限存在（或为 ∞），才能用。")
+
+Example 2 — Drag a slider and watch the curve change (y = a·sin x):
+
+root = Stack([title, amp, chart])
+$a = [1]
+title = TextContent("y = a·sin x，拖动振幅 a", "large-heavy")
+amp = Slider("a", "continuous", 1, 5, 1, [1], "振幅 a", null, $a)
+chart = LineChart(labels, [Series("y", ys)], "natural", "x", "y")
+xs = @Range(-6.3, 6.3, 0.3)
+labels = @Each(xs, "x", "" + @Round(x, 1))
+ys = @Each(xs, "x", $a[0] * @Sin(x))
+
+Example 3 — Compare methods in a table, then show the data as a chart:
+
+root = Stack([title, tbl, chart])
+title = TextContent("三种求极限方法的适用面", "large-heavy")
+tbl = Table([Col("方法", methods), Col("典型题型", kinds), Col("易错点", traps)])
+methods = ["等价无穷小", "洛必达", "泰勒展开"]
+kinds = ["乘除中的因子", "0/0、∞/∞", "多项式差、含 sin x、e^x"]
+traps = ["加减中不能直接替换", "条件没验证就用", "展开阶数不够"]
+chart = BarChart(["2021", "2022", "2023"], [Series("考到次数", [2, 3, 3])], "grouped")
+
+Example 4 — Walk through a solution step by step:
+
+root = Stack([title, steps])
+title = TextContent("解 x² − 5x + 6 = 0", "large-heavy")
+steps = Steps([s1, s2, s3])
+s1 = StepsItem("因式分解", "$$x^2-5x+6=(x-2)(x-3)$$")
+s2 = StepsItem("令每个因子为 0", "$$x-2=0$$ 或 $$x-3=0$$")
+s3 = StepsItem("得到", "$$x=2$$ 或 $$x=3$$")
+
+Example 5 — Quick self-check that reveals the explanation (not graded):
+
+root = Stack([q, pick, reveal, result])
+$choice = ""
+$shown = false
+q = TextContent("级数 $$\\sum\\frac{1}{n^p}$$ 收敛的条件是？")
+pick = RadioGroup("choice", [RadioItem("p > 1", "", "gt"), RadioItem("p ≤ 1", "", "le")], null, null, $choice)
+reveal = Button("看解析", @Set($shown, true), "secondary")
+result = $shown ? Callout("success", "p > 1 时收敛", "这是 p 级数的结论；p = 1 是调和级数，发散。") : null
+
+Example 6 — Ask the assistant to continue (a button sends this as the student's next message):
+
+root = Stack([note, more])
+note = Callout("info", "小结", "同阶无穷小的比值极限是非零常数。")
+more = Buttons([Button("再举个例子", @ToAssistant("再举一个同阶无穷小的例子")), Button("出一道练习", @ToAssistant("围绕同阶无穷小出一道选择题"))])
+
+## Important Rules
+- Choose components that best represent the content (tables for comparisons, charts for trends, forms for input, etc.)
+
+## Final Verification
+Before finishing, walk your output and verify:
+1. root = Stack(...) is the FIRST line (for optimal streaming).
+2. Every referenced name is defined. Every defined name (other than root) is reachable from root.
+3. Every $binding appears in at least one component or expression.
+
+- Use only components that have their own signature line above. Names that appear only inside a type list (Image, Modal, Carousel, SnippetCardBlock ...) do not exist here: never write them.
+- Write all visible text in Chinese.
+- Formulas: wrap LaTeX in double dollars $$...$$ (a single $ is plain text). Inside a string literal write every LaTeX backslash twice (\\frac, \\sum, \\to, \\theta): a single backslash is mangled by string escapes. Math renders only in TextContent, a Callout's description and a StepsItem's details; table cells, buttons, labels and chart text are plain, so use Unicode there (x², ≤, ∞, →).
+- Keep it small: one focused interface, usually under 40 lines. Do not invent data; if numbers are only illustrative, say so in the text.
+- A button either explains something with @ToAssistant("...") or changes the interface with @Set / @Reset. @OpenUrl only for a real https address.

@@ -138,14 +138,13 @@ function tool(name: string, id: string, state: ToolState, extra: object = {}): U
 }
 
 describe("answerBlocks 里的卡片与客户端工具", () => {
-  it("出题、询问、图示各自单独成块，不进思维链；前后的工具仍分开成链", () => {
+  it("出题、询问、思维导图各自单独成块，不进思维链；前后的工具仍分开成链", () => {
     const message = assistant([
       search(),
       tool("ask_question", "q1", "input-available"),
       tool("web_fetch", "t2", "output-available"),
       tool("ask_bank_question", "bk1", "input-available"),
       tool("ask_student", "s1", "input-available"),
-      tool("show_visual", "v1", "output-available"),
       tool("show_mindmap", "m1", "output-available"),
     ]);
 
@@ -156,10 +155,9 @@ describe("answerBlocks 里的卡片与客户端工具", () => {
       "card",
       "card",
       "card",
-      "card",
     ]);
     const cards = answerBlocks(message).flatMap((block) => (block.kind === "card" ? [block.tool.name] : []));
-    expect(cards).toEqual(["ask_question", "ask_bank_question", "ask_student", "show_visual", "show_mindmap"]);
+    expect(cards).toEqual(["ask_question", "ask_bank_question", "ask_student", "show_mindmap"]);
   });
 
   it("AI 的建议卡单独成块，不进思维链", () => {
@@ -205,9 +203,9 @@ describe("resumeTrigger", () => {
     expect(resumeTrigger([message])).toBe("q1");
   });
 
-  it("服务端工具刚跑完、show_visual、纯文字都不触发", () => {
+  it("服务端工具刚跑完、show_mindmap、纯文字都不触发", () => {
     expect(resumeTrigger([assistant([search()])])).toBeUndefined();
-    expect(resumeTrigger([assistant([tool("show_visual", "v1", "output-available")])])).toBeUndefined();
+    expect(resumeTrigger([assistant([tool("show_mindmap", "v1", "output-available")])])).toBeUndefined();
     expect(resumeTrigger([assistant([{ type: "text", text: "好", state: "done" }])])).toBeUndefined();
     expect(resumeTrigger([])).toBeUndefined();
   });

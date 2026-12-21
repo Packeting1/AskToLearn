@@ -8,7 +8,7 @@
 
 - 客户端优先适配 iPad 和分屏窗口，Windows 桌面端共用工作区布局。iPad 端只需配置后端地址和访问令牌。
 - 在「资料」导入 PDF、DOCX 或图片，可从笔记回到摘录所在的 PDF 页。打开「学习 → AI 短练」，或选中讲义文字，按回忆、解释、迁移的顺序练两题。改动和验证记录见[产品改进跟踪](docs/PRODUCT-PROGRESS.md)。
-- 已完成：前后端脚手架；文字 / 图片提问 → 流式回答（markstream 渲染 Markdown、代码、LaTeX）；访问令牌；可配置后端地址；STT 语音输入、TTS 边生成边朗读（变速不变调、公式转中文）；联网搜索与网页抓取；按条思考强度；`/capabilities` 能力探测；配置页 `/admin`（保存即热更新）；长期记忆；长对话压缩；教学工具（出题卡、询问卡、看画板、沙箱可视化、思维导图、讲解细度）；作答记录、FSRS 掌握度、错题本、学生画像；题库（导入 / 校对 / 统计 / 判分 / 检索 / 语义检索）、主观题批改、模拟考试；笔记本、学习计划（日 / 月、进度、AI 评价）、问卷与学习分析、AI 建议卡、会话学科分组；界面已统一到 iOS 设计语言（antd 6 + `@ant-design/x` 2）。
+- 已完成：前后端脚手架；文字 / 图片提问 → 流式回答（markstream 渲染 Markdown、代码、LaTeX）；访问令牌；可配置后端地址；STT 语音输入、TTS 边生成边朗读（变速不变调、公式转中文）；联网搜索与网页抓取；按条思考强度；`/capabilities` 能力探测；配置页 `/admin`（保存即热更新）；长期记忆；长对话压缩；教学工具（出题卡、询问卡、看画板、思维导图、讲解细度）；生成式界面（回答里的 ```openui 围栏渲染成图表 / 可拖动滑块的曲线 / 表格 / 分步卡片 / 可点的小测验）；作答记录、FSRS 掌握度、错题本、学生画像；题库（导入 / 校对 / 统计 / 判分 / 检索 / 语义检索）、主观题批改、模拟考试；笔记本、学习计划（日 / 月、进度、AI 评价）、问卷与学习分析、AI 建议卡、会话学科分组；界面已统一到 iOS 设计语言（antd 6 + `@ant-design/x` 2）。
 - 未完成：Harness 的 Guardrails 与 Planning、sidecar 打包（桌面端需手动先启动后端）、令牌安全存储（现在存前端 localStorage）。
 - 已决定：LLM 用 OpenCode Go 上的 `deepseek-v4.1-flash`（思考不关闭）；STT / TTS 用远程 OpenAI 兼容服务（mlx-audio：Qwen3-ASR / fish-audio-drama-3 克隆音色）；模型、厂商、密钥只在后端配置；默认离线模型 `test`（固定文本，用于调试界面）。
 - 文档与代码不一致时以代码为准，并同步更新 `README.md` 与 `AGENTS.md`。
@@ -22,6 +22,7 @@
 | 前端 | Tauri 2 + Vite + TypeScript + React，`pnpm` | AI SDK 的 `useChat` 对接后端 |
 | 组件库 | `antd` 6 + `@ant-design/x` 2 | 布局用 antd，消息 / 输入 / 会话 / 欢迎页用 x |
 | Markdown | `markstream-react` + `katex` + `stream-diffs`；代码用 x 的 `CodeHighlighter`，图表用 `Mermaid` | 见“前端 → 渲染” |
+| 生成式界面 | `@openuidev/react-lang` + `@openuidev/react-ui` | 回答里的 ```openui 围栏，见“前端 → 渲染” |
 | 存储 | SQLite（记忆 / 学习 / 摘要 / 题库） | 对话历史在前端 IndexedDB |
 | 打包 | Tauri sidecar（PyInstaller） | iPad 不可用 |
 
@@ -34,7 +35,7 @@
 FastAPI 后端
    ├─ /chat          → pydantic-ai Agent 流式输出（图片、thinking、client_context）
    ├─ /stt /tts      → 转发 OpenAI 兼容语音服务（TTS 流式透传 WAV）
-   ├─ /capabilities  → {vision, stt, tts, thinking, learning, quiz, visual, board_view, ask_student, board_glance, bank, embedding, suggest}
+   ├─ /capabilities  → {vision, stt, tts, thinking, learning, quiz, board_view, ask_student, board_glance, bank, embedding, suggest}
    ├─ /board/glance  → 画板旁观（单轮、无工具、最低思考档）
    ├─ /classify      → 会话学科分类（政治 / 数学二 / 英语二 / 408 / 其他）
    ├─ /suggest       → 追问建议（最多 3 条短问句）
@@ -169,9 +170,9 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 
 ### 提示词与工具
 
-- 提示词按主题拆在 `agents/prompts.py`（CORE、EXPLAIN、QUIZ、VISUAL、BOARD、STUDENT、PROFILE、MEMORY、MEMORY_PROFILE、PLAN、SUGGEST、SEMANTIC_SEARCH、WEB 等），`build_instructions(web, vision, memory, learning)` 按能力拼装。
+- 提示词按主题拆在 `agents/prompts.py`（CORE、EXPLAIN、QUIZ、GENERATIVE_UI、BOARD、STUDENT、PROFILE、MEMORY、MEMORY_PROFILE、PLAN、SUGGEST、SEMANTIC_SEARCH、WEB 等），`build_instructions(web, vision, memory, learning)` 按能力拼装。
 - `instructions` 顺序：静态拼装 → 记忆 → 学习情况 → 学生自评 → 学习计划 → 环境信息；后五项每次请求重读，读失败只丢这一项。
-- 外部工具（前端执行）：`ask_question`（单选）、`ask_student`（问学生）、`view_board`（看画板，要 vision）、`propose_action`（建议动作）。服务端立即返回的：`show_visual`（HTML/SVG ≤20KB）、`show_mindmap`（缩进大纲，校验在 `services/mindmap.py`）。
+- 外部工具（前端执行）：`ask_question`（单选）、`ask_student`（问学生）、`view_board`（看画板，要 vision）、`propose_action`（建议动作）。服务端立即返回的：`show_mindmap`（缩进大纲，校验在 `services/mindmap.py`）。
 - 外部工具协议：Agent 的 `output_type=[str, DeferredToolRequests]`；模型调外部工具时以 `CallDeferred` 结束这一轮，前端把输出写进 `tool-<名>` part（`state: output-available`）再提交续跑。
   - `ask_question` 输出 `{choice, elapsed_ms}` 或 `{skipped: true}`；`ask_student` 输出 `{choice?, text?}` 或 `{skipped: true}`；`view_board` 输出图片或 `{empty: true}` / `{omitted: true}`；`propose_action` 输出 `{accepted: bool}`。
   - `present_history` 在发给模型前把工具输出转成文字（所选项、对错、概念等）；`view_board` 只保留最新一轮图片。
@@ -339,7 +340,10 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 显式引入 `markstream-react/index.css` 和 `katex/dist/katex.min.css`。
 - 代码块 / Mermaid 用 `setCustomComponents` 换成 x 的 `CodeHighlighter`（`prismLightMode={false}`）和懒加载的 `Mermaid`；围栏没写语言当纯文本。
 - markstream 根节点的 `content-visibility: auto` 已在 `App.css` 覆盖。
-- 沙箱可视化（`VisualFrame` / `visualDoc.ts`）：`iframe sandbox="allow-scripts"`、只允许内联脚本 / 样式 / data 图片、`base-uri 'none'`、断网；3 秒无 ready 或脚本报错就卸掉并给“重试”。主题切换只 postMessage，不重建。缩放只改外层 transform，不动 iframe 尺寸。
+- 生成式界面（`components/GenerativeUI.tsx`、`lib/openui/`）：模型在回答里写 ```openui 围栏（openui-lang，[OpenUI](https://github.com/thesysdev/openui)），`Markdown.tsx` 的 `CodeBlock` 认出围栏后用懒加载的 `GenerativeRenderer`（约 1.2MB 单独分包）渲染；流式中未写完显示“正在生成界面”，写完仍画不出或渲染报错就退回成代码块。
+  - 组件白名单在 `lib/openui/library.ts`（排除 Image / Modal / Carousel 等能发请求或太花哨的）；给模型的组件参考由它生成成 `backend/src/asktolearn/agents/openui_lang.txt`，前端测试用文件快照保证两边一致，改了组件库要 `pnpm exec vitest run src/lib/openui -u` 重新生成并提交。`Callout` / `Steps` 在 `lib/openui/overrides.tsx` 里换成带 KaTeX 的渲染，`lib/openui/math.ts` 提供 `@Range` / `@Sin` 等函数，主题变量映射在 `lib/openui/theme.ts`。
+  - 动作只走 `lib/openui/actions.ts`：`@ToAssistant` 把那句话当作学生的下一条提问（经 `GenerativeActionsProvider` 回到 `onStart`，表单内会带上字段值，最多 400 字），`@OpenUrl` 只放行 https 并交给系统浏览器；模型拿不到任何别的界面动作。
+  - 复制 / 收藏 / 朗读 / 追问建议用的正文先经 `stripGenerativeUi` 去掉围栏。注意 openui-lang 的字符串按 JSON 解析：公式要写成 `$$…$$` 且反斜杠写两次；`Slider` 步长小于 1 会被取整成 1（要小数就用整数滑块再除）。触屏上控件按 `--row-min`（44pt）放大。
 
 ### 外壳与会话
 
@@ -399,7 +403,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - 会话历史从左侧抽屉打开。软键盘弹出时收起底部导航。950px 起画板可以停靠右侧，对话顶栏和输入区同时让位。窄窗口的画板全屏显示。
 - 触控：`pointer: coarse` 时 antd 控件 44 / 36，图标按钮 ≥40；画板整块不可选中。
 - 辅助功能：动态字体（`--type-scale`）、`prefers-reduced-motion` / `contrast` / `transparency` 回退；不在运行时切换 antd `motion` token。
-- iPad 打包：`.github/workflows/ios-ipa.yml` 在 macOS runner（固定 `macos-26`）上生成未签名 IPA，装机自己签名。`Info.ios.plist` 写麦克风 / 相机 / 相册用途并允许 HTTP。窗口控制样式在 `src-tauri/src/lib.rs` 用 `objc2` 改成 `unified`。
+- iPad 打包：`.github/workflows/ios-ipa.yml` 在 macOS runner（固定 `macos-26`）上生成未签名 IPA（手动、推 `main` 或推 `v*` 标签都会触发），装机自己签名。`Info.ios.plist` 写麦克风 / 相机 / 相册用途并允许 HTTP。窗口控制样式在 `src-tauri/src/lib.rs` 用 `objc2` 改成 `unified`。
 - 以上 iOS 部分大多只在 Windows 上验证了编译和前端测试，真机行为要在 iPad 上看。
 
 ### 性能
@@ -415,7 +419,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 - API Key 只在后端（环境变量、`config.json`、系统凭据）；`.env` 与 `backend/data/` 已 gitignore。
 - 日志默认不记提问 / 回答全文。用户内容只发给配置内的服务。
 - 题库素材接口要令牌，先拒绝绝对路径和 `..`，再限制在素材目录内。
-- 可视化沙箱不加 `allow-same-origin` / 弹窗 / 表单 / 顶层跳转。
+- 生成式界面不放开 Image / Modal 等会发请求的组件；`@OpenUrl` 只放行 https；模型只能经 `@ToAssistant` 发起提问，不能直接执行界面动作。
 - 桌面端拦掉 WebView 右键菜单，但输入框保留；外链交给系统浏览器（`lib/links.ts`）。
 - iPad 上不能跑 Python / sidecar，只能连远程后端；桌面端 sidecar 只监听 `127.0.0.1`、随机端口、启动生成令牌传给前端。
 - 后端一旦允许非本机访问，必须有鉴权和 HTTPS。
@@ -424,7 +428,7 @@ docker run -d --name asktolearn --restart unless-stopped -p 8000:8000 \
 
 - 后端 `pytest`（异步用 `pytest-asyncio` / `anyio`），默认不调真实模型；STT / TTS 用假实现，OpenAI 客户端用 `httpx.MockTransport` 单测。
 - `tests/conftest.py` 清掉 `ASKTOLEARN_*` 并把工作目录切到临时目录；`/admin/api` 用 `TestClient(app, "http://localhost")`。
-- 主要测试文件：`test_bank_js` / `test_bank_importers` / `test_bank_api` / `test_bank_topics` / `test_bank_grade` / `test_bank_exams` / `test_embeddings` / `test_fsrs` / `test_prompts` / `test_quiz_chat` / `test_action_suggestions`；前端 `boardGesture` / `useOverlays` / `ChatView` / `MessageList` / `visualZoom` 等。
+- 主要测试文件：`test_bank_js` / `test_bank_importers` / `test_bank_api` / `test_bank_topics` / `test_bank_grade` / `test_bank_exams` / `test_embeddings` / `test_fsrs` / `test_prompts` / `test_quiz_chat` / `test_action_suggestions`；前端 `boardGesture` / `useOverlays` / `ChatView` / `MessageList` / `visualZoom` / `lib/openui`（含组件参考的文件快照）等。
 - 验证流式 / 图片 / 语音用仓库外的假 OpenAI 兼容服务（SSE、transcriptions、speech），用环境变量把后端指过去。
 - 验证配置页用无头 Edge 截图 + `page.evaluate` 驱动。
 - 验证 Tauri 窗口：启动 exe 前设 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`，用 CDP 驱动。

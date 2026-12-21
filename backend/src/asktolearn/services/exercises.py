@@ -45,7 +45,6 @@ logger = logging.getLogger(__name__)
 ASK_QUESTION = "ask_question"
 ASK_STUDENT = "ask_student"
 VIEW_BOARD = "view_board"
-SHOW_VISUAL = "show_visual"
 
 # 限流要靠它认出"学生跳过了"：同一次对话里被跳过的画像项不再问。
 STUDENT_SKIPPED = "学生选择以后再说，跳过了这个问题。"

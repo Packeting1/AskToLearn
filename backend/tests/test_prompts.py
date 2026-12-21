@@ -7,7 +7,7 @@ ALWAYS = (
     prompts.CORE,
     prompts.EXPLAIN,
     prompts.QUIZ,
-    prompts.VISUAL,
+    prompts.GENERATIVE_UI,
     prompts.MINDMAP,
     prompts.STUDENT,
     prompts.SUGGEST,
@@ -46,10 +46,13 @@ def test_the_basic_sections_are_always_there() -> None:
         assert absent not in text
 
 
-def test_the_visual_example_fits_a_fixed_height_window() -> None:
-    # svg 只写 width="100%" 时高度跟着宽度走，iPad 这样的宽屏上整张图会超出窗口、被裁掉下半截。
-    assert 'width="100%"' not in prompts.VISUAL
-    assert "max-height" in prompts.VISUAL
+def test_the_generative_ui_section_carries_the_component_reference() -> None:
+    # 参考文件由前端组件库生成；这里只确认它被读进来、并且限制了会外泄数据的组件。
+    assert "root = Stack(" in prompts.GENERATIVE_UI
+    assert "@ToAssistant" in prompts.GENERATIVE_UI
+    assert "```openui" in prompts.GENERATIVE_UI
+    assert "一次回答最多一个围栏" in prompts.GENERATIVE_UI
+    assert "ImageBlock(" not in prompts.GENERATIVE_UI
 
 
 def test_the_board_section_needs_vision() -> None:
@@ -104,7 +107,6 @@ def test_the_tool_sections_name_their_tools() -> None:
 
     for name in (
         "ask_question",
-        "show_visual",
         "show_mindmap",
         "view_board",
         "ask_student",

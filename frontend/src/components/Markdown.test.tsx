@@ -47,6 +47,13 @@ describe("Markdown", () => {
     expect(html).not.toContain("ant-mermaid");
   });
 
+  it("openui 围栏交给生成式界面，不当成代码块显示", () => {
+    const html = render("先看图：\n\n```openui\nroot = Stack([])\n```\n\n再看结论。");
+    expect(html).toContain('class="genui"');
+    expect(html).not.toContain("root = Stack");
+    expect(html).toContain("再看结论");
+  });
+
   it("不会把原始 HTML 当作标签渲染", () => {
     const html = render('<script>alert(1)</script>\n\n<b onclick="x()">hi</b>');
     expect(html).not.toContain("<script");

@@ -3,7 +3,6 @@ import { Button, Modal } from "antd";
 import { memo, useRef, useState } from "react";
 
 import type { MindNode } from "../lib/mindmap";
-import "./VisualFrame.css";
 import "./MindMap.css";
 
 function countAll(node: MindNode): number {
